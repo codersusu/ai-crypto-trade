@@ -11,8 +11,8 @@
   "winner": {
     "pool": "top36",
     "long": "spotMix",
-    "short": "spotMix",
-    "limit": 0.14,
+    "short": "f14",
+    "limit": 0.1,
     "guard": "off",
     "number": 3,
     "span": 7
@@ -38,8 +38,8 @@
   "split": {
     "pool": "top36",
     "long": "spotMix",
-    "short": "f28",
-    "limit": 0.14,
+    "short": "f14",
+    "limit": 0.1,
     "guard": "off",
     "number": 3,
     "span": 7

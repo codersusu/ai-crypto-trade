@@ -61,6 +61,7 @@ class Exchange:
             return u
         rules=pd.concat([pd.read_csv(IN/s/'contracts.csv',na_filter=False,index_col=0).query('sample') for s in sources])
         rules=rules[~rules.index.duplicated()].sort_index()
+        assert len(spot)==588,'Full spot universe required for rotation and basis'
         self.s,self.n=len(spot),len(spot)+len(rules);self.symbol=list('s.'+spot.index)+list('p.'+rules.index)
         def spec(s,kind):
             a=s[['minimum','step','max_market_qty']].copy()
@@ -74,6 +75,7 @@ class Exchange:
             d=pd.read_csv(IN/f'spot/{tag}.csv.gz',na_filter=False,parse_dates=['date'])
             return valid(d[d.date<=through])
         d=load('bn')
+        assert d.symbol.nunique() > (550 if through >= '2026-12-26' else 200)
         self.so,self.sc,self.sq=[S(d,k) for k in ['o','c','quote']]
         self.flow=S(d,'taker')/self.sq
         if src=='by':

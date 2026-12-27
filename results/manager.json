@@ -1,24 +1,24 @@
 {
   "baseline": {
-    "fixed": "H60",
+    "fixed": "eq",
     "dynamic": "broadOnly",
-    "standalone": "strong",
+    "standalone": "low",
     "average": [
-      0.8334246575342513,
-      0.1665753424657548,
+      0.8454794520547979,
+      0.1545205479452067,
       0.0,
       0.0
     ]
   },
   "winner": {
-    "dynamic": "trendOnly",
+    "dynamic": "broadOnly",
+    "fixed": "L60",
     "standalone": "ls",
-    "fixed": "H75",
     "average": [
-      0.8443835616438458,
+      0.8454794520547979,
+      0.1545205479452067,
       0.0,
-      0.0,
-      0.15561643835616507
+      0.0
     ]
   }
 }

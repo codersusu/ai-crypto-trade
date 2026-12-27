@@ -7,6 +7,7 @@ def spot_model(m):
     liq=q.rolling(30).median()
     ok=((c.rolling(90).count()==90)&(liq>=2.e6)&(q>=5.e5))
     top=liq.where(ok).rank(axis=1,ascending=False,method='first')<=40
+    assert top.sum(axis=1)[m.idx >= '2021-01-01'].min() >= 30
     breadth=((c>c.rolling(50).mean())&top).sum(axis=1)/top.sum(axis=1).clip(lower=1)
     btc=c.BTC
     trend=btc>btc.rolling(100).mean()
