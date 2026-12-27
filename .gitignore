@@ -9,3 +9,13 @@ results/
 research/*/inputs/
 research/*/cache/
 research/*/results/
+research/micro/*.gz
+research/micro/funding.csv
+research/micro/exposure.csv
+research/options/*.gz
+research/options/*.md
+research/options/*.sha256
+research/options/*.csv
+!research/options/summary.csv
+
+research/fundamental/paths.csv.gz

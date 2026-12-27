@@ -20,3 +20,11 @@
 ### 数据核查记录
 
 初次提取第四轮快照时，现货成交额覆盖全目录，收盘价文件却仅含 BTC。由价差单因子与基准完全相同查出问题。提交 649e7e0 的排名及相应试算作废。改用第二轮相同来源全量行情，新增目录和市场广度断言。保持原先的参数网格、样本切分与评分规则，重算开发及验证期并重新冻结。修正之前已看过不完整输入下的一些历史结果。多轮共用同一段历史，后段始终不是新的盲测。
+
+## 复核数据索引
+
+- `results/lock.json` 和 `manager.json` 固定主规格，`locked.sha256` 核对重算后配置。`screen.csv`、`allocation_screen.csv` 保留前段排序和信号指纹。加入后段后，完整 1,370 个多空目标和 82 个配置方案的前缀均通过核对。两类方案均有相同目标的对照项。
+- `results/scenarios.csv` 的 normal 是基准情景，double、triple 表示摩擦倍数，delay 多等一日，both 同时双倍摩擦及多等一日，thin 将每天的量限制从 0.02% 调至 0.002% 并把最低名义额提高到 10 USDT，noFund 保留原信号并取消实际资金费收付。avg 固定在开发期平均分配，开发期内属于事后数据，只将 2024 年及后段作为比较。敏感性试验均重新模拟成交。
+- `results/audit.csv` 与 `annual.csv` 可检查 180 条独立净值重建。long、short 和 spot 是扣除交易成本以前的价格及资金费贡献，funding 为单列的其中一项，不重复加总。allfees 包含缺失行情罚金。最大净值重建误差小于 0.000001 USDT。`paired.csv` 给出循环区块重抽结果，`subsets.csv.gz` 为四个旧目录及 100 个抽样目录的独立交易结果。目录包含历史缺失和事后筛选风险，交易所的真实保证金制度、盘口、借贷和资金调拨也可能不同。
+- `engine/robustness.py` 的追加检查属于探索性研究。of14、of10 是纯订单流搭配 14% 或 10% 单空目标上限。mix10、mix14 对多头做了额外打分。broadOnly 是广度开关，lean 在风险期缩仓，rotate 按多状态分配。cap5、cap7、cap9 在净调仓目标上按非现货预算进一步限空，实际仓位会漂移。`matched_pairs.csv`、`matched.csv`、`regimes.csv`、`start_summary.csv`、`sensitivity.csv`、`exclusions.csv` 分别给出配对换池、尾部冲击、状态、起点、成本和剔除单币的结果。变量 unused 是尚未分配的目标名义比例，不能视同可提取现金。
+- 离线重播无需联网。链上用 `bash research/fundamental/replay.sh`，微观结构用 `bash research/micro/reproduce.sh`，期权用 `sh research/options/run.sh`。微观结构仓位来自第四轮的旧仓，不能当作第五轮实际止损收益。稳定币数据仅使用衍生的变化排序和市场开关。期权结果独立成户，原始成交记录只用于模拟，买方记录无法保证同价还有卖盘。
