@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>第六轮 · 入场月份与回测收益</title>
+<style>
+:root{color-scheme:light dark;--background:Canvas;--foreground:CanvasText;--muted-foreground:color-mix(in srgb,CanvasText 68%,Canvas);--border:color-mix(in srgb,CanvasText 17%,Canvas);--viz-series-1:light-dark(#006a62,#63d9cc);--viz-series-2:light-dark(#9d5425,#f4a871)}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:890px;padding:clamp(12px,4vw,36px);font:15px/1.6 system-ui,sans-serif;background:var(--background);color:var(--foreground)}
+h2{font-size:clamp(19px,4vw,25px);margin:0}
+.viz-controls{display:flex;flex-wrap:wrap;gap:12px}
+.form-label{display:grid;min-width:0;gap:4px;flex:auto}
+.form-select{width:100%;max-width:100%;font:inherit;background:var(--background);color:var(--foreground);padding:8px;border:1px solid var(--border);border-radius:8px}
+.form-check{display:flex;align-items:center;gap:6px;min-height:36px}
+.form-check-input,.form-range{accent-color:var(--viz-series-1)}
+.form-check-input{width:17px;height:17px;flex-shrink:0}
+.form-range{width:100%;margin:0;min-height:32px}
+.cursor-interaction{cursor:crosshair}
+.text-small{font-size:13px}.text-muted{color:var(--muted-foreground)}
+footer{margin-top:20px;padding-top:16px;border-top:1px solid var(--border)}
+</style>
+<main>
+COHORT_FRAGMENT
+</main>
+<footer class="text-small text-muted">AI Trade Lab · 第六轮历史模拟。每个窗口均从无仓位开始，按 365 天折算复合年化，已计日线模型中的摩擦和资金费。窗口高度重叠。修正映射及直接换仓的追加检验仅用于诊断，未模拟逐笔清算。</footer>
+</html>

@@ -1,0 +1,119 @@
+<div id="cohorts-six">
+<style>
+#cohorts-six{display:grid;gap:14px;min-width:0;color:var(--foreground);font-variant-numeric:tabular-nums}
+#cohorts-six .ct{margin-right:78px}
+#cohorts-six .keys{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+#cohorts-six .keys span{display:inline-flex;align-items:center;gap:7px}
+#cohorts-six .sample{width:24px;height:0;border-top:3px solid var(--viz-series-1)}
+#cohorts-six .sample.ref{border-color:var(--viz-series-2);border-top-style:dashed}
+#cohorts-six .sample.bar{border-top:1.6px dotted var(--muted-foreground)}
+#cohorts-six .result{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px}
+#cohorts-six .result b{font-size:1.3em;font-weight:500}
+#cohorts-six .info{display:flex;flex-wrap:wrap;gap:4px 16px}
+#cohorts-six .info strong{font-weight:500}
+#cohorts-six .graph{height:248px;min-width:0;width:100%;touch-action:pan-y}
+#cohorts-six svg{overflow:visible}
+#cohorts-six svg text{font-size:12px;fill:var(--muted-foreground)}
+</style>
+<div class="ct"><h2>不同入场月份的 720 天年化收益</h2><span class="text-small text-muted">2021 年 1 月至 2025 年 1 月，49 个重叠窗口</span></div>
+<div class="viz-controls">
+<label class="form-label">选择策略
+<select class="form-select" id="six-method">
+<option value="mix_fast">分侧 · 分散空头，直接换仓</option>
+<option value="mix_spread">分侧 · 分散空头，保留缓冲</option>
+<option value="mix_cap">分侧 · 直接限制单空</option>
+<option value="mix10_ref">分侧 · 10% 单空上限</option>
+<option value="mix_ref">分侧 · 14% 单空上限</option>
+<option value="flow_spread">纯订单流 · 分散空头</option>
+<option value="flow_cap">纯订单流 · 直接限制单空</option>
+</select></label>
+<label class="form-label">起始本金
+<select class="form-select" id="six-funds"><option value="100">100 USDT</option><option value="1000">1,000 USDT</option><option value="10000">10,000 USDT</option></select></label>
+</div>
+<label class="form-check"><input class="form-check-input" type="checkbox" id="six-fix" checked><span class="form-check-label" id="six-fix-label">计入 6 个按千枚计价合约对应的现货信号</span></label>
+<div class="result" aria-live="polite">
+<span>中位数 <b id="six-mid"></b></span><span>达到 50% <b id="six-passed"></b></span><span>最低年化 <b id="six-low"></b></span>
+</div>
+<div class="keys text-small"><span><i class="sample"></i>所选策略</span><span><i class="sample ref"></i>纯订单流＋广度</span><span><i class="sample bar"></i>50% 目标</span></div>
+<div class="graph cursor-interaction" id="six-plot"></div>
+<div class="info" id="six-details" aria-live="polite"></div>
+<input class="form-range" id="six-index" type="range" min="0" max="48" step="1" value="48" aria-label="入场月份">
+</div>
+<script>
+(()=>{
+const root=document.getElementById("cohorts-six"),by=id=>root.querySelector("#six-"+id)
+const data=SERIES_DATA
+const pick=by("method"),funds=by("funds"),fix=by("fix"),index=by("index"),plot=by("plot")
+const pct=x=>x.toFixed(2)+"%"
+const month=i=>(2021+Math.floor(i/12))+"-"+String(1+i%12).padStart(2,"0")
+let active,base
+function update(){
+ const can=pick.value.startsWith("mix")
+ fix.disabled=!can
+ by("fix-label").textContent=can?"计入 6 个按千枚计价合约对应的现货信号":"纯订单流不使用现货打分，单位修正不影响选币"
+ const panel=fix.checked&&can?"units":"raw"
+ active=data[panel][pick.value][funds.value]
+ base=data.raw.flow_ref[funds.value]
+ const sorted=active.map(p=>p[0]).sort((a,b)=>a-b)
+ by("mid").textContent=pct(sorted[24])
+ by("passed").textContent=sorted.filter(x=>x>=50).length+" / 49"
+ by("low").textContent=pct(sorted[0])
+ draw()
+}
+function draw(){
+ const width=plot.clientWidth,height=plot.clientHeight
+ if(!width||!active)return
+ const l=48,r=width-18,t=13,b=height-28
+ const values=active.concat(base).map(p=>p[0])
+ const low=Math.min(0,Math.floor(Math.min(...values)/25)*25),high=Math.max(75,Math.ceil(Math.max(...values)/25)*25)
+ const x=i=>l+(r-l)*i/48,y=p=>b-(b-t)*(p-low)/(high-low)
+ const i=+index.value
+ const NS="http://www.w3.org/2000/svg"
+ function el(tag,props,parent,text){
+  const node=document.createElementNS(NS,tag)
+  for(const [k,v] of Object.entries(props))node.setAttribute(k,v)
+  if(text!==undefined)node.textContent=text
+  if(parent)parent.appendChild(node)
+  return node
+ }
+ const svg=el("svg",{width,height,role:"img","aria-label":"按月启动的年化收益与纯订单流加广度比较，虚线为参照"})
+ for(let v=low;v<=high;v+=25){
+  const target=v===50
+  el("line",{x1:l,x2:r,y1:y(v),y2:y(v),stroke:target?"var(--muted-foreground)":"var(--border)","stroke-dasharray":target?"3 4":"none"},svg)
+  el("text",{x:l-9,y:y(v)+4,"text-anchor":"end"},svg,v+"%")
+ }
+ for(let j=0;j<=48;j+=width<360?24:12)el("text",{x:x(j),y:b+22,"text-anchor":"middle"},svg,2021+j/12)
+ const line=(arr,col,dash)=>el("polyline",{points:arr.map((pt,j)=>x(j)+","+y(pt[0])).join(" "),fill:"none",stroke:col,"stroke-width":dash?1.8:2.4,"stroke-linejoin":"round","stroke-dasharray":dash?"6 4":"none"},svg)
+ const c1="var(--viz-series-1)",c2="var(--viz-series-2)"
+ line(base,c2,true);line(active,c1,false)
+ el("line",{x1:x(i),x2:x(i),y1:t,y2:b,stroke:"var(--muted-foreground)",opacity:.65},svg)
+ el("rect",{x:x(i)-3.5,y:y(base[i][0])-3.5,width:7,height:7,fill:c2},svg)
+ el("circle",{cx:x(i),cy:y(active[i][0]),r:4.5,fill:c1},svg)
+ plot.replaceChildren(svg)
+ const date=month(i)
+ index.setAttribute("aria-valuetext",date)
+ const items=[date+" 入场","年化 "+pct(active[i][0]),"最大回撤 "+pct(active[i][1]),"参照年化 "+pct(base[i][0])]
+ by("details").replaceChildren(...items.map((s,k)=>{const e=document.createElement(k===0?"strong":"span");e.textContent=s;return e}))
+}
+const save=()=>{
+ const modelContent={strategy:pick.value,capital:Number(funds.value),unitFix:fix.checked,monthIndex:+index.value}
+ window.openai?.setWidgetState?.({modelContent,privateContent:null})?.catch(()=>{})
+}
+function restore(s){
+ const v=s?.modelContent
+ if(v&&Object.hasOwn(data.raw,v.strategy)&&v.strategy!=="flow_ref"){
+  pick.value=v.strategy
+  if([100,1000,10000].includes(v.capital))funds.value=String(v.capital)
+  if(typeof v.unitFix==="boolean")fix.checked=v.unitFix
+  if(Number.isInteger(v.monthIndex)&&v.monthIndex>=0&&v.monthIndex<=48)index.value=v.monthIndex
+ }
+ update()
+}
+for(const control of [pick,funds,fix])control.addEventListener("change",()=>{update();save()})
+index.addEventListener("input",draw);index.addEventListener("change",save)
+plot.addEventListener("click",ev=>{index.value=String(Math.round((ev.clientX-plot.getBoundingClientRect().left-48)*48/(plot.clientWidth-66)));draw();save()})
+window.addEventListener("openai:set_globals",e=>{if(e.detail?.globals?.widgetState)restore(e.detail.globals.widgetState)})
+new ResizeObserver(draw).observe(plot)
+restore(window.openai?.widgetState)
+})()
+</script>

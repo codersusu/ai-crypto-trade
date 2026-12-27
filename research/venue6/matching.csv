@@ -1,0 +1,5 @@
+sample,market,listed,eligible_days,symbols,unmatched_days,divergence_days,mapped_days,mapped_symbols,funding_proxy_missing_days
+240,futures,240,43564,184,1317,10,42237,174,0
+240,spot,349,41767,206,9216,3,32548,138,0
+492,futures,492,67382,360,3920,10,63452,335,0
+492,spot,349,41767,206,9216,3,32548,138,0

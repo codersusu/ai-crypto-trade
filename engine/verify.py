@@ -20,7 +20,12 @@ def check():
     parts=yearly.groupby(['name','cap','period']).finish.last()
     np.testing.assert_allclose(z.final.reindex(parts.index),parts,atol=1e-6)
     pools=read('subsets.csv.gz')
-    old=pd.read_csv(root/'inputs'/'oldsummary.csv').query("name=='pure'")
+    old=read('pure4.csv')
+    # The source snapshot is local. The Git distribution carries just the benchmark.
+    prior=root/'inputs'/'oldsummary.csv'
+    if prior.exists():
+        original=pd.read_csv(prior).query("name=='pure'").reset_index(drop=True)
+        pd.testing.assert_frame_equal(original[list(old)],old,check_exact=False,atol=1.e-12,rtol=1.e-12)
     joined=pools.query("cap==100 and name=='baseline'").merge(old,on=['pool','period'],validate='one_to_one')
     assert len(joined)==208
     np.testing.assert_allclose(joined.cagr,joined.annual,atol=1.e-8)
