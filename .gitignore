@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.so
+.env*
+*.key
+cache/
+inputs/
+results/
+research/*/inputs/
+research/*/cache/
+research/*/results/
