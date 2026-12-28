@@ -39,6 +39,8 @@ step diagnostic
 step comparison
 step decision
 if [[ "${1:-}" != "--tables-only" ]]; then
+  step quality
+  step shock
   step attribution
   python3 research/data10/export10.py --check
   step report

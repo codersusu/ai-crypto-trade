@@ -1,0 +1,3 @@
+symbol,date,hour,price,hour_low,hour_high,rate,proxy,minute_low,minute_high,minute_agrees
+RIVER,2026-02-11,20,16.98029741,16.60790972,16.96205741,-0.00655023,0,16.84577213,16.96205741,False
+GTC,2026-12-22,0,0.09584202,0.09167,0.09561,-0.00308096,0,0.09167,0.09561,False

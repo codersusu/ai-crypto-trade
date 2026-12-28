@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>订单流策略｜选池、风险与资金利用</title>
+<style>
+:root{color-scheme:light;--bg:#f4f5f0;--paper:#fff;--ink:#152b33;--muted:#52666b;--grid:#dce4df;--sel:#006956;--base:#405d91;--amber:#91460d;--tint:#e1f3eb;--notice:#fff0d9}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111d22;--paper:#17292e;--ink:#eff7f0;--muted:#b0c3c4;--grid:#354c52;--sel:#73ddbc;--base:#a6c5fc;--amber:#ffc491;--tint:#143f36;--notice:#432f22}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1060px,100%);margin:auto;padding:36px 36px 53px}
+header{margin-bottom:26px}
+.eyebrow{font-size:12px;letter-spacing:.08em;font-weight:650;color:var(--sel);display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(26px,4vw,40px);margin:7px 0;letter-spacing:-.03em;line-height:1.28}
+h2{font-size:21px;line-height:1.5}
+h3{font-size:16px}
+.note,small,footer,.sub{color:var(--muted);font-size:13px}
+b,strong{font-weight:650}
+.panel{padding:24px 26px;background:var(--paper);border-radius:16px;margin:17px 0}
+.columns{display:grid;grid-template-columns:1.55fr 1fr 1fr;gap:15px;align-items:end}
+select,input{font:inherit;max-width:100%;accent-color:var(--sel);min-width:0}
+label{display:block;color:var(--muted);font-size:13px;min-width:0}
+select{display:block;height:45px;padding:0 10px;border-radius:8px;color:var(--ink);background:var(--paper);border:1px solid var(--grid);width:100%;margin-top:5px;font-size:15px}
+.flex{display:flex;gap:8px 18px;flex-wrap:wrap;justify-content:space-between;align-items:center}
+.headrow{margin-bottom:14px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin:10px 0 8px;font-size:13px;font-weight:650}
+.legend span{display:inline-flex;gap:7px;align-items:center}
+.legend span::before{content:"";width:21px;border-top:3px solid currentColor}
+.legend .base::before{border-top:2px dashed currentColor}
+.sel{color:var(--sel)}.base{color:var(--base)}.warn{color:var(--amber)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:19px 0 15px}
+.grid dt{font-size:13px;color:var(--muted)}
+.grid dl,.grid dd{margin:0}
+.grid dd{font-size:clamp(21px,3vw,31px);color:var(--sel);font-weight:650;line-height:1.4;letter-spacing:-.02em}
+.delta{padding:11px 14px;border-radius:8px;background:var(--tint);font-size:14px}
+.rule{margin:20px 0;border:0;border-top:1px solid var(--grid)}
+.chart svg{display:block;width:100%;color:var(--muted);overflow:visible}
+.chart text{fill:currentColor;font:12px system-ui,sans-serif}
+.chart .gridline{stroke:var(--grid)}
+#measure,#stage{width:auto;margin:0;height:40px}
+#stage{min-width:145px}
+#focus{display:block;width:100%;min-height:36px;margin:0}
+table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.5}
+td,th{padding:10px;text-align:right;border-bottom:1px solid var(--grid);white-space:nowrap}
+td:first-child,th:first-child{text-align:left;padding-left:1px;white-space:normal}
+td:last-child,th:last-child{padding-right:1px}
+th{font-weight:500;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+tbody .selected{color:var(--sel);font-weight:650}
+.compare td:nth-child(2){font-weight:650;color:var(--sel)}
+.compare td:nth-child(3){color:var(--base)}
+.compare td:first-child{width:48%}
+.wrap{overflow-x:auto;margin:12px 0}
+.callout{font-size:14px;color:var(--amber);background:var(--notice);padding:11px 14px;border-radius:8px;margin-top:12px}
+.sub{margin:6px 0 10px}
+.line{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin:15px 0 0}
+output{font-weight:650;color:var(--ink);font-size:14px}
+footer{padding:3px 4px;line-height:1.85}
+@media(max-width:670px){main{padding:23px 13px 36px}.panel{padding:17px;border-radius:12px}h2{font-size:18px}
+.columns{grid-template-columns:1fr 1fr;gap:10px}.columns label:first-child{grid-column:1/-1}
+.grid{gap:7px}.grid small{font-size:12px}.grid dt{font-size:12px}select{font-size:16px}.note{font-size:12px}
+td,th{padding:9px 5px}table{font-size:13px}.eyebrow{font-size:11px}.compare td:first-child{width:43%}}
+@media(max-width:410px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.grid dl:last-child{grid-column:1/-1}
+.grid dl:last-child small{margin-left:7px}.grid dl:last-child dd{display:inline}.panel{padding:13px}table{font-size:12px}td,th{padding:8px 3px}}
+@media print{body{background:var(--paper)}main{padding:0}.panel{break-inside:avoid}select{border:none}.wrap{overflow:visible}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="eyebrow"><span>AI TRADE LAB　/　研究 10</span><span>2021.01.01 — 2026.12.26　UTC</span></div>
+<h1>给订单流策略留多少风险余量</h1>
+<p>从 1,000 USDT 空仓起步。48 个版本中，12 个通过风险与执行检查，1 个跨过三道收益门槛，<strong>同时通过的有 0 个</strong>。</p>
+</header>
+<section class="panel">
+<div class="headrow flex"><h2>选池与仓位</h2><span class="note">币安 USDT 永续 · 仅历史模拟</span></div>
+<div class="columns">
+<label>比较版本<select id="strategy"></select></label>
+<label>结算假设<select id="fund"><option value="base">原始资金费</option><option value="none">取消收付</option><option value="cap">收款封顶</option></select></label>
+<label>空仓起点<select id="period"><option value="whole">2021 年初</option><option value="late">2025 年初</option></select></label>
+</div>
+<div aria-live="polite">
+<div class="grid">
+<dl><dt>几何年化</dt><dd id="annual"></dd><small id="refAnnual"></small></dl>
+<dl><dt>日末最大回撤</dt><dd id="loss"></dd><small id="refLoss"></small></dl>
+<dl><dt>平均总敞口 / 净值</dt><dd id="gross"></dd><small id="refGross"></small></dl>
+</div>
+<div id="delta" class="delta"></div>
+</div>
+<hr class="rule">
+<div class="flex">
+<h3 id="chartTitle">日末权益 · USDT</h3>
+<select id="measure" aria-label="图表指标"><option value="nav">权益走势</option><option value="dd">回撤走势</option></select>
+</div>
+<div class="legend"><span id="lineA" class="sel"></span><span id="lineB" class="base"></span></div>
+<div id="history" class="chart"></div>
+<p class="note" id="sample"></p>
+<div class="wrap"><table class="compare">
+<thead><tr><th>本次选择的账户</th><th class="sel">所选版本</th><th class="base" id="refName"></th></tr></thead>
+<tbody id="details"></tbody>
+</table></div>
+<p class="note">总敞口为日末多空名义价值之和除以净值。剩余比例用于承受波动和退出延迟，不能视为可再投入的现金。期末数含未平仓估值。收款封顶时，每八小时收入上限为名义额的 0.10%，付款照计。</p>
+</section>
+<section class="panel">
+<h2>共同挤空时的保证金压力</h2>
+<p class="sub">按每小时对持仓不利的标记价和部分成交状态，再叠加下列假设。统计至少触及一次 5% 模拟维保线的天数。</p>
+<table class="compare"><thead><tr><th>额外冲击</th><th class="sel">所选版本</th><th class="base" id="refRisk"></th></tr></thead><tbody id="stress"></tbody></table>
+<p id="alert" class="callout" aria-live="polite"></p>
+<p class="sub">不同冲击可以发生在同一天。它们用于比较风险余量，不能相加或当作历史爆仓次数与未来概率。</p>
+</section>
+<section class="panel">
+<h2>如果换一个月开始</h2>
+<p class="sub">2021 年 1 月至 2025 年 1 月，每月 1 日从 1,000 USDT 独立起步，持有 720 天。每个点是一条完整路径。窗口互相重叠。此处只跟随版本和资金费选择。</p>
+<div class="delta" id="frequency"></div>
+<div class="legend"><span id="rollA" class="sel"></span><span id="rollB" class="base"></span></div>
+<div id="restarts" class="chart"></div>
+<label for="focus" class="line"><strong>选取起始月份</strong><output id="month"></output></label>
+<input id="focus" type="range" min="0" max="48" step="1" value="48">
+<div id="cohort" aria-live="polite"></div>
+</section>
+<section class="panel">
+<div class="flex"><h2>风控经理与固定预算</h2>
+<select id="stage" aria-label="风控比较区间"><option value="forward">2023 年起</option><option value="pair2">2023–2024</option><option value="late">2025 年起</option></select>
+</div>
+<p class="sub">本区固定使用换六席币池和原始结算。固定混合只按 2021–2022 年经理各档天数决定权重。每个区间重新从现金启动。</p>
+<div class="wrap"><table><thead><tr><th>仓位</th><th>年化</th><th>回撤</th><th>敞口</th><th>周转 / 年</th></tr></thead><tbody id="manager"></tbody></table></div>
+<p class="note" id="guide"></p>
+</section>
+<footer>本轮保留固定换席限仓 C 为模拟主线，同类优先留任只作并行观察。经理只记录风控建议。研究中反复使用过这些年份，所有收益均已扣模型交易摩擦，无法保证实际成交、未来收益或避免强平。未连接任何账户。</footer>
+</main>
+<script id="data10" type="application/json">@@REPORT@@</script>
+<script>
+"use strict";
+const byId=id=>document.getElementById(id);
+const db=JSON.parse(byId("data10").textContent);
+const names=db.series;
+const C="replace_limit",A="core_limit";
+const pct=x=>(x/10000000).toFixed(2)+"%";
+const pp=x=>(x>0?"+":"")+(x/10000000).toFixed(2);
+const number=x=>x.toLocaleString("zh-CN",{maximumFractionDigits:2,minimumFractionDigits:2});
+const month=i=>(2021+Math.floor(i/12))+"-"+String(i%12+1).padStart(2,"0");
+const cell=(k,x,y)=>"<tr><td>"+k+"</td><td>"+x+"</td><td>"+y+"</td></tr>";
+const write=(k,s)=>{byId(k).textContent=s};
+for(const [n,obj] of Object.entries(names)){
+ const option=document.createElement("option");option.value=n;option.textContent=obj.label;
+ byId("strategy").appendChild(option);
+}
+byId("strategy").value="sticky_limit";
+function current(){
+ const n=byId("strategy").value;
+ const b=n===C?A:C;
+ const p=byId("period").value,f=byId("fund").value;
+ const left=names[n][f],right=names[b][f];
+ return {n,b,p,f,left,right,u:left[p],v:right[p],ref:b===C?"主线 C":"核心 A"};
+}
+function plot(k,a,b,labels,kind,focus=-1){
+ const box=byId(k),width=Math.max(210,Math.floor(box.clientWidth)),height=kind==="start"?196:242;
+ const x0=width<390?47:60,x1=width-13,y0=15,y1=height-32;
+ const values=a.concat(b);
+ const hi=Math.max(kind==="start"?50:0,...values),lo=Math.min(0,...values);
+ const units=(hi-lo)/(width<380?4:5);
+ const scale=Math.pow(10,Math.floor(Math.log10(Math.max(.01,units))));
+ const unit=[1,2,2.5,5,10].find(v=>v*scale>=units)*scale;
+ const bottom=Math.floor(lo/unit)*unit,top=Math.ceil(hi/unit)*unit;
+ const y=v=>y1-(v-bottom)/(top-bottom)*(y1-y0);
+ const stamps=kind==="start"?labels.map((v,i)=>i):labels.map(t=>Date.parse(t));
+ const x=i=>x0+(x1-x0)*(stamps[i]-stamps[0])/(stamps[stamps.length-1]-stamps[0]);
+ const path=(values,color,dashed)=>'<polyline points="'+values.map((v,i)=>x(i).toFixed(1)+','+y(v).toFixed(1)).join(" ")+'" fill="none" stroke="'+color+'" stroke-width="'+(dashed?1.8:2.4)+'" stroke-linejoin="round" '+(dashed?'stroke-dasharray="6 4"':'')+'/>';
+ const grid=(v,color,dash)=>'<path d="M'+x0+' '+y(v)+'H'+x1+'" fill="none" stroke="'+color+'" stroke-dasharray="'+dash+'"/>';
+ const text=(xv,yv,anchor,t)=>'<text x="'+xv+'" y="'+yv+'" text-anchor="'+anchor+'">'+t+'</text>';
+ let html='<svg role="img" aria-label="'+(kind==="start"?"不同起点的年化收益":kind==="nav"?"期末权益轨迹":"日末回撤轨迹")+'" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'">';
+ for(let p=bottom;p<=top+.00001;p+=unit){
+   const label=kind==="nav"?Math.round(p).toLocaleString("zh-CN"):Number(p.toFixed(2))+"%";
+   html+=grid(p,"var(--grid)","none")+text(x0-7,y(p)+4,"end",label);
+ }
+ if(kind==="start")html+=grid(50,"var(--amber)","3 5");
+ const ticks=width<380?2:width<580?3:5;
+ for(let j=0;j<ticks;j++){
+   const i=Math.round(j*(a.length-1)/(ticks-1));
+   html+=text(x(i),y1+23,j===0?"start":j===ticks-1?"end":"middle",labels[i].slice(0,7));
+ }
+ html+=path(b,"var(--base)",true)+path(a,"var(--sel)",false);
+ if(focus>=0){
+    html+='<path d="M'+x(focus)+' '+y0+'V'+y1+'" stroke="currentColor" opacity=".55"/>';
+    for(const [v,col,r] of [[b[focus],"var(--base)",5],[a[focus],"var(--sel)",3.4]]){
+      html+='<circle cx="'+x(focus)+'" cy="'+y(v)+'" r="'+r+'" fill="'+col+'"/>';
+    }
+ }
+ box.innerHTML=html+"</svg>";
+}
+function restarts(){
+ const {left,right,ref}=current();
+ const i=Number(byId("focus").value);
+ const a=left.roll[i],b=right.roll[i];
+ write("month",month(i)+"-01");
+ write("cohort","年化 "+pct(a)+"，"+ref+" 为 "+pct(b)+"。最大回撤 "+pct(left.dd[i])+"，"+ref+" 为 "+pct(right.dd[i])+"。");
+ plot("restarts",left.roll.map(x=>x/10000000),right.roll.map(x=>x/10000000),left.roll.map((_,j)=>month(j)),"start",i);
+}
+function graph(){
+ const {p,u,v}=current();const mode=byId("measure").value;
+ write("chartTitle",mode==="nav"?"日末权益 · USDT":"相对历史高点的回撤");
+ const extract=s=>mode==="nav"?s.nav:s.dd.map(x=>-x/100);
+ plot("history",extract(u),extract(v),db.dates[p],mode);
+}
+function change(){
+ const {n,b,f,p,left,right,u,v,ref}=current();
+ for(const [x,y,t] of [["annual","refAnnual","cagr"],["loss","refLoss","maxdd"],["gross","refGross","gross"]]){
+    write(x,pct(u[t]));write(y,ref+"　"+pct(v[t]));
+ }
+ const delta=pp(u.cagr-v.cagr);
+ let info="年化相对"+ref+" "+delta+" 个百分点。";
+ if(u.interval&&b===C){
+    const [lo,hi]=u.interval;
+    info+="90 日共同区块抽样的 95% 区间为 "+pp(lo)+" 至 "+pp(hi)+" 个百分点"+(lo<=0&&hi>=0?"，包含零。":"。");
+ }
+ write("delta",info);
+ for(const id of ["lineA","rollA"])write(id,names[n].label);
+ for(const id of ["lineB","rollB"])write(id,ref+" · "+names[b].label);
+ for(const id of ["refRisk","refName"])write(id,ref);
+ write("sample","曲线每七日取一个日末值并保留最后一天，统计使用全体日值。起始资金 1,000 USDT。");
+ byId("details").innerHTML=cell("期末权益 · USDT",number(u.end),number(v.end))+cell("年成交额 / 净值",u.turnover.toFixed(2)+" 倍",v.turnover.toFixed(2)+" 倍")+cell("双倍摩擦加晚一天的年化",pct(u.joint),pct(v.joint));
+ byId("stress").innerHTML=[["最大单空再涨 500%","single"],["两大空头各再涨 500%","pair"],["全部空头再涨 200%","all"],["单空再涨 1,131%","tail"]].map(([label,key])=>cell(label,u[key]+" 天",v[key]+" 天")).join("");
+ write("alert",u.single+u.pair+u.all===0?"所选区间前三项没有触线。还需检查另一时间段和 49 个重启账户。":"当前路径至少一项主要冲击触线，收益达标也不能据此放大仓位。");
+ const wins=left.roll.filter((x,i)=>x>right.roll[i]).length;
+ write("frequency","重启年化中位数 "+pct(left.median)+"，"+ref+" 为 "+pct(right.median)+"。所选版本跑赢 "+wins+" 次，达到 50% 的有 "+left.pass+" 次。棕色虚线标记 50%。");
+ graph();restarts();
+}
+function manager(){
+ const rows=db.manager[byId("stage").value],labels=["限仓 C","固定混合","动态 D","原仓 B"];
+ byId("manager").innerHTML=rows.map((r,i)=>'<tr'+(i===2?' class="selected"':'')+'><td>'+labels[i]+'</td><td>'+pct(r[0])+'</td><td>'+pct(r[1])+'</td><td>'+pct(r[2])+'</td><td>'+r[3].toFixed(2)+' 倍</td></tr>').join("");
+ write("guide","动态相对固定混合的年化差 "+pp(rows[2][0]-rows[1][0])+" 个百分点，最大回撤差 "+pp(rows[2][1]-rows[1][1])+" 个百分点。经理对每个账户的实际仓位重新估算风险。");
+}
+for(const id of ["strategy","fund","period"])byId(id).addEventListener("change",change);
+byId("focus").addEventListener("input",restarts);
+byId("measure").addEventListener("change",graph);
+byId("stage").addEventListener("change",manager);
+window.addEventListener("resize",()=>{graph();restarts()});
+change();manager();
+</script>
+</body>
+</html>
