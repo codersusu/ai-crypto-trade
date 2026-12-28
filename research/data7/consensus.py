@@ -1,0 +1,37 @@
+"""Reconcile flow and execution quantity only when channels agree. Exchange OHLC remain the main price panel."""
+import pandas as pd,numpy as np
+def select(r,row,hr,fields):
+    flow_fields=['quote','taker']+fields
+    def same(a,b,use=None):
+        keys=flow_fields if use is None else use
+        return bool(a is not None and b is not None and all(np.isclose(a[q],b[q],rtol=1.e-6,atol=1.e-8) for q in keys))
+    def record(kind):
+        f=r[r.kind==kind]
+        return f.iloc[0] if len(f) else None
+    raw=record('raw')
+    agg=record('trades')
+    minute=record('minute')
+    if minute is not None and (minute.n!=1440 or minute.errors>0):minute=None
+    hour=None
+    if hr is not None and hr.n==24 and hr.errors==0:
+        hour={k:hr[k+'_hr'] for k in ['o','h','l','c','quote','taker']+fields}
+    info=dict(raw_rows=0 if raw is None else int(raw.n),id_breaks=0 if raw is None else int(raw.errors),
+          agg_breaks=0 if agg is None else int(agg.errors),raw_vs_agg=same(raw,agg),raw_vs_day=same(raw,row),
+          raw_vs_hour=same(raw,hour),raw_vs_minute=same(raw,minute),agg_vs_day=same(agg,row),minute_vs_hour=same(minute,hour))
+    verified=None;source=None
+    if raw is not None and raw.unordered==0 and any(same(raw,test) for test in (row,agg,hour,minute)):
+        # True fills take precedence, with agreement from at least one of the other sources.
+        verified=raw;source='trades'
+    elif agg is not None and agg.errors==0 and any(same(agg,test) for test in (row,hour,minute)):
+        verified=agg;source='aggTrades'
+    elif same(hour,minute,['o','h','l','c']+flow_fields):
+        verified=minute;source='1m+1h'
+    if raw is not None and source is None and raw.errors==0 and raw.unordered==0 and same(raw,row,['o','c']):
+        # No missing raw trade IDs and matching boundary prices.
+        verified=raw;source='trades_contiguous'
+    if verified is not None:
+        assert 0<verified.l<=min(verified.o,verified.c)<=max(verified.o,verified.c)<=verified.h
+        info['price_mismatch']=not same(verified,row,['o','h','l','c'])
+        info['open_mismatch']=not same(verified,row,['o'])
+        info['close_mismatch']=not same(verified,row,['c'])
+    return verified,source,info

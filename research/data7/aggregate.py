@@ -3,7 +3,7 @@ This step requires cached raw public hours. The offline package contains its com
 """
 from hours import *
 from concurrent.futures import ProcessPoolExecutor
-FIELDS='symbol time o h l c quote taker volume trades n errors slots v0 v1 v2 px1 px2'.split()
+FIELDS='symbol time o h l c quote taker volume trades n errors slots v0 v1 v2 px1 px2 shortened empty_malformed'.split()
 def reduce_file(src):
     rows=getbartape(src)
     if not rows:return []
@@ -15,7 +15,13 @@ def reduce_file(src):
     if (np.diff(t)<=0).any():
         a=np.unique(a,axis=0);t=a[:,0].astype('i8')//unit
     assert (t%HOUR==0).all() and (np.diff(t)>0).all() and t.max()<END,src['url']
-    assert (a[:,6].astype('i8')//unit==t+HOUR-1).all()
+    closes=a[:,6].astype('i8')//unit
+    # Some venue maintenance intervals ended early. Keep the reported trade amounts,
+    # label the incomplete interval and do not supply volume for an assumed full trading hour.
+    malformed=(closes<t)|(closes>=t+HOUR)
+    # e.g. 2020-12-21 had zero-trade placeholders with a close before the open.
+    assert (a[malformed][:,[5,7,8,10]]==0).all(),src['url']
+    shortened=closes!=t+HOUR-1
     assert pd.Timestamp(t[0],unit='ms').strftime('%Y-%m')==src['month']
     bad=((a[:,3]>np.minimum(a[:,1],a[:,4]))|(a[:,2]<np.maximum(a[:,1],a[:,4]))|
          (a[:,10]>a[:,7]+1.e-6)|(a[:,10]<0)|(a[:,7]<0)|(a[:,5]<0)|
@@ -37,9 +43,9 @@ def reduce_file(src):
             h=hr[row]
             if h<3:
                 mask|=1<<h
-                if not bad[row] and a[row,5]>0:
+                if not bad[row] and not shortened[row] and a[row,5]>0:
                     v[h]=a[row,5];px[h]=a[row,7]/v[h]
-        result.append((sym,d,obs[traded[0],1],hi[i],lo[i],obs[traded[-1],4],*totals[i],n,errors[i],mask,*v,*px[1:]))
+        result.append((sym,d,obs[traded[0],1],hi[i],lo[i],obs[traded[-1],4],*totals[i],n,errors[i],mask,*v,*px[1:],int(shortened[j:j+n].sum()),int(malformed[j:j+n].sum())))
     return result
 def run(which):
     src=[]

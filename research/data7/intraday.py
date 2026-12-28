@@ -46,24 +46,68 @@ def check(args):
                  volume=totals[0],quote=totals[1],taker=totals[2],trades=int(ar[:,8].sum()),n=len(ar),errors=int((~clean).sum()))
     else:
         z=zipfile.ZipFile(io.BytesIO(b))
-        d=pd.read_csv(z.open(z.namelist()[0]),header=None,names='id price qty first last t buyer'.split())
-        if not str(d.iloc[0,0]).isdigit():d=d.iloc[1:].copy()
-        if d.empty:return [(src,None)]
-        amt=d.qty.astype(float)*d.price.astype(float)
-        buyer=d.buyer.astype(str).str.lower()
-        assert buyer.isin(['true','false']).all()
-        assert (d.t.astype('int64')//DAY==t//DAY).all()
-        q=d.price.astype(float)
-        row=dict(side=side,symbol=x,time=t,kind=kind,o=q.iloc[0],h=q.max(),l=q.min(),c=q.iloc[-1],
-                 volume=d.qty.astype(float).sum(),quote=amt.sum(),taker=amt[buyer=='false'].sum(),trades=int((d['last'].astype('int64')-d['first'].astype('int64')+1).sum()),n=len(q),errors=0)
+        header=not z.open(z.namelist()[0]).readline().split(b',')[0].isdigit()
+        parts=pd.read_csv(z.open(z.namelist()[0]),header=None,skiprows=int(header),usecols=range(7),chunksize=100000)
+        n=trades=broken=0;h=0.;l=np.inf;quote_volume=volume=taker=0.
+        tail=None;last=None
+        slots=np.zeros(3);piece=np.zeros(3);unexplained=0;unordered=0
+        for d in parts:
+            d.columns='id price qty first last t buyer'.split()
+            if d.empty:continue
+            qty=d.qty.to_numpy(dtype='d');q=d.price.to_numpy(dtype='d')
+            amt=qty*q
+            buyer=d.buyer.astype(str).str.lower()
+            assert buyer.isin(['true','false']).all()
+            stamp=d.t.to_numpy(dtype='i8')
+            if stamp[0]>=10**15:stamp=stamp//1000
+            assert (stamp//DAY==t//DAY).all()
+            if not n:o=q[0]
+            hr=(stamp-t)//HOUR
+            slots+=np.bincount(hr,weights=qty,minlength=24)[:3]
+            piece+=np.bincount(hr,weights=amt,minlength=24)[:3]
+            start=d['first'].to_numpy(dtype='i8')
+            stop=d['last'].to_numpy(dtype='i8')
+            assert np.all(stop>=start)
+            unexplained+=int((start[1:]!=stop[:-1]+1).sum())+int(last is not None and start[0]!=last+1)
+            unordered+=int(np.sum(np.diff(stamp)<0))
+            last=stop[-1]
+            c=q[-1];l=min(l,q.min());h=max(h,q.max());n+=len(q)
+            volume+=qty.sum();quote_volume+=amt.sum();taker+=amt[buyer.values=='false'].sum()
+            trades+=int((d['last'].to_numpy(dtype='i8')-d['first'].to_numpy(dtype='i8')+1).sum())
+            keys=d.id.to_numpy(dtype='i8')
+            broken+=int((np.diff(keys)!=1).sum())+int(tail is not None and keys[0]!=tail+1)
+            tail=keys[-1]
+        if not n:return [(src,None)]
+        row=dict(side=side,symbol=x,time=t,kind=kind,o=o,h=h,l=l,c=c,volume=volume,quote=quote_volume,
+            taker=taker,trades=trades,n=n,errors=broken,raw_gaps=unexplained,unordered=unordered,
+            v0=slots[0],v1=slots[1],v2=slots[2],px1=piece[1]/slots[1] if slots[1]>0 else 0.,px2=piece[2]/slots[2] if slots[2]>0 else 0.)
     return [(src,row)]
+def material_trades(day,hour,side):
+    keys=['symbol','time']
+    a=day[day.quote>0].merge(hour,on=keys,suffixes=['','_hr'],validate='one_to_one')
+    a=a[material(a,side)&(a.n==24)].copy()
+    a['ratio']=(a.taker/a.quote-a.taker_hr/a.quote_hr).abs()
+    big=(a.ratio>.004)|((a.o/a.o_hr-1).abs()>.001)|((a.c/a.c_hr-1).abs()>.001)|((a.quote/a.quote_hr-1).abs()>.10)
+    severe=set((side,x,t) for x,t in a.loc[big,keys].values)
+    for t,b in a.groupby('time'):
+        if len(b)>=40:
+            for x in b.nlargest(2,'ratio').symbol:severe.add((side,x,t))
+    return severe
 def work(which):
     plan=[]
     for s in ['perp','spot']:
         if s=='spot' and which=='priority':continue
         d=inputs(s)
+        if which=='all':
+            from edges import read7
+            extra=[read7(s+'_klines'),read7('recovery_'+s+'_klines_1d')]
+            if s=='perp':extra.append(read7('edges_perp_klines_1d'))
+            d=pd.concat([d]+extra,ignore_index=True).drop_duplicates(['symbol','time'])
         a=pd.read_csv(CACHE/'part_perp.csv.gz' if which=='priority' else IN/f'hours_{s}.csv.gz',na_filter=False)
         issues=hints(d,a,s)
+        if which=='all':
+            advanced=issues if s=='perp' else material_trades(d,a,s)
+            plan+=[(*item,'trades') for item in advanced]
         if s=='perp':
             severe=[(s,x,t) for x,t in d.loc[vwap_bad(d),['symbol','time']].values]
             plan+=[(*item,'trades') for item in severe];issues.update(severe)
@@ -71,7 +115,7 @@ def work(which):
         plan+=[(*item,'minute') for item in issues]
     return plan
 def run(which):
-    plan=sorted(work(which));found=jobs(plan,check,workers=4)
+    plan=sorted(set(work(which)));found=jobs(plan,check,workers=4)
     found.sort(key=lambda t:t[0]['url'])
     write(HERE/'intraday_sources.csv',[r[0] for r in found])
     z=pd.DataFrame([r[1] for r in found if r[1] is not None])

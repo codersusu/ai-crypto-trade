@@ -43,7 +43,7 @@ def fetch(key,url,allow404=False):
             if delay>0:time.sleep(delay)
             nexttime[typ]=time.monotonic()+dict(s3=.13,api=.27,fund=.83)[typ]
         try:
-            with urlopen(url,timeout=32) as f:b=f.read()
+            with urlopen(url,timeout=90 if '/daily/trades/' in url else 32) as f:b=f.read()
             if url.startswith(CDN):
                 with zipfile.ZipFile(io.BytesIO(b)) as z:
                     assert len(z.namelist())==1 and not z.testzip()

@@ -5,6 +5,8 @@
 """
 from intraday import inputs,material,vwap_bad
 from edges import *
+from consensus import select
+from reconcile7 import gaps,recheck_mark_days,reconcile_fees
 import gc
 KEY=['symbol','time']
 OUT=LAB/'results/round7'
@@ -22,7 +24,7 @@ def make_extra(side,original):
     absent=read7(side+'_klines')
     bulk=read7('recovery_'+side+'_klines_1d')
     all_parts=[absent,bulk]
-    if side=='perp':all_parts.append(read7('edges_perp_klines_1d'))
+    if side=='perp':all_parts.extend([read7('edges_perp_klines_1d'),gaps()])
     added=pd.concat(all_parts,ignore_index=True)
     added=added[added.quote>0].drop_duplicates(KEY)
     extra=added[~pd.MultiIndex.from_frame(added[KEY]).isin(pd.MultiIndex.from_frame(original[KEY]))].copy()
@@ -48,7 +50,7 @@ def combined_marks():
     z=z[z.l>0].drop_duplicates(KEY)
     test_price(z)
     return z[KEY+['o','h','l','c']],extra
-def combined_funding(a,roll):
+def combined_funding(a,roll,preview=False):
     # Unit of time is milliseconds, even on spot files where new ZIPs used microseconds.
     raw_f=raw('fundingRate');added=read7('perp_fundingRate')
     bulk=pd.concat([read7(tag+'_perp_fundingRate_na') for tag in ('recovery','edges')],ignore_index=True)
@@ -86,7 +88,7 @@ def combined_funding(a,roll):
     observed['inactive_prior']=~observed.symbol.isin(a[a.restored==0].symbol.unique())
     report.update(exact=int(observed.direct.sum()),proxy_hour=int(observed.hour_proxy.sum()),proxy_day=int(missing.sum()),
                   outside=int(observed.outside.sum()),smallest=float(observed.rate.min()),largest=float(observed.rate.max()),
-                  shared_settlements_in_different_feeds=int((observed.origin=='archive').sum()))
+                  archive_only=int((observed.origin=='archive').sum()))
     assert not observed.duplicated(KEY).any() and (observed.mark>0).all()
     observed['year']=pd.to_datetime(observed.day,unit='ms').dt.year
     agg=observed.groupby(['restored','year']).agg(records=('mark','size'),direct=('direct','sum'),proxy_hour=('hour_proxy','sum'),proxy_day=('day_proxy','sum'),outside=('outside','sum'))
@@ -96,6 +98,7 @@ def combined_funding(a,roll):
             proxy_change_median=float(near['diff'].median()),proxy_change_p99=float(near['diff'].quantile(.99)))
     prior=observed.groupby(['symbol','day']).size().rename('n').reset_index().rename(columns={'day':'time'})
     report.update(active_without_funding=len(a)-len(prior))
+    if not preview:report['archive_test']=reconcile_fees(observed,a)
     print(report,flush=True)
     f=observed[['symbol','time','rate','mark','estimate','restored']].sort_values(KEY)
     save(f,'fund')
@@ -127,13 +130,16 @@ def compare_terms():
              differing=int((diff>1.e-10).sum()),worst_fraction=(diff/np.maximum(abs(d[field+'_y']),1.e-8)).max()))
     return rows
 def reconcile(d,side,preview):
-    checks=read7('checks')
+    checks=pd.concat([read7('checks'),read7('gap_checks')],ignore_index=True).drop_duplicates(['side','symbol','time','kind'])
+    if not preview:checks=pd.concat([checks,read7('raw_checks')],ignore_index=True)
     cases=checks[checks.side==side]
     if preview and side=='spot':return d,dict(rows=len(d))
     hour=pd.read_csv(CACHE/'part_perp.csv.gz',na_filter=False) if preview else read7('hours_'+side)
     if side=='perp':
         hour=pd.concat([hour,read7('edge_hours')],ignore_index=True).drop_duplicates(KEY)
     test_price(hour)
+    if 'shortened' not in hour:hour['shortened']=0
+    hour['shortened']=hour.shortened.fillna(0)
     extra_fields=['volume'] if side=='perp' else []
     fields=['o','h','l','c','quote','taker','trades']+extra_fields
     paired=d.merge(hour,on=KEY,suffixes=['','_hr'],validate='one_to_one')
@@ -142,11 +148,13 @@ def reconcile(d,side,preview):
     report=dict(records=len(d),hours=int(hour.n.sum()),day_pairs=len(paired),full_days=int((paired.n==24).sum()),conflicts=int(flaws.sum()),
               invalid_hour_days=int((paired.errors>0).sum()),quote_disagreements=int((abs(paired.quote_hr/paired.quote-1)>.0001).sum()),
               flow_disagreements=int((abs(paired.taker_hr/paired.quote_hr-paired.taker/paired.quote)>.0001).sum()))
+    report.update(malformed_empty=int(hour['empty_malformed'].sum()) if 'empty_malformed' in hour else 0,shortened_hours=int(hour.shortened.sum()),fully_timed=int(((paired.n==24)&(paired.shortened==0)).sum()),
+                  no_hour_match=int(len(d)-len(paired)),missing_bars=int((24-paired.n).sum()))
     test=paired.loc[flaws].copy()
     report.update(invalid_ratio=int(((d.taker>d.quote+1.e-6)|(d.taker<0)).sum()))
     if side=='perp':report.update(invalid_vwap=int(vwap_bad(d).sum()))
     # Trade records have priority when complete. Otherwise two lower time scales must agree.
-    changes=[];proof=[]
+    changes=[];proof=[];tape=[];prices=[]
     daily=d.set_index(KEY)
     observed=paired.set_index(KEY)
     confirmed=0
@@ -155,13 +163,13 @@ def reconcile(d,side,preview):
         row=daily.loc[x,t];source=None
         intraday=observed.loc[x,t] if (x,t) in observed.index else None
         high=r[r.kind=='trades']
-        small=r[(r.kind=='minute')&(r.n==1440)&(r.errors==0)]
-        if len(high) and all(np.isclose(high.iloc[0][q],row[q],rtol=1.e-6,atol=1.e-10) for q in ['o','c']):
-            value=high.iloc[0];source='aggTrades'
-        elif len(small) and intraday is not None and intraday.n==24 and intraday.errors==0:
-            value=small.iloc[0]
-            if all(np.isclose(value[q],intraday[q+'_hr'],rtol=1.e-6,atol=1.e-8) for q in ['quote','taker','o','h','l','c']+extra_fields):
-                source='1m+1h'
+        value,source,info=select(r,row,intraday,extra_fields)
+        if source is not None and info['price_mismatch']:
+            prices.append(dict(side=side,symbol=x,time=t,source=source,**{k:value[k] for k in ('o','h','l','c')}))
+        if source in ('trades','trades_contiguous','aggTrades') and pd.notna(value.get('px2')):
+            hourly={k:value[k] for k in ('px1','px2','v0','v1','v2')}
+            if intraday is None or any(not np.isclose(v,intraday[k],rtol=1.e-6,atol=1.e-10) for k,v in hourly.items()):
+                tape.append(dict(symbol=x,time=t,slots=7,**hourly))
         # No price replacement: price conflicts are reported separately for sensitivity.
         if source is not None:
             confirmed+=1
@@ -172,14 +180,23 @@ def reconcile(d,side,preview):
                 changes.append(dict(side=side,symbol=x,time=t,source=source,old_ratio=old,new_ratio=new,relative_quote=value.quote/row.quote-1))
                 for q in ['quote','taker','trades']+extra_fields:daily.loc[(x,t),q]=value[q]
         proof.append(dict(side=side,symbol=x,date=pd.Timestamp(t,unit='ms').date(),source=source or 'uncertain',trade_rows=int(high.n.sum()),
-            minute_rows=int(r.loc[r.kind=='minute','n'].sum())))
+            minute_rows=int(r.loc[r.kind=='minute','n'].sum()),**info))
+    if not preview:
+        work=LAB/'cache/round7'
+        pd.DataFrame(tape,columns='symbol time slots px1 px2 v0 v1 v2'.split()).to_csv(work/('tape_'+side+'.csv'),index=False)
+        pd.DataFrame(prices,columns='side symbol time source o h l c'.split()).to_csv(work/('prices_'+side+'.csv'),index=False)
+        report.update(tape_repairs=len(tape),alternate_prices=len(prices))
     clean=daily.reset_index()
     invalid=(clean.taker>clean.quote+1.e-6)|(clean.taker<0)
     if side=='perp':invalid|=vwap_bad(clean)
     clean.loc[invalid,'taker']=np.nan
+    if proof:
+        proof_table=pd.DataFrame(proof)
+        report.update(raw_fills=int(proof_table.raw_rows.sum()),aggregate_records=int(proof_table.trade_rows.sum()),
+                      minute_records=int(proof_table.minute_rows.sum()),unresolved=int((proof_table.source=='uncertain').sum()))
     report.update(confirmed=confirmed,changed=len(changes),excluded_flow=int(invalid.sum()))
     if proof:pd.DataFrame(proof).to_csv(OUT/f'{side}_resolution.csv',index=False)
-    if changes:pd.DataFrame(changes).to_csv(OUT/f'{side}_changes.csv',index=False)
+    if changes or not preview:pd.DataFrame(changes,columns='side symbol time source old_ratio new_ratio relative_quote'.split()).to_csv(OUT/f'{side}_changes.csv',index=False)
     if len(test):
         test['ratio_gap']=abs(test.taker/test.quote-test.taker_hr/test.quote_hr)
         test['quote_diff']=abs(test.quote/test.quote_hr-1)
@@ -237,12 +254,14 @@ def run(preview=False):
             a=a.merge(mark,on=KEY,how='left',validate='one_to_one',suffixes=['','_m'])
             a=a.rename(columns=dict(o_m='opening',h_m='hi',l_m='lo',c_m='closing'))
             summary[side]['mark_missing']=int(a.closing.isna().sum())
+            if not preview:a,summary['hourly_marks']=recheck_mark_days(a)
+            summary[side]['proxy_trade_mark']=int(a.closing.isna().sum())
             for q,v in [('opening','o'),('hi','h'),('lo','l'),('closing','c')]:a[q]=a[q].fillna(a[v])
             gap=(a.c/a.closing-1).abs().gt(.10)
             summary[side].update(large_basis=int(gap.sum()),large_basis_last=int((gap&~a.duplicated('symbol',keep='last')).sum()))
-            save(a,side)
             del d,mark;gc.collect()
-            summary['funding']=combined_funding(a,roll)
+            summary['funding']=combined_funding(a,roll,preview)
+            save(a,side)
         else:save(a,side)
         del a;gc.collect()
     if not preview:

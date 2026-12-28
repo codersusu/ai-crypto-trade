@@ -1,0 +1,148 @@
+"""Two sequential execution hours with elapsed settlements, signal lag and explicit missing capacity."""
+from ledger import *
+HOURLY=list(dict.fromkeys(SLEEVES+BASIC+('positioning','switch','spread','cash_only','core_14','core_14broad','fixed60','timing_only','fixed_positioning')))
+CHECK=('core','core_broad','focus','fixed','positioning','flow_broad','cash_only')
+def hourly_data(m):
+    tape=np.zeros((6,m.t,m.n),dtype='d')
+    for k in (0,2):tape[k]=-1.
+    for s,col in [('spot',m.sc.columns),('perp',m.fc.columns)]:
+        keys=['symbol','time','slots','v0','v1','v2','px1','px2']
+        src=[csv(DATA/('hours_'+s+'.csv.gz'),usecols=keys)]
+        if s=='perp':src.append(csv(DATA/'edge_hours.csv.gz',usecols=keys))
+        if (DATA/('add_hours_'+s+'.csv.gz')).exists():src.append(csv(DATA/('add_hours_'+s+'.csv.gz'),usecols=keys))
+        if (CACHE/('tape_'+s+'.csv')).exists():src.insert(0,csv(CACHE/('tape_'+s+'.csv'),usecols=keys))
+        frame=pd.concat([v for v in src if len(v)],ignore_index=True).drop_duplicates(['symbol','time'])
+        frame=frame[frame.symbol.isin(col)]
+        t=(frame.time.to_numpy()//DAY-m.idx[0].value//10**6//DAY).astype('i')
+        j=col.get_indexer(frame.symbol)+(m.s if s=='perp' else 0)
+        assert j.min()>=0 and t.min()>=0 and t.max()<m.t
+        mask=frame.slots.to_numpy(dtype='i')
+        for h in (1,2):
+            valid=(mask&(3<<(h-1)))==(3<<(h-1))
+            p=frame['px'+str(h)].to_numpy()
+            vol=np.minimum(frame['v'+str(h-1)].to_numpy(),frame['v'+str(h)].to_numpy())
+            tape[2*h-2,t,j]=np.where(valid,p,-1.)
+            tape[2*h-1,t,j]=np.where(valid,vol,0.)
+    assert np.isfinite(tape).all()
+    return tape
+@contextlib.contextmanager
+def execution(m,tape):
+    assert m.phase=='base'
+    orig=m.buf[[6,8]].copy()
+    try:
+        # Only **symmetric** base settlements. 00:00 and 01:00 on old positions, 02:00 between the two fills.
+        for h in (1,2):
+            v=m.sum_event(np.where(m.hours==h,m.fee*m.settle,0.))
+            tape[3+h,:,m.s:]=v
+            for k in (6,8):m.buf[k,:,m.s:]-=v
+        yield
+    finally:
+        m.buf[[6,8]]=orig
+def raw_positions(m,j,y):
+    # Rebuild from executions, including missing-contract exits.
+    n=len(y);ix=np.unique(j.id.values);size=len(ix);first=m.idx.get_loc(y.index[0])
+    d=m.idx.get_indexer(j.time)-first
+    col=np.searchsorted(ix,j.id.to_numpy())
+    signed=j.units.to_numpy()
+    step=m.rules[ix,1]
+    def group(sel):return np.bincount(d*size+col,weights=signed*sel,minlength=n*size).reshape(n,size)
+    def clean(x):
+        x[np.abs(x)<step[None,:]*.0001]=0.
+        return x
+    end=clean(np.cumsum(group(1.),axis=0))
+    old=clean(np.vstack([np.zeros((1,size)),end[:-1]])+group(j.kind.to_numpy()==2))
+    reduced=clean(old+group(j.session.to_numpy()==1))
+    return ix,d,old,reduced,end
+def gaps(m,plan,y,j,tape,lag):
+    # Over-inclusive missing-data check. Rejections due to minimum notional do not necessarily call the tape.
+    sig=m.idx.get_indexer(y.index)-lag
+    i,w=plan
+    intents=(w[sig]!=0)&y.decision.values.astype(bool)[:,None]
+    t=sig[np.nonzero(intents)[0]]+lag;u=i[sig][intents]
+    ix,d,pre,red,pos=raw_positions(m,j,y)
+    a,b=np.nonzero(pre)
+    t=np.r_[t,sig[a]+lag];u=np.r_[u,ix[b]]
+    missing=((tape[0,t,u]<0)|(tape[2,t,u]<0))&(m.buf[0,t,u]>0)&(m.buf[2,t,u]>0)
+    return set(zip(t[missing].tolist(),u[missing].tolist()))
+def pack_risk(m,y,j):
+    ix,d,pre,cut,pos=raw_positions(m,j,y)
+    t,c=np.nonzero(((pre!=0)|(cut!=0)|(pos!=0))&(ix>=m.s))
+    return set(zip((t+m.idx.get_loc(y.index[0])).tolist(),ix[c].tolist()))
+def margin(m,cap,y,j,bounds):
+    # Examine both possible portfolios inside each fill hour. At the close of the hour the fill is complete.
+    ix,d,pre,cut,pos=raw_positions(m,j,y)
+    first=m.idx.get_loc(y.index[0]);days=len(y)
+    t,c=np.nonzero(((pre!=0)|(pos!=0)|(cut!=0))&(ix>=m.s))
+    global_j=ix[c];global_t=t+first
+    uid=global_t*m.n+global_j
+    keys,low,high=bounds
+    a=np.searchsorted(keys,uid)
+    assert a.max(initial=0)<len(keys) and (keys[a]==uid).all()
+    lo=low[a];hi=high[a]
+    missing=(lo<=0)|(hi<=0)
+    lo=np.where(missing,m.buf[3,global_t,global_j,None],lo)
+    hi=np.where(missing,m.buf[4,global_t,global_j,None],hi)
+    assert (lo>0).all() and (hi>=lo).all()
+    events=event_slice(m,y,ix,pre,cut,pos,True)
+    income=np.bincount(events['index'].to_numpy()*24+events.hour.to_numpy(),weights=events.amount.to_numpy(),minlength=days*24).reshape(days,24)
+    flows=np.bincount(d*24+j.session.to_numpy(dtype='i'),weights=-(j.price*j.units+j.cost).values,minlength=days*24).reshape(days,24)
+    cash=cap+(flows+income).cumsum().reshape(days,24)
+    compare(cash[:,-1]+(pos*m.buf[1,first:first+days][:,ix]).sum(axis=1),y.nav,'hourly cash at close')
+    def live(q,hr):
+        z=q[t,c]
+        v=z*np.where(z>0,.95*lo[:,hr],1.05*hi[:,hr])
+        return np.bincount(t,weights=v,minlength=days)
+    slack=np.empty_like(cash)
+    for h in range(24):
+        now=pre if h==0 else cut if h==1 else pos
+        slack[:,h]=cash[:,h]+live(now,h)
+        if h in (1,2):
+            previous=pre if h==1 else cut
+            slack[:,h]=np.minimum(slack[:,h],cash[:,h]-flows[:,h]+live(previous,h))
+    # No derivatives means that zero residual collateral by itself does not imply a liquidation.
+    at_risk=np.zeros(days,dtype=bool);at_risk[t]=True
+    slack[~at_risk]=np.nan
+    rel=slack/np.r_[cap,y.nav.values[:-1]][:,None]
+    if not at_risk.any():return dict(bound_cells=0,uncovered=0,breach_hours=0)
+    day,hour=np.unravel_index(np.nanargmin(rel),rel.shape)
+    return dict(bound_cells=missing.size,uncovered=int(missing.sum()),breach_hours=int((rel<=0.).sum()),
+           min_slack=float(rel[day,hour]),date=y.index[day].date(),hour=int(hour),breach_days=int((rel<=0.).any(axis=1).sum()))
+def simulate_all(probe=False):
+    m,r,a,p=setup()
+    tape=hourly_data(m)
+    stats=[];trace=[];lacking=set();needed=set()
+    if not probe:
+        with np.load(DATA/'bounds.npz') as b:
+            bounds=b['keys'],b['lo'],b['hi']
+            assert b['symbols'].tolist()==m.symbol
+    with execution(m,tape):
+        for k in HOURLY:
+            for period in SAMPLE:
+                for cap in (CAPS if k in CHECK else (100,)):
+                    for test,opt in [('base',{}),('joint',dict(lag=3,mult=2.)),('thin',dict(participation=.00001))]:
+                        if test=='thin' and k not in BASIC:continue
+                        if test=='joint' and k not in CHECK+('core_14','core_14broad'):continue
+                        tag=dict(name=k,cap=cap,period=period,test=test)
+                        z,y,j=simulate(m,p[k],period,cap,tape=tape,mode='full',**opt)
+                        stats.append(dict(**tag,**z))
+                        if not len(j) or z['ruin']:continue
+                        if z['miss']:lacking.update(gaps(m,p[k],y,j,tape,opt.get('lag',2)))
+                        if k not in CHECK or test=='thin':continue
+                        if probe:
+                            needed.update(pack_risk(m,y,j))
+                        else:
+                            h,c,e,d=reconcile(m,p[k],period,cap,y,j,hourly=True,lag=opt.get('lag',2))
+                            info=margin(m,cap,y,j,bounds)
+                            trace.append(dict(**tag,**info,**h))
+            print('executed hours',k,flush=True)
+    if probe:
+        for key,items in [('missing_bars',lacking),('required_marks',needed)]:
+            export(key+'.csv',[dict(symbol=m.symbol[j],date=m.idx[i].date(),code=i*m.n+j) for i,j in sorted(items)] if items else pd.DataFrame(columns=['symbol','date','code']),CACHE)
+        (CACHE/'contract_index.json').write_text(json.dumps(m.symbol))
+        export('hour_dry.csv',stats,CACHE)
+    else:
+        export('hour_scenarios.csv',stats)
+        export('hour_ledger.csv',trace)
+        if lacking:export('uncovered.csv',[dict(symbol=m.symbol[j],date=m.idx[i].date()) for i,j in sorted(lacking)])
+    print('potential gaps',len(lacking),'missing order attempts',sum(t['miss'] for t in stats),'required mark days',len(needed))
+if __name__=='__main__':simulate_all('--probe' in sys.argv)
