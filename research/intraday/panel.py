@@ -94,10 +94,11 @@ def csvzip(path):
 
 def raw_bars(kind, symbol, month):
     """Return dense calendar by open time. Invalid/conflicting observations stay NaN."""
-    dt = pd.Period(month, "M")
+    is_day = len(month) == 10
+    dt = pd.Period(month, "D" if is_day else "M")
     mins = 1 if kind in ("m1", "mark1") else 5
     k = 1440 // mins
-    vals = np.full((k * dt.days_in_month, 9), np.nan)
+    vals = np.full((k * (1 if is_day else dt.days_in_month), 9), np.nan)
     path, _ = location(kind, month, symbol)
     stat = dict(rows=0, duplicates=0, conflicts=0, disorder=0, invalid=0, zero=0)
     api = CACHE / f"api/{kind}/{symbol}_{month}.csv"

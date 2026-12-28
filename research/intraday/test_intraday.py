@@ -131,6 +131,53 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(d.capped.sum(), 2)
         self.assertEqual(d.opened.sum(), 3)
 
+    def test_external_reconstruction(self):
+        from accounting import reconstruct
+        from types import SimpleNamespace
+        import pandas as pd
+
+        a, s = tiny()
+        a.z = SimpleNamespace(symbol=pd.Series(a.info[:, 1].astype(str)))
+        s[0, :4] = -1
+        s[0, 4:7] = 1
+        s[95, 1] = 1
+        a.fund[2, 0] = [0.001, 15]
+        a.fund[1, 1] = [-0.001, 0]
+        a.tape[4, 62:64, 3] = 500
+        a.mark[1, 6, 1] = 12
+        a.mark[4, 6, 1] = 14
+        a.mark[7, 6, 1] = 15
+        d, z = a.run(s, 60, stop=2, log=True)
+        ep, val = reconstruct(a, s, 60, 0, 2, Scenario(), d, z)
+        self.assertEqual(len(ep), 8)
+        self.assertLess(val["nav_diff"], 1e-8)
+        self.assertLess(val["stress_diff"], 1e-10)
+        corrupt = z.copy()
+        corrupt.loc[0, "execution"] += 0.01
+        with self.assertRaises(AssertionError):
+            reconstruct(a, s, 60, 0, 2, Scenario(), d, corrupt)
+
+    def test_expired_contract_and_continuing_risk(self):
+        from accounting import reconstruct
+        from types import SimpleNamespace
+        import pandas as pd
+
+        a, s = tiny()
+        a.z = SimpleNamespace(symbol=pd.Series(a.info[:, 1].astype(str)))
+        s[95, 0] = 1
+        s[95, 1] = -1
+        # The next row is not a continuation of the old listing.
+        a.info[2, 1] = 98
+        a.mark[5, 0, 1] = 14
+        a.fund[5, 0] = [0.001, 2]
+        d, z = a.run(s, 60, stop=2, log=True)
+        self.assertEqual(list(z.action), [1, 1, 4, 3, 2])
+        ep, val = reconstruct(a, s, 60, 0, 2, Scenario(), d, z)
+        self.assertEqual(int(ep.terminal.sum()), 1)
+        self.assertAlmostEqual(d.penalty.sum(), 2.5)
+        self.assertLess(val["stress_diff"], 1e-10)
+        self.assertLess(val["nav_diff"], 1e-10)
+
 
 class FeatureTests(unittest.TestCase):
     def test_before_grid(self):

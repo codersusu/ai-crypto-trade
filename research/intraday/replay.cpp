@@ -343,4 +343,3 @@ extern "C" int replay(int nr,const int32_t *ranks,const int32_t *info,const doub
     Ledger account{a,c,log,1000,1000,{},nullptr};
     return account.run(out);
 }
-

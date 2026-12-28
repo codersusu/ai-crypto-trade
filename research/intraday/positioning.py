@@ -1,10 +1,12 @@
 """Parse the unsorted metrics feed literally; discard conflicting snapshots."""
 
 import math
+import argparse
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pandas as pd
 
-from archive import CACHE, location
+from archive import CACHE, SOURCE, location, retrieve
 from panel import calendar, panel, csvzip
 
 
@@ -62,18 +64,50 @@ def parse(data, date, symbol):
     )
 
 
+def scope():
+    # The first two decisions for a new entrant may need an observation
+    # from its previous UTC day. Availability of that day is never an admission rule.
+    z, r = calendar()
+    use = z["rank"] > 0
+    use.loc[r.ravel() - 1] = True
+    return z[(z.date >= "2021-12-01") & use]
+
+
+def warmup():
+    view = scope()
+    jobs = [
+        ("oi", (r.date.strftime("%Y-%m-%d"), r.pair), True)
+        for r in view[view["rank"] < 0].itertuples()
+    ]
+    with ThreadPoolExecutor(3) as pool:
+        rows = list(pool.map(retrieve, jobs))
+    df = pd.DataFrame(
+        rows,
+        columns=["kind", "period", "symbol", "status", "bytes", "sha256", "verified"],
+    )
+    df.to_csv(SOURCE / "oi_warmup.csv", index=False)
+    print(df.status.value_counts())
+
+
 def build_oi():
-    z, _ = calendar()
     a = panel("oi", "w+")
     a[:] = np.nan
     rows = []
-    for i, r in enumerate(z[(z.date >= "2021-12-01") & (z["rank"] > 0)].itertuples()):
+    for i, r in enumerate(scope().itertuples()):
         d = r.date.strftime("%Y-%m-%d")
         path, _ = location("oi", d, r.pair)
         raw = csvzip(path) if path.exists() else b""
         x, stat = parse(raw, d, r.pair)
         a[r.Index] = x
-        rows.append(dict(date=d, asset=r.symbol, missing=int(not raw), **stat))
+        rows.append(
+            dict(
+                date=d,
+                asset=r.symbol,
+                eligible=r.rank > 0,
+                missing=int(not raw),
+                **stat,
+            )
+        )
         if (i + 1) % 10000 == 0:
             print("oi", i + 1, flush=True)
     a.flush()
@@ -84,4 +118,9 @@ def build_oi():
 
 
 if __name__ == "__main__":
-    build_oi()
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--warmup", action="store_true")
+    if p.parse_args().warmup:
+        warmup()
+    else:
+        build_oi()
