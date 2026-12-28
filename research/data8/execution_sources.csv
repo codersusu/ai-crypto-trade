@@ -1,0 +1,5 @@
+side,symbol,kind,step,month,sha256,url
+perp,PLAY,klines,1h,2026-09,ac15cb3e9fc329e635c12afa93c94fc884931d1c1553a165fdee7c4db73616e1,https://data.binance.vision/data/futures/um/monthly/klines/PLAYUSDT/1h/PLAYUSDT-1h-2026-09.zip
+perp,PLAY,klines,1h,2026-10,b988589b3314766befceecd9e5d716e27a2efdf94cc019c4eb3502dd3e29a3d2,https://data.binance.vision/data/futures/um/monthly/klines/PLAYUSDT/1h/PLAYUSDT-1h-2026-10.zip
+perp,PLAY,klines,1h,2026-11,3618f1ce371269cd7569d826f76b71b9fb9cbe8a7547b296e610427c3b8cdf9f,https://data.binance.vision/data/futures/um/monthly/klines/PLAYUSDT/1h/PLAYUSDT-1h-2026-11.zip
+perp,PLAY,klines,1h,2026-12,2d9ec440a5404c12fe19da80db0b15c666c970cf1b4495ff3dd11c46ad586ff1,https://fapi.binance.com/fapi/v1/klines?symbol=PLAYUSDT&startTime=1796083200000&endTime=1798329599999&limit=1000&interval=1h
