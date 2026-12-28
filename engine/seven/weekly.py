@@ -48,7 +48,7 @@ def replay(m,r,a,p):
                     q=v[-7:]
                     rows.append(dict(period=period,cap=cap,signal=t,first_trade=m.idx[d],start=start,choice=chosen,
                         market=r.indicators.market.loc[t],reserve=alloc.loc[t,'cash'],candidate=candidate,
-                        score=a.scores.loc[t,candidate] if candidate in SLEEVES else np.nan,
+                        score=round(a.scores.loc[t,candidate],12) if candidate in SLEEVES else np.nan,
                         finish=q[-1,0],ret=q[-1,0]/start-1.,fees=q[:,4].sum()/start,funding=q[:,5].sum()/start,
                         fills=q[:,6].sum(),skipped=q[:,7].sum(),short=(q[:,3]/start).mean(),
                         gross=(q[:,1:4].sum(axis=1)/start).mean(),ruin=int(q[:,11].sum())))

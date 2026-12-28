@@ -67,5 +67,11 @@ def fixture():
     close(lo,[2.,-.15]);close(sh,[1.,-.30])
     lo,sh=m.amounts('debit')
     close(lo,[2.,0]);close(sh,[0.,-.30])
+    # A spot lot below its minimum has no immediate sale value. A small contract
+    # can close reduce-only. The short and long closing costs both count.
+    from ledger import close_estimate
+    mark=close_estimate(np.array([100.,110.]),np.array([[5.,0.,0.,0.],[4.,5.,-2.,3.]]),
+                 np.array([True,True,False,False]),np.full(4,5.),100.,1.)
+    close([mark['dust_days'],mark['last_dust'],mark['last_exit_cost'],mark['exit_value']],[1,4.,.03,105.97])
     print('hand-calculated timing, collateral, trading and funding fixtures passed')
 if __name__=='__main__':fixture()

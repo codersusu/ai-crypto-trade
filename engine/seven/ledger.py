@@ -73,6 +73,18 @@ def check_orders(m,orders,tape=None,mult=1.):
     assert ((rate>=floor-1.e-10)&(rate<=2.*floor+1.e-10)).all()
     return dict(max_participation=float(participation.max()),max_hour_ratio=intraday,
                 outside_trade_bar=int(outside.sum()),max_fee_rate=float(rate.max()))
+def close_estimate(nav,positions,spot,minimum,cap,mult):
+    """Mark each day separately. This diagnostic cannot change the path or any order."""
+    inventory=positions[:,spot]
+    dust=np.where(inventory+1.e-8<minimum[None,spot],inventory,0.).sum(axis=1)
+    salable=inventory.sum(axis=1)-dust
+    contracts=abs(positions[:,~spot]).sum(axis=1)
+    cost=mult*(.0036*salable+.0024*contracts)
+    marked=nav-dust-cost
+    assert (dust>=0.).all() and (cost>=-1.e-10).all() and (marked>0.).all()
+    return dict(dust_days=int((dust>1.e-8).sum()),peak_dust_share=max(dust/nav),last_dust=dust[-1],
+            last_exit_cost=cost[-1],exit_value=marked[-1],exit_cagr=(marked[-1]/cap)**(365./len(nav))-1.,
+            exit_dd=max(1.-marked/np.maximum.accumulate(np.r_[cap,marked])[1:]))
 def reconcile(m,plan,period,cap,y,j,hourly=False,lag=2,tape=None,mult=1.):
     assert y.nav.min()>0 and m.phase=='base', 'after a default the fill reconciliation ends'
     start=m.idx.get_loc(y.index[0])
@@ -173,7 +185,10 @@ def reconcile(m,plan,period,cap,y,j,hourly=False,lag=2,tape=None,mult=1.):
     mismatch=np.abs(target-weights)
     missed=(target*q<=0.)&(np.abs(target)>1.e-10)
     desired=np.abs(target)*eq[:,None]
-    odd=(desired<np.maximum(5.,m.rules[ix,0]))&(desired>1.e-8)
+    minimum=np.maximum(5.,m.rules[ix,0])
+    odd=(desired<minimum)&(desired>1.e-8)
+    tiny=(desired+1.e-8<minimum)&(target<0.)
+    exit_stats=close_estimate(nav,positions,spot,minimum,cap,mult)
     longs=panel(ti,aj,v*long)
     shorts=f-longs
     gross=panel(ti,aj,np.maximum(v,0))
@@ -198,7 +213,7 @@ def reconcile(m,plan,period,cap,y,j,hourly=False,lag=2,tape=None,mult=1.):
     jump=room/(1.05*np.maximum(fixed,1.e-12))
     h=jump.argmin()
     info=dict(final=nav[-1],error_nav=nav_error,error_cash=cash_error,error_fund=fund_error,error_lots=error_units,**execution_audit,
-      trades=len(j),exit_count=int(forced.sum()),terminal_cost=forced_cost.sum(),cost_all=true_cost,
+      trades=len(j),exit_count=int(forced.sum()),terminal_cost=forced_cost.sum(),cost_all=true_cost,**exit_stats,
       fills=int(regular.sum()),price_sum=price.sum(),spot_price=price[:,spot].sum(),
       long_price=long_price[:,~spot].sum(),short_price=short_price.sum(),recv=credit,pay=debit,net_fund=credit-debit,
       long_in=long_in,short_in=short_in,long_out=-v[(v<0)&long].sum(),short_out=-v[(v<0)&~long].sum(),
@@ -212,6 +227,10 @@ def reconcile(m,plan,period,cap,y,j,hourly=False,lag=2,tape=None,mult=1.):
       target_gross=np.abs(target).sum(axis=1).mean(),actual_gross=np.abs(weights).sum(axis=1).mean(),
       target_long=np.where((target>0)&~spot,target,0.).sum(axis=1).mean(),actual_long=np.where((weights>0)&~spot,weights,0.).sum(axis=1).mean(),
       target_short=-np.minimum(target,0).sum(axis=1).mean(),actual_short=-np.minimum(weights,0).sum(axis=1).mean(),
+      short_subminimum=np.where(tiny,-target,0.).sum(axis=1).mean(),
+      short_empty_small=np.where(tiny&(q>=0.),-target,0.).sum(axis=1).mean(),
+      short_empty=np.where((target<0.)&(q>=0.),-target,0.).sum(axis=1).mean(),
+      no_short_days=int(((target<0.).any(axis=1)&(q>=0.).all(axis=1)).sum()),
       target_spot=target[:,spot].sum(axis=1).mean(),actual_spot=weights[:,spot].sum(axis=1).mean(),
       zero_or_opposite=np.where(missed,np.abs(target),0.).sum(axis=1).mean(),
       small_targets=np.where(odd,np.abs(target),0.).sum(axis=1).mean(),tracking=mismatch.sum(axis=1).mean(),

@@ -5,6 +5,14 @@ from ledger import *
 TOOLS=('core','core_broad','flow','flow_broad','focus','fixed','positioning','funding','funding_relative','momentum')
 def audit_outcomes(m,p):
     weekly=m.fr.rolling(7).mean().to_numpy()
+    price_check=csv(OUT7/'extreme_differences.csv',parse_dates=['utc'])
+    disputed=price_check[(price_check.unknown|(price_check.outside&~price_check.prior_backs))&(price_check.restored==0)]
+    stamps=m.idx.get_indexer(disputed.utc.dt.normalize())*24+disputed.utc.dt.hour.to_numpy()
+    names=m.fc.columns.get_indexer(disputed.symbol)
+    dubious=stamps*m.n+names
+    assert (names>=0).all() and (stamps>=0).all() and len(set(dubious))==len(disputed)
+    all_fees=(m.dates.astype('i8')*24+m.hours)*m.n+m.contracts
+    assert np.isin(all_fees,dubious).sum()==len(disputed)
     bins=[];totals=[];outliers=[]
     for k in TOOLS:
         for period in SAMPLE:
@@ -19,6 +27,8 @@ def audit_outcomes(m,p):
                 signal=m.idx.get_indexer(h.date)-2-(h.hour.to_numpy()==0)
                 c=m.fc.columns.get_indexer(h.symbol.str[2:])
                 assert c.min()>=0 and signal.min()>=0
+                key=(m.idx.get_indexer(h.date)*24+h.hour.to_numpy())*m.n+c
+                suspect=np.isin(key,dubious)
                 sign=np.sign(h.quantity.to_numpy())
                 known=-sign*weekly[signal,c]
                 h['prior_daily']=known
@@ -39,6 +49,8 @@ def audit_outcomes(m,p):
                 symbol=h.groupby('symbol').income.sum().sort_values(ascending=False)
                 expected=h[h.forecast=='receive']
                 totals.append(dict(**tag,total=cash,debited=h.charge.sum(),n=len(h),n_credits=h.positive.sum(),
+                           disputed_settlements=int(suspect.sum()),disputed_credit=h.income[suspect].sum(),
+                           disputed_charge=h.charge[suspect].sum(),
                            expected_receipts=expected.income.sum(),unexpected_charges=expected.charge.sum(),
                            expected_n=len(expected),expected_positive=expected.positive.sum(),
                            big_receipts=h.loc[h.rare,'income'].sum(),big_charges=h.loc[h.rare,'charge'].sum(),

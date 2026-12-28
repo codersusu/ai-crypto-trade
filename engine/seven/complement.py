@@ -51,7 +51,7 @@ def diagnostics(ret,cap,period,dates,a):
     sel=np.flatnonzero((dates.dayofweek==2)&(np.arange(len(dates))+6<len(dates)))
     sig=dates[sel]-pd.Timedelta(days=2)
     gains=pd.DataFrame({k:np.prod(1+ret[k].values[sel[:,None]+np.arange(7)],axis=1)-1 for k in ret.columns},index=sig)
-    full=a.scores.loc[sig];weights=a.allocate().loc[sig]
+    full=a.scores.loc[sig].round(12);weights=a.allocate().loc[sig]
     for k in SLEEVES:
         ok=a.avail.loc[sig,k]
         x=full.loc[ok,k];y=gains.loc[ok,k]

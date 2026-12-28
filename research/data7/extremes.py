@@ -31,9 +31,38 @@ def download(file):
     assert not m.duplicated(['symbol','time']).any()
     store(m,'extreme_minutes')
     print('retained observations',len(m),flush=True)
+def recover():
+    # Early daily archives can be absent while the corresponding month exists.
+    # Only use minutes from absent days, and keep an independent source record.
+    d=pd.read_csv(HERE/'extreme_mark_sources.csv',na_filter=False)
+    missing=d[d.sha256==''].copy()
+    missing['month']=pd.to_datetime(missing.time,unit='ms').dt.strftime('%Y-%m')
+    tasks={('perp',x,'markPriceKlines','1m',date) for x,date in zip(missing.symbol,missing.month)}
+    files=jobs(tasks,archive,workers=4)
+    assert len(files)==len(tasks)
+    write(HERE/'early_mark_sources.csv',sorted(files,key=lambda t:t['url']))
+    out=[]
+    for r in files:
+        if not r['sha256']:continue
+        x=r['symbol']
+        wanted=set(missing.loc[missing.symbol==x,'time'])
+        path,_=archive_file(('perp',x,'markPriceKlines','1m',r['month']))
+        body=(CACHE/path).read_bytes()
+        assert sha(body)==r['sha256']
+        for t,o,h,l,c,*rest in csvzip(body):
+            t=int(t)
+            if t//DAY*DAY not in wanted or t%HOUR not in (0,HOUR-60000):continue
+            o,h,l,c=map(float,(o,h,l,c))
+            assert 0<l<=min(o,c)<=max(o,c)<=h and pd.Timestamp(t,unit='ms').strftime('%Y-%m')==r['month']
+            out.append((x,t,o,h,l,c))
+    a=pd.DataFrame(out,columns='symbol time o h l c'.split()).sort_values(['symbol','time'])
+    store(a,'early_minutes')
+    print('Missing day files',len(missing),'archive months',len(files),'usable months',sum(bool(r['sha256']) for r in files),
+          'minute marks',len(a),flush=True)
 def report(file):
     x=source(file)
-    y=read7('extreme_minutes')
+    y=pd.concat([read7('extreme_minutes'),read7('early_minutes')],ignore_index=True)
+    assert not y.duplicated(['symbol','time']).any()
     m=y[y.time%HOUR==0]
     prior=y[y.time%HOUR!=0].copy()
     prior.time+=60000
@@ -61,4 +90,5 @@ def report(file):
 if __name__=='__main__':
     file=Path(sys.argv[2]) if len(sys.argv)>2 else LAB/'cache/round7/fund.csv'
     if 'collect' in sys.argv:download(file)
+    elif 'recover' in sys.argv:recover()
     else:report(file)

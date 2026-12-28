@@ -129,8 +129,19 @@ def decisions(s):
     valid=((pair.delta>0)&(pair.dd_delta<=.05)).groupby(pair.cap).all()
     print('Basic account screen',a.index[a.screen].tolist(),'manager comparison by capital',valid.to_dict())
     return a
+def check_close(x):
+    match(x.exit_value,x.final-x.last_dust-x.last_exit_cost)
+    span={'whole':2186,'post':1091,'late':725}
+    n=x.period.map(span)
+    match(x.exit_cagr,(x.exit_value/x.cap)**(365./n)-1.)
+    assert (x.dust_days<=n).all() and (x.no_short_days<=n).all()
+    assert (x.short_empty<=x.target_short+1.e-9).all()
+    assert (x.short_subminimum<=x.target_short+1.e-9).all()
+    assert (x.short_empty_small<=x[['short_empty','short_subminimum']].min(axis=1)+1.e-9).all()
+    assert (x.last_dust<=x.final*x.peak_dust_share+1.e-8).all()
 def accounting(s):
     x=read('accounting');sk=read('accounting_skipped')
+    check_close(x)
     assert len(x)+len(sk)==105 and not x.duplicated(KEY).any()
     assert x[['error_nav','error_cash','error_fund']].max().max()<1.e-5
     assert x.max_participation.max()<=.0002+1.e-10
@@ -155,6 +166,7 @@ def accounting(s):
     check=read('rate_concentration').merge(x,on=KEY,how='inner')
     match(check.total,check.recv)
     match(check.debited,check.pay)
+    assert (check.disputed_credit<=check.total+1.e-9).all() and (check.disputed_charge<=check.debited+1.e-9).all()
     print('Ledger paths',len(x),'max NAV deviation',float(x.error_nav.max()))
 def transfer_and_timing(s,partial):
     for path,expr in [('data_bridge','stage=="stable_ties"'),('pools.csv.gz','pool=="base" and test=="base"'),
@@ -361,6 +373,10 @@ def data_controls(info):
     assert last.missing.sum()==last.rate_error.sum()==last.price_error.sum()==0
     extreme=read('extreme_minutes')
     assert (extreme['match']+extreme.unknown==extreme.events).all()
+    bad=read('extreme_differences')
+    assert not bad.duplicated(['symbol','utc']).any()
+    assert (bad.outside&~bad.prior_backs).sum()==extreme.unexplained.sum()
+    assert bad.unknown.sum()==extreme.unknown.sum()==0
     assert extreme[extreme.high_rate].events.sum()==report['large']+last.large.sum()
     evidence=read('perp_resolution')
     x=evidence[evidence.date=='2024-10-28']
@@ -397,6 +413,7 @@ def hour_days(h):
         assert pd.DatetimeIndex(d.date).equals(pd.date_range(d.date.min(),d.date.max()))
 def extended():
     t=read('hour_scenarios');h=read('hour_ledger')
+    check_close(h)
     hour_days(h)
     a=t.merge(h,on=KEY+['test'],validate='one_to_one',suffixes=['','_ledger'])
     assert len(h)==len(a)>0

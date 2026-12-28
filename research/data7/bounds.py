@@ -86,24 +86,28 @@ def extra_marks():
     needs,_=prep()
     prior={(s['symbol'],s['month']) for s in load(IN/'markhour_sources.csv')}
     tasks={('perp',x[2:],'markPriceKlines','1h',d) for x,d in zip(needs.symbol,needs.date.dt.strftime('%Y-%m')) if (x[2:],d) not in prior}
+    old=load(IN/'add_marks_sources.csv') if (IN/'add_marks_sources.csv').exists() else []
+    tasks-={(r['side'],r['symbol'],r['kind'],r['step'],r['month']) for r in old}
     print('extra candidate months',len(tasks))
     if not tasks:return
     src=jobs(tasks,pull,workers=4)
     assert len(src)==len(tasks)
-    write(IN/'add_marks_sources.csv',sorted(src,key=lambda t:t['url']))
+    write(IN/'add_marks_sources.csv',sorted(old+src,key=lambda t:t['url']))
 def add_hours():
     q=pd.read_csv(CF/'missing_bars.csv',na_filter=False,parse_dates=['date'])
     if q.empty:print('no missing bars');return
     have=set()
     for group in ('priority','core','dec'):
         have.update((row['side'],row['symbol'],row['month']) for row in load(IN/('hours_'+group+'_sources.csv')))
+    old=load(IN/'add_hours_sources.csv') if (IN/'add_hours_sources.csv').exists() else []
+    have.update((r['side'],r['symbol'],r['month']) for r in old)
     tasks={('spot' if x[0]=='s' else 'perp',x[2:],d) for x,d in zip(q.symbol,q.date.dt.strftime('%Y-%m'))}-have
     print('extra execution months',len(tasks))
     if not tasks:return
     items=[(s,x,'klines','1h',d) for s,x,d in tasks]
     src=jobs([a for a in items if a[-1]!='2026-12'],archive,workers=5)+jobs([a for a in items if a[-1]=='2026-12'],tail,workers=3)
     assert len(src)==len(tasks)
-    src=sorted(src,key=lambda t:t['url'])
+    src=sorted(old+src,key=lambda t:t['url'])
     write(IN/'add_hours_sources.csv',src)
     from aggregate import reduce_file,FIELDS
     for side in ['spot','perp']:
