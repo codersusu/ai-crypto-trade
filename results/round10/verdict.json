@@ -1,0 +1,20 @@
+{
+  "alternatives": [],
+  "cases": 48,
+  "manager": {
+    "beats_both": false,
+    "controls_targets": false,
+    "risk": false
+  },
+  "performance": [
+    "sticky_open"
+  ],
+  "pool": {
+    "beats_paired": false,
+    "beats_random_median": true,
+    "positive_intervals": false,
+    "supported": false
+  },
+  "promoted": [],
+  "safety_count": 12
+}

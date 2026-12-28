@@ -1,0 +1,6 @@
+name,beats_all_three,positive_ex_fee,safety,positive_family,replace_C,goal_met
+persistent_limit,False,False,True,False,False,False
+sticky_limit,True,True,True,False,False,False
+weekly_limit,False,False,True,False,False,False
+elastic_limit,False,True,False,False,False,False
+slots_limit,False,False,True,False,False,False

@@ -64,8 +64,6 @@ def series():
         for test in tests:
             if test=='ordinary' and fund in FUNDS:
                 names=NAMES; periods=PERIODS
-            elif test in ('halt1','halt3','stale') or fund not in FUNDS:
-                names=MON;periods=STARTS
             else:
                 names=NAMES;periods=STARTS
             names=list(names)
@@ -76,10 +74,8 @@ def series():
 
 
 def audit_case(fund,test,name,period):
-    if test=='ordinary':
-        return (fund in FUNDS and (period in STARTS or name in AB)) or (name in MAIN and period in STARTS)
-    if test in ('joint','thin') and fund=='base':return True
-    return (fund=='base' and name in AB) or (fund in FUNDS and name in MAIN and test=='joint')
+    # Apply the already specified collateral and accounting audit to every path.
+    return True
 
 
 def collect():

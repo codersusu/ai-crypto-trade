@@ -1,18 +1,18 @@
 {
   "contracts": 359,
-  "held": 45466,
-  "hours": 1091232,
-  "keys": 45468,
+  "held": 45530,
+  "hours": 1092744,
+  "keys": 45531,
   "missing": 0,
   "monthly": 38382,
-  "new": 2053,
+  "new": 2084,
   "observed": {
-    "high": "b8f096e2caa5243cc592c6c07f9e66864bb0a6f5983e8724e5e3f6b3190d13a0",
-    "low": "35c2b5094fd5f7127b380a57e381f2787f9eba05cd26527191053e7fb2d15f4f"
+    "high": "76eeb85c09120b4ca5ab796551077615c989ccb8b7f3e883a0e50a81dff12945",
+    "low": "78eb0f786659df6b0e96e0c8f56bfa48309f14ee8d16b65bad44f463f3e5490a"
   },
   "signed": {
     "extra.csv.gz": "d4773e5475e0cac4c49d5f5221d67cd1c2ca0d77862b7e7e06a3521ac87908d5",
-    "marks.npz": "59e7a196d9147a9a79b241309c6f56c2f98814486868905d7909c986cdef7238",
+    "marks.npz": "49a58ff7e1fadf6b251dd20e9146911eed45cd46b7bc3ecc3452a91c37895ab7",
     "tail.csv.gz": "852c0adc5f3fee12b7b6cc9258b11918dc73a006de861d7f1959ab3c06b8a2af"
   }
 }
