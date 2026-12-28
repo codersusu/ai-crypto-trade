@@ -24,4 +24,6 @@ do
 done
 python3 engine/seven/explain.py
 python3 engine/seven/verify.py
+python3 engine/seven/audit_margin.py
+python3 engine/seven/guard_check.py
 python3 engine/seven/chart.py
