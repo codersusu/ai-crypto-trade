@@ -106,7 +106,7 @@ def exchange(data):
     return market, tape, {name: Sparse(rows, lookup) for name, rows in costs.items()}
 
 
-def describe(date, case, plan, orders, symbols, start, path):
+def describe(date, case, plan, orders, symbols, start, path, market):
     t = DAYS.get_loc(date)
     ids, weights = plan
     pool, kind = case.split('_')
@@ -122,10 +122,22 @@ def describe(date, case, plan, orders, symbols, start, path):
         return '、'.join(f'{r.symbol} (#{r.rank})' for r in current[selection].itertuples()) or '无'
     print('相对前 36 名新增', members(chosen & ~core))
     print('相对前 36 名移出', members(core & ~chosen))
-    print('开盘目标权重')
-    for j, weight in zip(ids[t - 2], weights[t - 2]):
-        if abs(weight) > 1e-10:
-            print(f'  {symbols[j]:>16}  {weight:+.6%}')
+    print('合约，开盘目标权重，期初数量，交易后数量，日末按标记价计的权重')
+    goal = {j: w for j, w in zip(ids[t - 2], weights[t - 2]) if abs(w) > 1e-10}
+    lots = np.zeros(len(symbols), dtype='i8')
+    step = market.rules[:, 1]
+    def add_fills(trades):
+        keys = trades[:, 2].astype(int)
+        np.add.at(lots, keys, np.rint(trades[:, 3] / step[keys]).astype('i8'))
+    add_fills(orders[orders[:, 0] < t])
+    before = lots * step
+    add_fills(orders[orders[:, 0] == t])
+    after = lots * step
+    end = path[t - DAYS.get_loc(start), 0]
+    active = set(goal) | set(np.flatnonzero(before)) | set(np.flatnonzero(after))
+    for j in sorted(active):
+        final = after[j] * market.buf[1, t][j] / end if after[j] else 0.
+        print(f'  {symbols[j]:>16}   {goal.get(j, 0.):+.6%}   {before[j]:+.9g}   {after[j]:+.9g}   {final:+.6%}')
     print('模拟成交，00 强制退出，01 减仓，02 加仓')
     for _, hour, j, quantity, price, fee in orders[orders[:, 0] == t]:
         print(f'  {hour:02.0f} {symbols[int(j)]:>16}  数量 {quantity:+.10g}  价格 {price:.10g}  成本 {fee:.6f}')
@@ -160,7 +172,7 @@ def main():
         start = STARTS[period]
         path, orders = reference(market, tape, pay[fund], plans[case], False, start, END, 1000)
         if args.date:
-            describe(args.date, case, plans[case], orders, symbols, start, path)
+            describe(args.date, case, plans[case], orders, symbols, start, path, market)
         paths[case, period, fund] = path[:, 0]
     # Compare every daily value to the published result after the replay.
     baseline = read('nav.csv.gz').set_index(['name', 'period', 'fund', 'date']).nav.sort_index()
