@@ -59,6 +59,10 @@ def daily(inside, full):
             records.append(dict(symbol=t.symbol, month=t.period, **counts))
         if not i % 2000:
             print("daily files", i, flush=True)
+    # Preserve the three raw columns for the alternative-data audit only.
+    np.savez(
+        CACHE / f"membership_raw_{full}.npz", cube=x, columns=cols.to_numpy(dtype=str)
+    )
     records = pd.DataFrame(records, columns=["symbol", "month", *counts])
     q, b, px = [pd.DataFrame(v, index=DAYS, columns=cols) for v in x.transpose(2, 0, 1)]
     flow, old, med = valid_days(q, b, px)

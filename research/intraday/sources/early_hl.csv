@@ -1,0 +1,2 @@
+file,sha256,bytes,url
+early_hl/liquidation_events.parquet,26c3983aaff0737209e44a3d71bec324a93a7a8e4695ad75829da56bbd5813db,10051453,https://raw.githubusercontent.com/metpie/hyperliquid-liquidation-events/284a684f298fc7a55a01c5861cde010b9bc49e26/liquidation_events.parquet

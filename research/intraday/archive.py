@@ -28,6 +28,7 @@ URL = "https://data.binance.vision/data/futures/um/"
 TYPES = {
     "m1": "klines/1m",
     "d1": "klines/1d",
+    "h1": "klines/1h",
     "m5": "klines/5m",
     "mark": "markPriceKlines/5m",
     "premium": "premiumIndexKlines/5m",
