@@ -261,6 +261,21 @@ class DiagnosticsTests(unittest.TestCase):
                 parse_clock(text, pd.Timestamp("2025-01-01"))[1], "date_conflict"
             )
 
+    def test_fixed_turnover_hurdle(self):
+        from economics import hurdle
+
+        nav = np.full(365, 900.0)
+        turn = np.zeros(365)
+        turn[0] = 100.0
+        self.assertAlmostEqual(hurdle(nav, turn, 0), 10000.0)
+        self.assertAlmostEqual(hurdle(nav, turn, 0.5), 60000.0)
+        self.assertAlmostEqual(hurdle(nav, turn, 1), 110000.0)
+        self.assertTrue(np.isnan(hurdle(nav, np.zeros(365), 0.5)))
+        self.assertEqual(hurdle([1000], [0], 0), 0.0)
+        # For a fixed 2x daily turnover this is a constant daily return.
+        b = hurdle(np.full(365, 1000.0), np.full(365, 2000.0), 1)
+        self.assertAlmostEqual((1 + 2 * b / 10000) ** 365, 2.0)
+
     def test_block_calendar(self):
         from inference import block_sums
 
@@ -369,6 +384,15 @@ class FeatureTests(unittest.TestCase):
         )
         np.testing.assert_array_equal(q["DROP"], [0, 1, 0])
         np.testing.assert_array_equal(q["BUILD"], [1, 0, 0])
+
+    def test_bad_oi_time_does_not_spill_into_next_hour(self):
+        raw = b"".join(
+            b"2024-01-01 " + part + b":00,X,7,0\n"
+            for part in (b"00:60", b"24:00", b"12:3x", b"01:04", b"-1:55", b"01:00")
+        )
+        x, log = parse(raw, "2024-01-01", "X")
+        self.assertEqual((log["badtime"], log["duplicates"], log["usable"]), (5, 0, 1))
+        self.assertEqual(x[12], 7)
 
     def test_duplicate_oi(self):
         b = b"2024-01-01 01:00:00,A,9,0\n2024-01-01 00:00:00,A,5,0\n2024-01-01 01:00:00,A,8,0\n"
@@ -546,6 +570,102 @@ class MembershipTests(unittest.TestCase):
             (1, 1, 2, 1),
         )
         self.assertEqual(list(np.flatnonzero(np.isfinite(x[:, 0, 5]))), [0, 28])
+
+    def test_api_reported_amount_must_fit_candle(self):
+        from daily_check import valid_raw
+        from panel import DAY
+
+        x = np.tile([0, 10, 12, 9, 10, 5, DAY - 1, 50, 5, 2, 20, 0], (9, 1)).astype(
+            float
+        )
+        for i, (j, bad) in enumerate(
+            [(6, DAY), (8, 0), (7, 61), (10, 25), (9, 6), (10, float("nan")), (2, 9)], 1
+        ):
+            x[i, j] = bad
+        x[-1, [5, 7, 8, 9, 10]] = 0
+        self.assertEqual(list(valid_raw(x)), [True] + [False] * 7 + [True])
+
+    def test_recovered_quotes_require_compatible_timestamp_and_source(self):
+        import pandas as pd
+        from rank_check import older_corrections
+        from membership import DAYS
+
+        base = np.full((5, 1, 3), 1.0)
+        base[4, 0, 2] = np.nan
+        records = pd.DataFrame(
+            dict(
+                day=DAYS[:5],
+                pair="X",
+                quote=21,
+                buy=9,
+                close=5,
+                old_match=[1, 0, 1, 1, 1],
+                backward_ids=[0, 0, 1, 0, 0],
+                earlier_time=[0, 0, 0, 1, 0],
+            )
+        )
+        x = older_corrections(records, pd.Index(["X"]), base)
+        np.testing.assert_array_equal(
+            x[:, 0], [[21, 9, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [21, 9, 5]]
+        )
+        self.assertTrue(np.isnan(base[4, 0, 2]))
+
+    def test_overlapping_rank_windows(self):
+        import pandas as pd
+        from daily_check import dates
+        from membership import DAYS
+
+        a = pd.DataFrame(dict(signal=DAYS[[90, 91, 92]], pair=["X", "X", "Y"]))
+        union = dates(a, pd.Index(["X", "Y"]))
+        self.assertEqual(list(np.flatnonzero(union[:, 0])), list(range(1, 92)))
+        self.assertEqual(list(np.flatnonzero(union[:, 1])), list(range(3, 93)))
+
+    def test_no_exit_from_later_period(self):
+        from unittest.mock import patch
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import pandas as pd
+        import eventstudy as ev
+
+        # A first-minute 15-minute exit is already in a different year.
+        k = ev.LATE * 96 - 1
+        sig = np.zeros((ev.D * 96, 1), dtype=np.int8)
+        sig[k, 0] = 1
+        fake = pd.DataFrame(
+            [
+                dict(
+                    slot=k,
+                    day=ev.LATE - 1,
+                    end_day=ev.LATE,
+                    side=1,
+                    entry=True,
+                    exit=True,
+                    valid=True,
+                    first_bp=25.0,
+                    price_bp=20.0,
+                    fund_bp=-1.0,
+                    fees_bp=24.0,
+                    net_bp=-5.0,
+                    adverse_bp=-5.0,
+                    cap50=True,
+                )
+            ]
+        )
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            np.save(root / "signal_FLOW.npy", sig)
+            with (
+                patch.object(ev, "CACHE", root),
+                patch.object(ev, "legs", return_value=fake),
+                patch("builtins.print"),
+            ):
+                ev.events("FLOW")
+            result = pd.read_parquet(root / "event_FLOW.parquet").query("side=='both'")
+            days = pd.read_parquet(root / "eventday_FLOW.parquet")
+        self.assertTrue(result.query("period=='whole'").valid.eq(1).all())
+        self.assertTrue(result.query("period=='validation'").crosses_end.eq(1).all())
+        self.assertTrue(result.query("period!='whole'").valid.eq(0).all())
+        self.assertEqual(days.period.tolist(), ["whole"])
 
 
 if __name__ == "__main__":

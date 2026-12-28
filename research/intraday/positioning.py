@@ -28,13 +28,23 @@ def parse(data, date, symbol):
             invalid += 1
             continue
         t, s, v = fields[:3]
-        if len(t) < 19 or t[:10] != day or s != sym or t[16:] != b":00":
+        if (
+            len(t) != 19
+            or t[:10] != day
+            or s != sym
+            or t[10:11] != b" "
+            or t[13:14] != b":"
+            or t[16:] != b":00"
+            or not t[11:13].isdigit()
+            or not t[14:16].isdigit()
+        ):
             badtime += 1
             continue
-        n = int(t[11:13]) * 60 + int(t[14:16])
-        if n >= 1440 or n % 5:
+        hour, minute = int(t[11:13]), int(t[14:16])
+        if hour >= 24 or minute >= 60 or minute % 5:
             badtime += 1
             continue
+        n = hour * 60 + minute
         i = n // 5
         disordered += int(i < last)
         last = i

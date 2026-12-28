@@ -9,6 +9,42 @@ from accounting import check
 from archive import CACHE
 
 
+def hurdle(nav, turnover, target):
+    """Minimum nonnegative extra bp per side at frozen daily turnover.
+
+    This is accounting on fixed portfolio weights, not a resimulation.
+    Days below the minimum or otherwise inactive get no hypothetical credit.
+    """
+    nav = np.asarray(nav, dtype=float)
+    turnover = np.asarray(turnover, dtype=float)
+    assert nav.ndim == 1 and len(nav) and turnover.shape == nav.shape
+    assert np.isfinite(nav).all() and (nav > 0).all()
+    assert np.isfinite(turnover).all() and (turnover >= 0).all()
+    assert target >= 0
+    # Factoring out the original return each day gives the same improvement
+    # as adding bp * turnover / previous_nav * 1e-4 to simple returns.
+    gap = np.log1p(target) * len(nav) / 365 - np.log(nav[-1] / 1000)
+    if gap <= 1e-14:
+        return 0.0
+    scale = turnover[turnover > 0] / nav[turnover > 0] * 1e-4
+    if not len(scale):
+        return np.nan
+
+    def remaining(bp):
+        return gap - np.log1p(bp * scale).sum()
+
+    low, high = 0.0, 1.0
+    while remaining(high) > 0:
+        high *= 2.0
+    for _ in range(60):
+        mid = (low + high) / 2
+        if remaining(mid) > 0:
+            low = mid
+        else:
+            high = mid
+    return high
+
+
 def explain(names):
     cases = combine("scenarios", names)
     trades = combine("trades", names)
@@ -77,6 +113,10 @@ def explain(names):
             worst_day_bp=q.worst_day * 1e4,
             worst_date=q.worst_date,
         )
+        for target in (0, 50, 100):
+            stats[f"extra_{target}_bp"] = hurdle(
+                p.nav.values, p.turnover.values, target / 100
+            )
         rows.append(stats)
     return pd.DataFrame(rows)
 
