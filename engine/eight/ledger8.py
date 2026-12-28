@@ -99,11 +99,14 @@ def inventory(m, days, trades):
           before=open_qty[t,c], pre=pre[t,c], cut=cut[t,c], post=pos[t,c], unit_err=unit_err)
 
 
-def verify_targets(m, plan, days, ledger, eq, gate, lag):
+def verify_targets(m, plan, days, ledger, eq, gate, lag, minimum=5., halt_days=None):
     a, b = plan
     slot = m.idx.get_indexer(days.index)
     sig = slot-lag
     active = slot>=slot[0]+lag-2
+    if halt_days is not None:
+        active &= ~halt_days[slot]
+        assert not halt_days[slot[ledger.tx[ledger.session!=0]]].any()
     assert np.array_equal(active, days.decision.to_numpy()>0.)
     mask = (b[sig] != 0.) & active[:, None]
     chosen = a[sig][mask]
@@ -111,7 +114,7 @@ def verify_targets(m, plan, days, ledger, eq, gate, lag):
     goal = b[sig][mask]
     open_px = m.fo.to_numpy()[slot[t],chosen-m.s]
     lots = m.rules[chosen,1]
-    required = np.maximum(5., m.rules[chosen,0])
+    required = np.maximum(minimum, m.rules[chosen,0])
     with np.errstate(divide='ignore',invalid='ignore'):
         n = np.floor(np.abs(goal)*eq[t]/open_px/lots+1.e-8)
         worth = n*lots*open_px
@@ -149,7 +152,8 @@ def audit(m, plan, cap, days, trades, tape, fund, *, gate, lag=2, mult=1., **opt
     assert np.all((trades.time[~forced]-trades.signal[~forced]).dt.days==lag)
     step = m.rules[j[cell],1]
     assert np.max(np.abs(units/step-np.rint(units/step))) < .001
-    assert ((abs(signed)+1.e-7>=np.maximum(5.,m.rules[j[cell],0]))|(sess<2)).all()
+    minimum = options.get('minimum',5.)
+    assert ((abs(signed)+1.e-7>=np.maximum(minimum,m.rules[j[cell],0]))|(sess<2)).all()
     execution = check_orders(m, trades, tape=tape, mult=mult)
     if options.get('participation'):
         assert execution['max_hour_ratio']<=options['participation']+1.e-10
@@ -161,7 +165,7 @@ def audit(m, plan, cap, days, trades, tape, fund, *, gate, lag=2, mult=1., **opt
     op = np.nan_to_num(m.fo.to_numpy()[g,loc])
     assert ((prior>0)|(h.before==0)).all() and ((mark>0)|(h.post==0)).all()
     compare(price[forced],prior[cell[forced]],'terminal price')
-    compare(costs[forced],.05*abs(signed[forced]),'terminal penalty')
+    compare(costs[forced],options.get('penalty',.05)*abs(signed[forced]),'terminal penalty')
     assert (op[cell[forced]]==0.).all()
     ev = settlements(m,h.keys,h.pre,h.cut,h.post,fund)
     h.ev = ev
@@ -217,7 +221,7 @@ def audit(m, plan, cap, days, trades, tape, fund, *, gate, lag=2, mult=1., **opt
     cash_error = compare(running[~forced],trades.cash.values[~forced],'cash after order',1.e-5)
     opening = before + daily(h.pre*op)+group(tx,flow*forced)
     compare(opening, days.equity_before,'opening balance')
-    wanted, possible = verify_targets(m,plan,days,h,opening,gate,lag)
+    wanted, possible = verify_targets(m,plan,days,h,opening,gate,lag,minimum,options.get('halt_days'))
     extreme = h.post*np.where(h.post>0,m.buf[3,g,j],m.buf[4,g,j])
     compare(cash+daily(extreme),days.adverse,'daily stress')
     compare(cash+daily(extreme-.05*abs(extreme)),days.slack,'maintenance')

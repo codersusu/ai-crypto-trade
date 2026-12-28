@@ -12,11 +12,12 @@ LAB = HERE.parents[1]
 sys.path.insert(0,str(LAB/'research/data7'))
 from sessions import info,jobs,write,load
 
-TARGET = HERE/'inputs'/'extra.csv.gz'
+PREFIX = 'tail' if '--tail' in sys.argv else 'pair'
+TARGET = HERE/'inputs'/('tail.csv.gz' if PREFIX=='tail' else 'extra.csv.gz')
 
 
 def main(check=False):
-    items = load(HERE/'pair_needs.csv')
+    items = load(HERE/(PREFIX+'_needs.csv'))
     work = [('perp',q['symbol'][2:].rstrip('@'),q['date'],'klines') for q in items]
     assert len(set(work))==len(items)
     results = jobs(work,info,workers=4)
@@ -49,10 +50,10 @@ def main(check=False):
     if check:
         import gzip
         assert data==gzip.decompress(TARGET.read_bytes()).decode()
-        assert urls==load(HERE/'pair_sources.csv')
+        assert urls==load(HERE/(PREFIX+'_sources.csv'))
     else:
-        write(HERE/'pair_sources.csv',urls)
-        pd.DataFrame(audit).to_csv(HERE/'pair_audit.csv',index=False)
+        write(HERE/(PREFIX+'_sources.csv'),urls)
+        pd.DataFrame(audit).to_csv(HERE/(PREFIX+'_audit.csv'),index=False)
         pd.DataFrame(final).to_csv(TARGET,index=False,compression=dict(method='gzip',mtime=0))
     print('minute and hourly pairs verified',len(final),'of',len(results))
 

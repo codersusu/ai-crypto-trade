@@ -96,6 +96,16 @@ class Lab:
         self.feat=conditions(m,r,self.tape)
         lock=json.loads((OUT/'lock.json').read_text())
         assert fingerprint(self.feat)==lock['risk']
+        # A stranded long in the 1/10-capacity stress survived beyond the
+        # prefetch horizon. Fill execution windows only, after signal lock.
+        tail=csv(IN/'tail.csv.gz')
+        assert len(tail)==14 and (tail.symbol=='ASR').all()
+        day=m.idx.get_indexer(pd.to_datetime(tail.time,unit='ms'))
+        j=m.symbol.index('p.ASR')
+        assert not (self.r.ids[day[0]-7:day[-1]+8]==j-m.s).any()
+        assert (self.tape[0,day,j]<0.).all()
+        assign(self.tape,m,tail,'')
+        assert (self.tape[0,day,j]>0.).all()
         self.corr={(k,lag):correlation(m,p,lag) for k,p in raw.items() for lag in (2,3)}
         for (k,lag),values in self.corr.items():
             assert fingerprint(values)==lock['correlation'][k+str(lag)]
