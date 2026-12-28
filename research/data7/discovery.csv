@@ -1,0 +1,9 @@
+file,sha256,url
+perp.json,76e3158a624537f1c786b6f445b5aa8840f055bc5ec1c58a25ab334adee1527f,https://fapi.binance.com/fapi/v1/exchangeInfo
+perp0.xml,6417790aaf1fc7d7de2926e8c876d3ec78014c545e4473b401f34801280554fc,https://s3-ap-northeast-1.amazonaws.com/data.binance.vision?delimiter=/&prefix=data/futures/um/monthly/klines/
+perp1.xml,f3e4e74dbd19d56a5bfc8ba6037944f34b9b87e96253f50d3480c487acaf5cba,https://s3-ap-northeast-1.amazonaws.com/data.binance.vision?delimiter=/&prefix=data/futures/um/monthly/klines/&marker=data/futures/um/monthly/klines/USTCUSDT/
+spot.json,ed806b342dd7325e9db4dd74d6eeecca7a1e40b7376cfe71a10c4465531ee228,https://data-api.binance.vision/api/v3/exchangeInfo
+spot0.xml,a25ebb3e1b1693e1c8cb26dc5b2e06243c89863a265bf4ead7499b233586d62e,https://s3-ap-northeast-1.amazonaws.com/data.binance.vision?delimiter=/&prefix=data/spot/monthly/klines/
+spot1.xml,907134847a127a019b8cf486c523b63f3a8b1f1a1e5a6b6c667525b32a0f0bb0,https://s3-ap-northeast-1.amazonaws.com/data.binance.vision?delimiter=/&prefix=data/spot/monthly/klines/&marker=data/spot/monthly/klines/DEXEUSDT/
+spot2.xml,8b8490cc268fb7579fb500c0087d66a3a3a7e7b23405c0a3db385079c76913d5,https://s3-ap-northeast-1.amazonaws.com/data.binance.vision?delimiter=/&prefix=data/spot/monthly/klines/&marker=data/spot/monthly/klines/MANATRY/
+spot3.xml,b9e88abaf067cdfefdc8bbb5b1c5c6c8fd55749e1e6915eaf4e4e74cdace8c1a,https://s3-ap-northeast-1.amazonaws.com/data.binance.vision?delimiter=/&prefix=data/spot/monthly/klines/&marker=data/spot/monthly/klines/SRMUSDT/
