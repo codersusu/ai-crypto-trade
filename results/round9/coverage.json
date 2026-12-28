@@ -1,0 +1,11 @@
+{
+  "daily_fallback": 0,
+  "daily_vs_hourly": 0,
+  "fees": 287585,
+  "held": 71771,
+  "hours": 1722504,
+  "intraday_proxy": 93917,
+  "outside": 7,
+  "trade_cells": 71771,
+  "trade_pairs_missing": 0
+}
