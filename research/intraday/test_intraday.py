@@ -178,6 +178,64 @@ class LedgerTests(unittest.TestCase):
         self.assertLess(val["stress_diff"], 1e-10)
         self.assertLess(val["nav_diff"], 1e-10)
 
+    def test_price_benchmarks_do_not_change_first_request(self):
+        a, s = tiny()
+        s[0, 0] = 1
+        a.tape[1, 2, :2] = [10.0, 10.5]
+        a.tape[1, 62, :2] = [11.0, 11.3]
+        for case, profit in [
+            (Scenario(bps=0), 2.5),
+            (Scenario(bps=0, first_print=True), 5.0),
+            (Scenario(bps=0, vwap_only=True), 4.0),
+        ]:
+            d, z = a.run(s, 60, stop=2, case=case, log=True)
+            self.assertAlmostEqual(d.nav.iloc[-1] - 1000, profit)
+            self.assertAlmostEqual(z.iloc[0].request, 5.0)
+        with self.assertRaises(AssertionError):
+            a.run(s, 60, stop=2, case=Scenario(first_print=True, vwap_only=True))
+
+
+class DiagnosticsTests(unittest.TestCase):
+    def test_block_calendar(self):
+        from inference import block_sums
+
+        v = np.arange(100, dtype=float)
+        x = np.column_stack([v, 2 * v, np.ones_like(v)])
+        for k in (1, 9, 90, 100):
+            y = block_sums(x, k, nboot=21)
+            np.testing.assert_array_equal(y[:, 2], 100)
+            np.testing.assert_array_equal(y[:, 1], 2 * y[:, 0])
+            if k == len(x):
+                np.testing.assert_array_equal(y[:, 0], v.sum())
+
+    def test_headline_partial_and_retry(self):
+        import pandas as pd
+        from headline_capacity import ticket
+
+        m = pd.DataFrame(
+            dict(
+                volume=np.full(25, 5000.0),
+                open=10.0,
+                vwap=10.0,
+                close=10.0,
+                rate=np.nan,
+                settle=10.0,
+            )
+        )
+        m.loc[2, "volume"] = 3000.0
+        m.loc[17, "volume"] = 1000.0
+        m.loc[18, "volume"] = 6000.0
+        m.loc[18, "rate"] = 0.05
+        m.loc[18:, "open"] = 11.0
+        m.loc[18:, "vwap"] = 11.0
+        z = ticket(m, 2, 15, -1, 1.0)
+        self.assertTrue(z["partial"])
+        self.assertEqual(z["entry"], 30.0)
+        self.assertEqual(z["retry"], 2)
+        self.assertAlmostEqual(z["pnl"], -2 + 1 - 0.0012 * 62)
+        m.loc[1, "volume"] = 2400.0
+        self.assertEqual(ticket(m, 2, 15, -1, 1.0)["status"], "minimum")
+
 
 class FeatureTests(unittest.TestCase):
     def test_before_grid(self):

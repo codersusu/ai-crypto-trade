@@ -63,7 +63,8 @@ struct Market {
 struct Config {
     int first,stop,hold,delay,funding_mode;
     double friction_rate,participation;
-    bool severe,first_print;
+    bool severe;
+    int benchmark;  // 0 adverse; 1 first print; 2 VWAP
 };
 
 struct Lot {
@@ -164,7 +165,8 @@ struct Ledger {
     void fill(int tm,Lot &p,i64 n,bool open,const double *bar,Bound &bound,
               double want,double prev) {
         double q=n*p.grid*p.side*(open?1.:-1.);
-        double px=c.first_print?bar[0]:(q>0?max(bar[0],bar[1]):min(bar[0],bar[1]));
+        double px=c.benchmark==1?bar[0]:c.benchmark==2?bar[1]:
+            (q>0?max(bar[0],bar[1]):min(bar[0],bar[1]));
         double notional=std::abs(q)*px;
         double fees=notional*c.friction_rate;
         log.put(tm,open?1:2,p.r,q,px,fees,0,want,p.grid,bar[0],prev);
@@ -333,12 +335,12 @@ extern "C" int replay(int nr,const int32_t *ranks,const int32_t *info,const doub
     const double *tape,const double *five,const double *mark,const double *fund,
     const int8_t *signals,const int8_t *outages,const double *direct,
     int first,int stop,int hold,int delay,int funding_mode,double friction_rate,
-    double participation,int severe,int first_print,double *out,double *records,int nmax,
+    double participation,int severe,int benchmark,double *out,double *records,int nmax,
     int nday,int nrec) {
-    if (nday!=NDAY || nrec!=NREC || delay<1 || delay>=15 || stop<=first) return -1;
+    if (nday!=NDAY || nrec!=NREC || delay<1 || delay>=15 || benchmark<0 || benchmark>2 || stop<=first) return -1;
     Market a{nr,ranks,info,rules,tape,five,mark,fund,signals,outages,direct};
     Config c{first,stop,hold,delay,funding_mode,friction_rate,participation,
-             bool(severe),bool(first_print)};
+             bool(severe),benchmark};
     Logger log{records,nmax};
     Ledger account{a,c,log,1000,1000,{},nullptr};
     return account.run(out);

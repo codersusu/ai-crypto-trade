@@ -68,6 +68,7 @@ class Scenario:
     funding: int = 0  # archive, zero, payments only, direct when available
     severe: bool = False
     first_print: bool = False
+    vwap_only: bool = False
     outage: bool = False
     static: bool = False
     blackout: bool = False
@@ -112,6 +113,7 @@ class Account:
     def run(self, sig, hold, first=0, stop=D, case=Scenario(), log=False):
         assert 0 <= first < stop <= len(self.ranks)
         assert sig.dtype == np.int8 and sig.shape == (len(self.ranks) * 96, N)
+        assert not (case.first_print and case.vwap_only)
         assert 1 <= case.delay < 15 and hold in (15, 60, 240)
         if case.funding == 3 and self.direct is None:
             raise ValueError("Build direct settlement audit first")
@@ -155,7 +157,7 @@ class Account:
                 case.bps / 10000,
                 case.participation,
                 int(case.severe),
-                int(case.first_print),
+                2 if case.vwap_only else int(case.first_print),
                 daily.ctypes.data,
                 records.ctypes.data,
                 nmax,

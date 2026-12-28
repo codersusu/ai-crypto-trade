@@ -109,16 +109,21 @@ def settlement(rates, idx):
     return out
 
 
-def features(mode="main", days=D):
-    z, r = calendar()
+def features(mode="main", days=D, sources=None):
+    """Inject read-only views for prefix and alternative-feed audits."""
+
+    def source(name):
+        return sources[name] if sources is not None and name in sources else panel(name)
+
+    _, r = calendar()
     ar = r[:days].ravel()
-    f = panel("flow").reshape(-1, 8)
+    f = source("flow").reshape(-1, 8)
     bank = {}
     if mode == "main":
-        p = panel("premium").ravel()
-        rates = panel("fund")
+        p = source("premium").ravel()
+        rates = source("fund")
     elif mode == "oi":
-        oi = panel("oi").ravel()
+        oi = source("oi").ravel()
     for i in range(0, len(ar), BATCH):
         m = ar[i : i + BATCH]
         grid = m * 288

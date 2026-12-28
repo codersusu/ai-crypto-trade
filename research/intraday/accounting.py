@@ -81,7 +81,12 @@ def reconstruct(a, sig, hold, first, stop, case, d, z, check_stress=True):
         np.maximum(bar[:, OPEN], bar[:, VWAP]),
         np.minimum(bar[:, OPEN], bar[:, VWAP]),
     )
-    check(px[orders], bar[:, OPEN] if case.first_print else worst, "fill price", 1e-10)
+    check(
+        px[orders],
+        bar[:, OPEN] if case.first_print else bar[:, VWAP] if case.vwap_only else worst,
+        "fill price",
+        1e-10,
+    )
     check(ref[orders], bar[:, OPEN], "first print")
     check(fees[orders], case.bps / 10000 * np.abs(delta[orders]) * px[orders], "fee")
     grid = f.step.values
