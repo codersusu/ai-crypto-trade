@@ -3,7 +3,8 @@ from suite import *
 from concurrent.futures import ProcessPoolExecutor
 import book as books_module
 import multiprocessing as mp
-CATS=CROSS+('timing_only','cash_only','core_14','core_14broad','flow_14broad','funding','funding_relative','fixed60','fixed_positioning')
+import transfer_checks
+CATS=CROSS+('timing_only','cash_only','core_14','core_14broad','flow_14broad','funding','funding_relative','fixed60','fixed_positioning','fixed_flow')
 TRANSFER=CATS+('trend','reversal','momentum','lowvol','bear','bitcoin')
 MEMBERS=json.loads((ROOT7/'inputs/members.json').read_text())
 def include_extra(through,expanded,fn):
@@ -40,13 +41,15 @@ def generate(r,full=False):
     p={k:r.plans[k] for k in names if k in r.plans}
     for k in DYNAMIC:p[k]=combine(r,a.allocate(k))
     p['focus_flow']=combine(r,a.allocate(),base='flow')
+    p['fixed_flow']=combine(r,f['focus'],base='flow')
     p['fixed']=combine(r,f['focus'])
     p['fixed_positioning']=combine(r,f['positioning'])
     p['fixed60']=combine(r,mix(.4,'lowvol'))
     assert set(p)==set(names)
     return p
-def one(m,r,key,stress=True):
+def one(m,r,key,stress=True,checks=None):
     p=generate(r)
+    if checks is not None:checks.append(transfer_checks.check_pool(m,p,key))
     groups=[]
     for test in (['base','joint','half'] if stress else ['base']):
         with m.changes(fund='half' if test=='half' else 'base'):
@@ -56,7 +59,9 @@ def one(m,r,key,stress=True):
     return pd.concat(groups,ignore_index=True)
 def subset_job(key):
     r=Research(basebook,members=MEMBERS[key])
-    return one(basebook,r,key,False)
+    checks=[]
+    z=one(basebook,r,key,False,checks)
+    return z,checks[0]
 def sample(p_workers=2):
     global basebook
     basebook=Book()
@@ -70,7 +75,8 @@ def sample(p_workers=2):
         for i,rec in enumerate(workers.map(subset_job,keys)):
             results.append(rec)
             if (i+1)%10==0:print('overlapping fixed subsets',i+1,flush=True)
-    d=pd.concat(results,ignore_index=True)
+    transfer_checks.output([item[1] for item in results],'subset')
+    d=pd.concat([item[0] for item in results],ignore_index=True)
     export('subsets.csv.gz',d)
     t=d.groupby(['name','cap','period']).agg(count=('cagr','size'),q05=('cagr',lambda v:v.quantile(.05)),median=('cagr','median'),
           q95=('cagr',lambda v:v.quantile(.95)),worst=('cagr','min'),best=('cagr','max'),below0=('cagr',lambda v:sum(v<0)),
@@ -78,13 +84,35 @@ def sample(p_workers=2):
     export('subset_summary.csv',t)
     table=d.pivot(index=['pool','period','cap'],columns='name',values='cagr')
     rows=[]
-    for k,ref in [('focus','fixed'),('focus','core'),('positioning','focus'),('core','flow'),('core_broad','flow_broad'),('core_broad','core')]:
+    for k,ref in [('focus','fixed'),('focus','core'),('focus_flow','fixed_flow'),('focus_flow','flow'),('positioning','focus'),('core','flow'),('core_broad','flow_broad'),('core_broad','core')]:
         for (period,cap),h in table.groupby(['period','cap']):
             delta=h[k]-h[ref]
             rows.append(dict(name=k,reference=ref,cap=cap,period=period,n=len(h),beats=sum(delta>0),median=delta.median(),p05=delta.quantile(.05),p95=delta.quantile(.95)))
     export('subset_deltas.csv',rows)
+    composition(d)
+def composition(d):
+    # Previously identified names only. These groups describe exposure, not a screening rule.
+    names=['BTW','EVAA','LAB','SIREN']
+    keys=sorted(d.pool.unique())
+    sets=[set(MEMBERS[k]) for k in keys]
+    assert len(sets)==100 and all(len(s)==259 for s in sets)
+    assert len(set.union(*sets))==647
+    membership=[]
+    for k,s in zip(keys,sets):
+        sizes=[len(s&t) for t in sets if s!=t]
+        assert len(sizes)==99
+        membership.append(dict(pool=k,n=len(s),others_median=np.median(sizes),
+            others_min=min(sizes),others_max=max(sizes),count4=len(s&set(names)),**{x:int(x in s) for x in names}))
+    membership=pd.DataFrame(membership)
+    export('subset_membership.csv',membership)
+    t=d.merge(membership,on='pool',validate='many_to_one')
+    label=np.select([t.count4==0,t.count4==1],['zero','one'],default='two_or_more')
+    z=t.assign(four=label).groupby(['cap','period','name','four']).agg(n=('pool','size'),
+        median=('cagr','median'),minimum=('cagr','min'),maximum=('cagr','max'),below0=('cagr',lambda v:sum(v<0)),
+        pass50=('cagr',lambda v:sum(v>=.5)),dd_median=('dd','median'),dead=('ruin','sum')).reset_index()
+    export('subset_concentration.csv',z)
 def pooled():
-    out=[];counts=[];leave=[]
+    out=[];counts=[];leave=[];checks=[]
     m=Book()
     for tag in ['base','matched_spot','mature','exclude4','all_steps','prior_base','third','fourth','fresh']:
         opts={}
@@ -92,7 +120,7 @@ def pooled():
         elif tag=='all_steps':opts['cap_filter']=False
         else:opts['pool']=tag
         r=Research(m,**opts)
-        out.append(one(m,r,tag))
+        out.append(one(m,r,tag,checks=checks))
         for per in SAMPLE:
             x=r.indicators.eligible.loc[slice(*SPANS[per])]
             counts.append(dict(pool=tag,period=per,median=x.median(),min=x.min(),insufficient=sum(x<10)))
@@ -106,7 +134,7 @@ def pooled():
     for tag,fn in [('unicode',non_ascii),('restored',lambda:Book(expanded=True)),('both',lambda:non_ascii(True))]:
         m=fn()
         r=Research(m)
-        out.append(one(m,r,tag))
+        out.append(one(m,r,tag,checks=checks))
         if m.expanded:
             with m.changes(leq=10.):
                 out.append(one(m,r,tag+'_min10',False))
@@ -117,6 +145,7 @@ def pooled():
         del m,r;gc.collect()
     export('eligibility.csv',counts)
     export('pools.csv.gz',pd.concat(out,ignore_index=True))
+    transfer_checks.output(checks,'pool')
 def transfer(pl,b,x):
     codes={t:i for i,t in enumerate(x.symbol)}
     index=np.array([codes.get(t,-1) for t in b.symbol]+[-1],dtype='i')

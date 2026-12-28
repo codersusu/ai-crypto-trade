@@ -71,4 +71,63 @@ def reliability():
                     metrics[cond+'_delta_'+metric]=r[metric]-base.loc[(cap,period,ref),metric]
             out.append(dict(cap=cap,period=period,sleeve=k,**metrics))
     pd.DataFrame(out).to_csv(DIR/'ablation.csv',index=False)
-if __name__=='__main__':contributions();reliability()
+def suitability():
+    # Keep the actual initial portfolio. Taking money out of the core and putting it
+    # to work elsewhere are two different decisions with distinct trading costs.
+    f=read('forks.csv.gz')
+    group=['period','cap','signal']
+    reference=f.pivot(index=group,columns='candidate',values='ret')[['core','cash']]
+    v=f[f.candidate.isin(LEGS[1:-1])].join(reference,on=group,validate='many_to_one')
+    v['over_core']=v.ret-v.core
+    v['withdraw']=v.cash-v.core
+    v['invest']=v.ret-v.cash
+    match(v.over_core,v.withdraw+v.invest)
+    rows=[]
+    for (period,cap,k),q in v.groupby(['period','cap','candidate']):
+        for key,sel in [('available',q.score.notna()),('high',q.score>=.60),('low',q.score<.50),
+                   ('chosen',q.choice==k),('not_chosen',q.choice!=k)]+[('market_'+t,q.market==t) for t in sorted(v.market.unique())]:
+            z=q[sel]
+            def rank(col):
+                if z.score.nunique()<2 or z[col].nunique()<2 or len(z)<3:return np.nan
+                return z.score.rank().corr(z[col].rank())
+            rows.append(dict(period=period,cap=cap,name=k,group=key,n=len(z),
+                  score=z.score.mean(),selected=int((z.choice==k).sum()),rank_core=rank('over_core'),rank_invest=rank('invest'),
+                  weekly=z.ret.mean(),vs_core=z.over_core.mean(),withdraw=z.withdraw.mean(),vs_cash=z.invest.mean(),
+                  win_core=int((z.over_core>1.e-10).sum()),win_cash=int((z.invest>1.e-10).sum()),
+                  tie_cash=int((z.invest.abs()<=1.e-10).sum()),fee=z.fees.mean(),fund=z.funding.mean()))
+    t=pd.DataFrame(rows)
+    t.to_csv(DIR/'suitability.csv',index=False)
+    base=f[f.candidate==f.choice].join(reference,on=group,validate='many_to_one')
+    base=base[base.choice!='core']
+    summaries=[]
+    for (period,cap),z in base.groupby(['period','cap']):
+        part=t[(t.period==period)&(t.cap==cap)&(t.group=='chosen')]
+        assert part.n.sum()==len(z)
+        match((part.n*part.vs_cash).sum(),(z.ret-z.cash).sum())
+        match((part.n*part.vs_core).sum(),(z.ret-z.core).sum())
+        summaries.append(dict(period=period,cap=cap,n=len(z),stay=z.core.mean(),to_cash=z.cash.mean(),
+                       choice=z.ret.mean(),vs_core=(z.ret-z.core).mean(),withdraw=(z.cash-z.core).mean(),
+                       vs_cash=(z.ret-z.cash).mean(),cash_better=int((z.cash>z.core+1.e-10).sum()),
+                       invest_better=int((z.ret>z.cash+1.e-10).sum()),tie_cash=int(((z.ret-z.cash).abs()<=1.e-10).sum())))
+    pd.DataFrame(summaries).to_csv(DIR/'switch_parts.csv',index=False)
+def matched_starts():
+    # These are overlapping dates, not independent samples. Keep each day tied
+    # to the same candidate and comparator and evaluate dominance within a pair.
+    d=read('pool_daily_paths.csv.gz',parse_dates=['start'])
+    rows=[]
+    for pool,a in d.groupby('pool'):
+        for key,sel in [('all',a),('monthly',a[a.start.dt.day==1]),('r6_dates',a[a.start<='2025-01-01'])]:
+            gain=sel.pivot(index='start',columns='name',values='cagr')
+            dd=sel.pivot(index='start',columns='name',values='dd')
+            assert len(gain)==dict(all=1467,monthly=49,r6_dates=1462)[key]
+            assert not gain.isna().any().any() and not dd.isna().any().any()
+            for k,ref in [('focus','fixed'),('focus','core'),('focus','core_broad'),('core_broad','core'),
+                      ('core','flow'),('core_broad','flow_broad'),('focus_flow','fixed_flow'),('focus_flow','flow')]:
+                change=gain[k]-gain[ref];risk=dd[k]-dd[ref]
+                rows.append(dict(pool=pool,starts=key,cap=100,name=k,reference=ref,n=len(gain),
+                     median=gain[k].median(),reference_median=gain[ref].median(),median_difference=change.median(),
+                     q05=change.quantile(.05),q95=change.quantile(.95),median_dd_delta=risk.median(),
+                     higher=(change>0).sum(),lower_dd=(risk<0).sum(),both=((change>0)&(risk<0)).sum(),
+                     dominated=((change<0)&(risk>0)).sum(),within_dd_limit=((change>0)&(risk<=.05)).sum()))
+    pd.DataFrame(rows).to_csv(DIR/'paired_restarts.csv',index=False)
+if __name__=='__main__':contributions();reliability();suitability();matched_starts()

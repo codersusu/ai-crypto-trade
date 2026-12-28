@@ -27,8 +27,8 @@ def endpoint(args):
     info='klines/'+x+'USDT/1m/'+x+'USDT-1m-' if kind=='minute' else 'aggTrades/'+x+'USDT/'+x+'USDT-aggTrades-'
     path='data/'+BASE[side]+'/daily/'+info+day+'.zip'
     return path,CDN+quote(path)
-def check(args):
-    side,x,t,kind=args;path,url=endpoint(args);b=fetch(path,url,allow404=True)
+def check(args,retain=True):
+    side,x,t,kind=args;path,url=endpoint(args);b=fetch(path,url,allow404=True,retain=retain)
     src=dict(side=side,symbol=x,time=t,kind=kind,sha256=sha(b) if b else '',url=url)
     if not b:return [(src,None)]
     if kind=='minute':

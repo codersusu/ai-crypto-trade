@@ -66,6 +66,14 @@ def check_archive(observed,active):
     j['gap']=j.groupby('symbol').time.diff()/HOUR
     j['jump']=j.gap>8
     j['irregular']=j.interval.notna()&j.gap.notna()&(j.interval!=j.gap)
+    j['previous']=j.groupby('symbol').interval.shift()
+    j['next_elapsed']=j.groupby('symbol').gap.shift(-1)
+    j['utc']=pd.to_datetime(j.time,unit='ms')
+    periods=active.sort_values(KEY)[KEY].copy()
+    periods['gap_days']=periods.groupby('symbol').time.diff()/DAY
+    reopening=periods[periods.gap_days>1]
+    same_day=pd.MultiIndex.from_frame(j.assign(time=j.time//DAY*DAY)[KEY]).isin(pd.MultiIndex.from_frame(reopening[KEY]))
+    j['resumed']=j.jump&same_day
     j['year']=pd.to_datetime(j.time,unit='ms').dt.year
     j['extreme']=j.rate.abs()>.005
     j['extreme_confirmed']=j.extreme&~j.absent&~j.conflict
@@ -75,7 +83,13 @@ def check_archive(observed,active):
     fault.to_csv(OUT/'rate_anomalies.csv',index=False)
     d=dict(raw_archive=len(x),duplicates=int(dups.sum()),active_comparable=len(y),overlap=int((~j.absent).sum()),
             different=int(j.conflict.sum()),large_confirmed=int(j.extreme_confirmed.sum()),large=int(j.extreme.sum()),
-            gap_gt8=int(j.jump.sum()),elapsed_mismatch=int(j.irregular.sum()))
+            gap_gt8=int(j.jump.sum()),gap_on_reopening=int(j.resumed.sum()),elapsed_mismatch=int(j.irregular.sum()),
+            ordinary_mismatch=int((j.irregular&~j.resumed).sum()),
+            with_next_agreement=int((j.irregular&~j.resumed&(j.next_elapsed==j.interval)).sum()))
+    primary=(j.restored==0)&j.year.ge(2021)
+    d.update(primary_events=int(primary.sum()),primary_overlap=int((primary&~j.absent).sum()),
+             primary_different=int((primary&j.conflict).sum()),primary_extreme=int((primary&j.extreme).sum()),
+             primary_extreme_confirmed=int((primary&j.extreme_confirmed).sum()))
     # Detect published archive events on active days that the REST cross-check never observed.
     days=active.loc[active.time<1796083200000,KEY].rename(columns={'time':'day'})
     assert not days.duplicated().any()

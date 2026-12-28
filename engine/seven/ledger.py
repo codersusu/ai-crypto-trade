@@ -23,7 +23,57 @@ def compare(x,y,msg,tol=2.e-6):
     u=np.asarray(x);v=np.asarray(y)
     np.testing.assert_allclose(u,v,atol=tol,rtol=1.e-10,err_msg=msg)
     return float(np.max(np.abs(u-v),initial=0.))
-def reconcile(m,plan,period,cap,y,j,hourly=False,lag=2):
+def check_orders(m,orders,tape=None,mult=1.):
+    """Cross-check capacity from the 30 prior observations, not the precomputed trade plane."""
+    reg=orders[orders.kind!=2]
+    stamp=m.idx.get_indexer(reg.time)
+    col=reg.id.to_numpy(dtype=int)
+    assert stamp.min()>=30 and np.min(col)>=0
+    spot=col<m.s
+    amount=np.abs(reg.units.to_numpy())
+    base=m.buf[0,stamp,col]
+    history=np.empty((len(reg),30))
+    low=np.empty(len(reg));high=np.empty(len(reg))
+    for is_spot,df in [(True,m.sq),(False,m.fq)]:
+        ix=spot==is_spot
+        t=stamp[ix];assets=col[ix]-(0 if is_spot else m.s)
+        history[ix,:]=df.to_numpy()[t[:,None]-np.arange(1,31),assets[:,None]]
+        if is_spot:
+            low[ix]=m.buf[3,t,assets]
+            high[ix]=m.buf[4,t,assets]
+        else:
+            low[ix]=m.l.to_numpy()[t,assets]
+            high[ix]=m.h.to_numpy()[t,assets]
+    assert (np.isfinite(history).sum(axis=1)>=15).all()
+    liquidity=np.minimum(history[:,0],np.nanmedian(history,axis=1))
+    assert (liquidity>0.).all()
+    compare(liquidity,m.buf[2,stamp,col],'prior-day liquidity')
+    # Sum gross orders (including reversals). The cap is consumed at the open
+    # reference price even when the fill itself is at a different hourly VWAP.
+    _,groups=np.unique(stamp*m.n+col,return_inverse=True)
+    spent=np.bincount(groups,weights=amount)[groups]
+    participation=spent*base/liquidity
+    assert (participation<=.0002+1.e-10).all()
+    assert (spent<=m.rules[col,2]+m.rules[col,1]*.0001).all()
+    prices=reg.price.to_numpy()
+    outside=(prices>high*(1.+1.e-6))|(prices<low*(1.-1.e-6))
+    assert np.isfinite(low+high).all() and (high>=low).all() and (low>0.).all()
+    intraday=np.nan
+    if tape is None:compare(prices,base,'daily open')
+    else:
+        row=(reg.session.to_numpy(dtype=int)-1)*2
+        assert np.isin(row,[0,2]).all()
+        compare(prices,tape[row,stamp,col],'VWAP')
+        lim=tape[row+1,stamp,col]
+        assert (lim>0).all() and (prices>0).all()
+        intraday=float(np.max(amount/lim))
+        assert intraday<=.0001+1.e-10
+    rate=reg.cost.to_numpy()/(amount*prices)
+    floor=mult*np.where(spot,.0018,.0012)
+    assert ((rate>=floor-1.e-10)&(rate<=2.*floor+1.e-10)).all()
+    return dict(max_participation=float(participation.max()),max_hour_ratio=intraday,
+                outside_trade_bar=int(outside.sum()),max_fee_rate=float(rate.max()))
+def reconcile(m,plan,period,cap,y,j,hourly=False,lag=2,tape=None,mult=1.):
     assert y.nav.min()>0 and m.phase=='base', 'after a default the fill reconciliation ends'
     start=m.idx.get_loc(y.index[0])
     a,b=plan
@@ -49,6 +99,8 @@ def reconcile(m,plan,period,cap,y,j,hourly=False,lag=2):
     required=np.maximum(5.,m.rules[ix[asset],0])
     exception=prior&(ix[asset]>=m.s)
     assert np.all((np.abs(paid)+1.e-7>=required)|exception|forced)
+    assert hourly==(tape is not None)
+    execution_audit=check_orders(m,j,tape,mult)
     def panel(t,ii,x):
         return np.bincount(t*n+ii,weights=x,minlength=rows*n).reshape(rows,n)
     def by_order(x):return panel(tx,asset,x)
@@ -145,7 +197,7 @@ def reconcile(m,plan,period,cap,y,j,hourly=False,lag=2):
     room=nav-y.spot.values-.05*(y.perp_long.values+y.perp_short.values)
     jump=room/(1.05*np.maximum(fixed,1.e-12))
     h=jump.argmin()
-    info=dict(final=nav[-1],error_nav=nav_error,error_cash=cash_error,error_fund=fund_error,error_lots=error_units,
+    info=dict(final=nav[-1],error_nav=nav_error,error_cash=cash_error,error_fund=fund_error,error_lots=error_units,**execution_audit,
       trades=len(j),exit_count=int(forced.sum()),terminal_cost=forced_cost.sum(),cost_all=true_cost,
       fills=int(regular.sum()),price_sum=price.sum(),spot_price=price[:,spot].sum(),
       long_price=long_price[:,~spot].sum(),short_price=short_price.sum(),recv=credit,pay=debit,net_fund=credit-debit,

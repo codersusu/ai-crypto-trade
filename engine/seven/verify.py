@@ -7,7 +7,8 @@ ROOT=Path(__file__).resolve().parents[2]
 DIR=ROOT/'results/round7'
 KEY=['name','cap','period']
 PRIORITIES=['core','core_broad','flow','flow_broad','focus','fixed','timing_only','cash_only','positioning','spread','switch',
-            'core_14','core_14broad','momentum','trend','reversal','funding','funding_relative','lowvol','bitcoin','bear']
+            'core_14','core_14broad','momentum','trend','reversal','funding','funding_relative','lowvol','bitcoin','bear',
+            'fixed60','equal','focus_flow','fixed_flow']
 STYLES=['focus','spread','switch','positioning','timing_only','cash_only']
 LEGS=['core','trend','momentum','reversal','funding','lowvol','bitcoin','bear','cash']
 def read(name,**kwargs):
@@ -111,6 +112,9 @@ def accounting(s):
     x=read('accounting');sk=read('accounting_skipped')
     assert len(x)+len(sk)==105 and not x.duplicated(KEY).any()
     assert x[['error_nav','error_cash','error_fund']].max().max()<1.e-5
+    assert x.max_participation.max()<=.0002+1.e-10
+    assert x.max_fee_rate.max()<=.0036+1.e-10
+    assert x.day_proxies.eq(0.).all()
     match(x.net_fund,x.recv-x.pay)
     match(x.recv,x.long_in+x.short_in)
     match(x.pay,x.long_out+x.short_out)
@@ -137,7 +141,7 @@ def transfer_and_timing(s,partial):
         same_as_base(s,read(path).query(expr))
     assert len(read('pairs'))==53*9
     q=read('venues')
-    assert len(q)==1161 and q.period.eq('late').all()
+    assert len(q)==1188 and q.period.eq('late').all()
     assert not q.duplicated(KEY+['test','case','source','venue']).any()
     a=read('shifts.csv.gz')
     assert not a.duplicated(KEY+['shift']).any()
@@ -145,11 +149,71 @@ def transfer_and_timing(s,partial):
         assert set(v['shift'])==set(range(157 if k[2]=='post' else 104))
     if partial:return
     sub=read('subsets.csv.gz')
-    assert len(sub)==100*19*3*3 and not sub.duplicated(KEY+['pool']).any()
+    assert len(sub)==100*20*3*3 and not sub.duplicated(KEY+['pool']).any()
     ref=read('subset_summary').set_index(KEY).sort_index()
     match(ref['median'],sub.groupby(KEY).cagr.median())
     match(ref.pass50,sub.cagr.ge(.5).groupby([sub.name,sub.cap,sub.period]).sum())
+    composition=read('subset_membership')
+    assert len(composition)==100 and composition.pool.is_unique
+    match(composition.count4,composition[['BTW','EVAA','LAB','SIREN']].sum(axis=1))
+    samples=read('subset_concentration')
+    match(samples.groupby(KEY).n.sum(),100)
+    match(samples.groupby(KEY).pass50.sum(),ref.pass50)
+    for label,base,n in [('subset',sub,100),('pool',read('pools.csv.gz'),12)]:
+        screen=read(label+'_screens').set_index(['pool','name']).sort_index()
+        assert len(screen)==8*n and screen.index.is_unique and screen.cap.eq(100).all()
+        windows=read(label+'_restarts.csv.gz',parse_dates=['start'])
+        assert not windows.duplicated(['pool','name','start']).any()
+        assert pd.DatetimeIndex(sorted(windows.start.unique())).equals(pd.date_range('2021-01-01','2025-01-01',freq='MS'))
+        g=windows.groupby(['pool','name'])
+        match(g.size(),49)
+        match(screen.rolling_median,g.cagr.median())
+        match(screen.rolling_hit,g.hit.apply(lambda x:(x>0).sum()))
+        match(screen.rolling_ruin,g.ruin.sum())
+        for per in ('whole','late'):
+            cmp=base[(base.test=='base')&(base.cap==100)&(base.period==per)].set_index(['pool','name']).loc[screen.index]
+            for name in ['cagr','dd','ruin','hit500','hit2x500']:match(screen[per+'_'+name],cmp[name])
+        assert screen.screen.equals(screen.return_test&screen.survival_test&screen.friction_test)
+        if label=='pool':
+            primary=read('decision').query('cap==100').set_index('name').loc[screen.loc['base'].index]
+            for col in ['screen','rolling_median','joint_whole_cagr','half_late_cagr','debit_late_cagr']:
+                match(screen.loc['base'][col],primary[col])
+        else:
+            checks=read('subset_gates').set_index('name').sort_index()
+            match(checks.screen,screen.groupby(level='name').screen.sum())
     for path in ('data_stress','terminal'):same_as_base(s,read(path).query('case=="standard"'))
+def capacity_checks():
+    d=read('pool_daily_paths.csv.gz',parse_dates=['start'])
+    k=['pool','name','cap']
+    assert len(d)==6*8*1467 and not d.duplicated(k+['start']).any()
+    b=read('pool_daily').set_index(k).sort_index()
+    assert b.index.is_unique and len(b)==48
+    r=d.groupby(k)
+    m=d[d.start.dt.day==1].groupby(k)
+    match(r.size(),1467)
+    match(m.size(),49)
+    match(r.cagr.median(),b['median'])
+    match(m.cagr.median(),b.month_median)
+    match(r.dd.max(),b.maxdd)
+    match(r.hit.apply(lambda x:(x>0).sum()),b.hit)
+    expected=(b.base_whole>=.5)&(b.base_late>=.5)&(b.month_median>=.5)&(b.whole_dd<=.35)&(
+        b.whole_ruin+b.late_ruin+b.month_ruin==0)&(b.whole_hit500+b.late_hit500+b.month_hit==0)&(
+        b.joint_whole>0)&(b.joint_late>0)
+    assert expected.equals(b.screen)
+    a=read('pool_screens').set_index(k).sort_index()
+    ix=a.index.intersection(b.index)
+    assert len(ix)==32
+    for t,u in [('screen','screen'),('base_whole','whole_cagr'),('base_late','late_cagr'),
+             ('month_median','rolling_median'),('half_late','half_late_cagr')]:
+        match(b.loc[ix,t],a.loc[ix,u])
+    h=read('pool_hours')
+    assert len(h)==96 and not h.duplicated(k+['period']).any()
+    assert h.max_participation.max()<=.0002+1.e-10 and h.max_hour_ratio.max()<=.0001+1.e-10
+    base=read('hour_scenarios').query('test=="base" and cap==100 and period in ["whole","late"]')
+    overlap=h[h.pool.eq('base')].merge(base,on=KEY,validate='one_to_one',suffixes=['','_main'])
+    assert len(overlap)>=12
+    for key in ['cagr','final','dd','fund','trades','cost']:match(overlap[key],overlap[key+'_main'])
+    print('Pool restarts',len(d),'follow-up hours cases',len(h),'missing marks',h.uncovered.sum(),'missing orders',h.miss.sum())
 def forks():
     d=read('forks.csv.gz',parse_dates=['signal','first_trade'])
     w=read('fork_weeks.csv.gz',parse_dates=['signal'])
@@ -192,6 +256,21 @@ def forks():
     for _,q in read('fork_blocks').groupby(['metric','weeks']):
         k=q.metric.iloc[0]
         match(q.set_index(['cap','period']).sort_index()['mean'],a[k].mean())
+    split=read('switch_parts').set_index(['cap','period']).sort_index()
+    match(split.n,a.size())
+    match(split.vs_core,a.vs_stay.mean())
+    match(split.vs_cash,a.vs_cash.mean())
+    match(split.withdraw+split.vs_cash,split.vs_core)
+    ratings=read('suitability')
+    assert not ratings.duplicated(KEY+['group']).any()
+    match(ratings.vs_core,ratings.withdraw+ratings.vs_cash)
+    bychoice=ratings[ratings.group=='chosen'].groupby(['cap','period'])
+    match(bychoice.n.sum(),a.size())
+    match(bychoice.win_core.sum(),a.vs_stay.apply(lambda z:(z>1.e-10).sum()))
+    bystate=ratings[ratings.group.str.startswith('market_')].groupby(KEY)
+    available=ratings[ratings.group=='available'].set_index(KEY).sort_index()
+    match(bystate.n.sum(),available.n)
+    match(bystate.selected.sum(),available.selected)
     print('One-week branches',len(d),'replayed weeks',len(w))
 def decomposition(s):
     a=read('breadth_attribution')
@@ -220,8 +299,21 @@ def data_controls(info):
     checks=read('daily_checks')
     q=checks[checks.selection=='daily']
     assert not q.date.duplicated().any()
-    source=pd.read_csv(ROOT/'research/data7/checksums_sources.csv',na_filter=False)
+    home=ROOT/'research/data7'
+    source=pd.concat([pd.read_csv(home/f,na_filter=False) for f in ['checksums_sources.csv','outage_checksums_sources.csv']]).drop_duplicates()
     assert ((source['check']=='absent')|source.local.eq(source.published)).all()
+    assert source.url.is_unique
+    index=pd.read_csv(home/'download_index.csv.gz',na_filter=False)
+    unique=index[['url','sha256']].drop_duplicates()
+    lookup=set(zip(unique.url,unique.sha256))
+    for r in source.itertuples():
+        assert (r.url,r.sha256) in lookup and (r.url.removesuffix('.CHECKSUM'),r.local) in lookup
+    gap=read('minute_evidence')
+    outage=gap[gap.day=='2024-10-28']
+    assert len(outage)==298 and outage.additional_fills.sum()==3266853 and outage.supports_fills.all()
+    assert not gap.duplicated(['symbol','time']).any()
+    z=read('empty_hours')
+    assert not z.query('side=="perp" and date=="2024-10-28" and hour==20 and included==297 and proportion==1').empty
     l=read('listing_checks')
     assert not l[['before_listing','after_expiry','stale_at_end']].any().any()
     for side in ['spot','perp']:
@@ -230,6 +322,7 @@ def data_controls(info):
         r=read(side+'_resolution')
         assert len(r)==v['confirmed']+v['unresolved'] and (r.source=='uncertain').sum()==v['unresolved']
         assert v['changed']==len(read(side+'_changes'))
+        assert not r.loc[r.shorter_tape,'source'].str.startswith('trades').any()
         assert v['raw_fills']==r.raw_rows.sum()
         assert v['aggregate_records']==r.trade_rows.sum()
         assert v['minute_records']==r.minute_rows.sum()
@@ -239,14 +332,58 @@ def data_controls(info):
     assert (rate.events-rate.missing).sum()==report['overlap']
     assert rate.differences.sum()==report['different']
     assert len(read('funding_missing'))==report['archive_not_in_panel']
+    assert len(read('daily_mark_fallback'))==info['funding']['proxy_day']
+    assert len(read('proxy_decisions'))==info['funding']['disputed_prices']
+    assert len(read('proxy_timing'))==info['funding']['proxy_day']
+    last=read('tail_rates')
+    assert last.records.sum()+report['primary_events']==sum(read('settlement_quality').query('restored==0 and year>=2021').records)
+    assert last.missing.sum()==last.rate_error.sum()==last.price_error.sum()==0
+    extreme=read('extreme_minutes')
+    assert (extreme['match']+extreme.unknown==extreme.events).all()
+    assert extreme[extreme.high_rate].events.sum()==report['large']+last.large.sum()
+    evidence=read('perp_resolution')
+    x=evidence[evidence.date=='2024-10-28']
+    assert len(x)==298 and x.minute_support.all() and x.source.str.startswith('trades').all()
+    sessions=read('session_review')
+    assert not sessions.duplicated(['side','kind','symbol','date']).any()
+    marked=sessions.kind=='markPriceKlines'
+    assert sessions.loc[marked,'agree'].eq(24).all()
+    spot=sessions[sessions.verified_halt.eq(True)]
+    assert spot.raw_count.gt(0.).all() and spot.raw_units_02.eq(0.).all()
+    assert sessions.loc[sessions.recover.eq(True),'agree'].eq(24).all()
+    print('Exchange checksum matches',int(source.check.eq('matched').sum()),'of',len(source))
     print('Independent trade file checks',int(checks.shape[0]),'daily samples',len(q),'of 2217')
+def hour_days(h):
+    a=read('hour_risk_days.csv.gz',parse_dates=['date'])
+    assert not a.duplicated(KEY+['test','date']).any()
+    assert a.cap.eq(100).all() and a.test.eq('base').all()
+    x=h[h.cap.eq(100)&h.test.eq('base')].set_index(KEY).sort_index()
+    z=a.groupby(KEY)
+    match(z.nav.last(),x.final)
+    match(z.net_rate.sum(),x.net_fund)
+    match(z.cost.sum(),x.cost_all-x.terminal_cost)
+    match(z.active_hours.sum(),x.active_hours)
+    match(z.shock500.sum(),x.shock500)
+    match(z.breach.sum(),x.partial_breach)
+    match(z.breach10.sum(),x.breach10)
+    for k,v in [('shock500','shock_days500'),('shock1131','shock_days1131'),
+                ('shock_pair','shock_pair_days'),('shock_all','shock_all_days')]:
+        match(z[k].apply(lambda s:(s>0).sum()),x[v])
+    match(z.min_room.min(),x.min_partial)
+    match(z.jump_limit.min(),x.jump_limit)
+    match(a.day_ret,a.nav/z.nav.shift().fillna(a.cap)-1.)
+    for k,d in z:
+        assert pd.DatetimeIndex(d.date).equals(pd.date_range(d.date.min(),d.date.max()))
 def extended():
     t=read('hour_scenarios');h=read('hour_ledger')
+    hour_days(h)
     a=t.merge(h,on=KEY+['test'],validate='one_to_one',suffixes=['','_ledger'])
     assert len(h)==len(a)>0
     match(a.final,a.final_ledger);match(a.net_fund,a.fund)
     match(a.final,a.cap+a.price_sum+a.recv-a.pay-a.cost_all)
     assert a.error_nav.max()<1.e-5 and a.error_cash.max()<1.e-5
+    assert h.max_participation.max()<=.0002+1.e-10 and h.max_hour_ratio.max()<=.0001+1.e-10
+    assert h.max_fee_rate.max()<=.0072+1.e-10 and h.day_proxies.eq(0.).all()
     assert (h.min_partial<=h.min_slack+1.e-7).all()
     assert (h.breach_hours<=h.partial_breach).all()
     print('Hours',len(t),'reconstructed',len(h),'missing fill attempts',int(t.miss.sum()),'missing mark cells',int(h.uncovered.sum()))
@@ -269,6 +406,9 @@ def overview(a):
     def add(t,k,label):z[label]=t.set_index(['name','cap'])[k]
     add(read('starts_days'),'median','daily_median')
     add(read('hour_scenarios').query('test=="base" and period=="late"'),'cagr','hourly_late')
+    add(read('hour_scenarios').query('test=="base" and period=="whole"'),'cagr','hourly_whole')
+    add(read('hour_scenarios').query('test=="joint" and period=="late"'),'cagr','hourly_joint_late')
+    add(read('hour_ledger').query('test=="base" and period=="whole"'),'shock_pair_days','hourly_pair_shock_days')
     add(read('pools.csv.gz').query('pool=="exclude4" and test=="base" and period=="late"'),'cagr','exclude4_late')
     add(read('subset_summary').query('period=="late"'),'median','subsets_late')
     add(read('accounting').query('period=="late"'),'actual_short','actual_short_late')
@@ -286,6 +426,6 @@ def main(partial=False):
     accounting(s)
     transfer_and_timing(s,partial)
     if not partial:
-        forks();decomposition(s);extended();overview(a)
+        capacity_checks();forks();decomposition(s);extended();overview(a)
     print('Published table checks passed')
 if __name__=='__main__':main('--partial' in sys.argv)

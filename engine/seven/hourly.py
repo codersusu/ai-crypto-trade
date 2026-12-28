@@ -10,6 +10,7 @@ def hourly_data(m):
         src=[csv(DATA/('hours_'+s+'.csv.gz'),usecols=keys)]
         if s=='perp':src.append(csv(DATA/'edge_hours.csv.gz',usecols=keys))
         if (DATA/('add_hours_'+s+'.csv.gz')).exists():src.append(csv(DATA/('add_hours_'+s+'.csv.gz'),usecols=keys))
+        if (CACHE/('session_'+s+'.csv')).exists():src.insert(0,csv(CACHE/('session_'+s+'.csv'),usecols=keys))
         if (CACHE/('tape_'+s+'.csv')).exists():src.insert(0,csv(CACHE/('tape_'+s+'.csv'),usecols=keys))
         frame=pd.concat([v for v in src if len(v)],ignore_index=True).drop_duplicates(['symbol','time'])
         frame=frame[frame.symbol.isin(col)]
@@ -68,7 +69,7 @@ def pack_risk(m,y,j):
     ix,d,pre,cut,pos=raw_positions(m,j,y)
     t,c=np.nonzero(((pre!=0)|(cut!=0)|(pos!=0))&(ix>=m.s))
     return set(zip((t+m.idx.get_loc(y.index[0])).tolist(),ix[c].tolist()))
-def margin(m,cap,y,j,bounds):
+def margin(m,cap,y,j,bounds,trace=None):
     # Examine both possible portfolios inside each fill hour. At the close of the hour the fill is complete.
     ix,d,pre,cut,pos=raw_positions(m,j,y)
     first=m.idx.get_loc(y.index[0]);days=len(y)
@@ -101,13 +102,26 @@ def margin(m,cap,y,j,bounds):
         z=q[t,c]
         return z*np.where(z>0,.95*lo[:,hr],1.05*hi[:,hr])
     def total(v):return np.bincount(t,weights=v,minlength=days)
-    def shock(v):
-        x=np.zeros(days)
-        np.maximum.at(x,t,-v)
-        return x
+    def top_two(v):
+        # Per instrument, take the larger adverse short before or after a fill.
+        # Remove one occurrence of the maximum, so a tie remains as a second position.
+        largest=np.zeros(days)
+        np.maximum.at(largest,t,v)
+        which=np.full(days,len(t),dtype=int)
+        ties=np.flatnonzero((largest[t]==v)&(v>0))
+        np.minimum.at(which,t[ties],ties)
+        rest=v.copy()
+        rest[which[which<len(t)]]=0.
+        second=np.zeros(days)
+        np.maximum.at(second,t,rest)
+        return largest,largest+second,np.r_[global_j,-1][which]
     slack=np.empty_like(cash)
     partial=np.empty_like(cash)
     top=np.empty_like(cash)
+    pair=np.empty_like(cash)
+    all_short=np.empty_like(cash)
+    maximum=np.empty(cash.shape,dtype=int)
+    extra_margin=np.empty_like(cash)
     active=np.empty_like(cash,dtype=bool)
     # Each reducing or opening session has at most one fill per asset. The independent
     # worst trade subset is a lower bound, even if orders cannot be filled in that sequence.
@@ -118,14 +132,16 @@ def margin(m,cap,y,j,bounds):
         v=values(now,h)
         slack[:,h]=cash[:,h]+total(v)
         partial[:,h]=slack[:,h]-credit[:,h]
-        top[:,h]=shock(v)
+        worst_sell=np.maximum(-v,0.)
+        notional=np.where(v>0,v/.95,-v/1.05)
         active[:,h]=total(v!=0)>0
         if h in (1,2):
             previous=pre if h==1 else cut
             u=values(previous,h)
             before=cash[:,h]-flows[:,h]+total(u)
             slack[:,h]=np.minimum(slack[:,h],before)
-            top[:,h]=np.maximum(top[:,h],shock(u))
+            worst_sell=np.maximum(worst_sell,-u)
+            notional=np.maximum(notional,np.where(u>0,u/.95,-u/1.05))
             active[:,h]|=total(u!=0)>0
             select=j.session.to_numpy()==h
             delta=np.zeros_like(pos)
@@ -133,6 +149,10 @@ def margin(m,cap,y,j,bounds):
             delta[t,c]+=v-u
             compare(before+delta.sum(axis=1),cash[:,h]+total(v),'partial fill bound')
             partial[:,h]=before+np.minimum(delta,0.).sum(axis=1)-credit[:,h]
+        top[:,h],pair[:,h],maximum[:,h]=top_two(worst_sell)
+        all_short[:,h]=total(worst_sell)
+        extra_margin[:,h]=.05*total(notional)
+    assert (top<=pair).all() and (pair<=all_short+1.e-7).all()
     # No derivatives means that zero residual collateral by itself does not imply a liquidation.
     assert (partial<=slack+1.e-6).all()
     slack[~active]=np.nan
@@ -143,23 +163,55 @@ def margin(m,cap,y,j,bounds):
     day,hour=np.unravel_index(np.nanargmin(rel),rel.shape)
     tight,clock=np.unravel_index(np.nanargmin(lower),lower.shape)
     critical=np.where(top>1.e-10,partial/np.maximum(top,1.e-10),np.inf)
+    pair_risk=(pair>1.e-10)&(partial<=5.*pair)
+    common_risk=(all_short>1.e-10)&(partial<=2.*all_short)
+    margin10=partial<=extra_margin
     # top already includes 105% of the adverse short notional. Extra shock is relative to the hourly high.
     at=np.unravel_index(np.argmin(critical),critical.shape)
+    if trace is not None:
+        # Return, risk and exposure refer to this independently traded hourly portfolio.
+        open_nav=np.r_[cap,y.nav.values[:-1]]
+        mn=np.where(active,lower,np.inf).min(axis=1)
+        ratio=np.where(active,critical,np.inf).min(axis=1)
+        trace.append(pd.DataFrame(dict(date=y.index,nav=y.nav.values,day_ret=y.nav.values/open_nav-1.,
+             long=y.perp_long.values/y.nav.values,short=y.perp_short.values/y.nav.values,spot=y.spot.values/y.nav.values,
+             cost=y.fee.values,net_rate=y.funding.values,active_hours=active.sum(axis=1),
+             min_room=np.where(np.isfinite(mn),mn,np.nan),jump_limit=np.where(np.isfinite(ratio),ratio,np.nan),
+             breach=(partial<=0.).sum(axis=1),shock500=(critical<=5.).sum(axis=1),
+             shock1131=(critical<=11.31).sum(axis=1),shock_pair=pair_risk.sum(axis=1),
+             shock_all=common_risk.sum(axis=1),breach10=margin10.sum(axis=1))))
     return dict(bound_cells=missing.size,uncovered=int(missing.sum()),breach_hours=int((rel<=0.).sum()),
            outside=int(outside.sum()),active_hours=int(active.sum()),min_partial=float(lower[tight,clock]),
            partial_date=y.index[tight].date(),partial_hour=int(clock),partial_breach=int((partial<=0.).sum()),
            shock500=int((critical<=5.).sum()),shock_days500=int((critical<=5.).any(axis=1).sum()),
+           shock_days1131=int((critical<=11.31).any(axis=1).sum()),shock_pair_days=int(pair_risk.any(axis=1).sum()),
+           shock_all_days=int(common_risk.any(axis=1).sum()),breach10=int(margin10.sum()),
+           most_exposed=m.symbol[maximum[at]] if maximum[at]>=0 else '',
            jump_limit=float(critical[at]) if np.isfinite(critical[at]) else np.nan,
            jump_date=y.index[at[0]].date() if np.isfinite(critical[at]) else None,jump_hour=int(at[1]) if np.isfinite(critical[at]) else None,
            min_slack=float(rel[day,hour]),date=y.index[day].date(),hour=int(hour),breach_days=int((rel<=0.).any(axis=1).sum()))
+def recover_bounds(m,bounds):
+    keys,lo,hi=bounds
+    r=csv(CACHE/'session_marks.csv')
+    names=pd.Index(m.symbol).get_indexer('p.'+r.symbol)
+    day=m.idx.get_indexer(pd.to_datetime(r.time,unit='ms'))
+    assert names.min()>=m.s and day.min()>=0 and not r.duplicated(['symbol','time','hour']).any()
+    ids=day*m.n+names
+    candidate=np.searchsorted(keys,ids).clip(max=len(keys)-1)
+    hour=r.hour.values
+    good=(keys[candidate]==ids)&(lo[candidate,hour]==0)
+    i,h=candidate[good],hour[good]
+    lo[i,h]=r.l.values[good];hi[i,h]=r.h.values[good]
+    print('added missing marks',len(i),'remaining',int((lo==0).sum()),flush=True)
 def simulate_all(probe=False):
     m,r,a,p=setup()
     tape=hourly_data(m)
-    stats=[];trace=[];lacking=set();needed=set()
+    stats=[];trace=[];lacking=set();needed=set();daily=[]
     if not probe:
         with np.load(DATA/'bounds.npz') as b:
             bounds=b['keys'],b['lo'],b['hi']
             assert b['symbols'].tolist()==m.symbol
+        recover_bounds(m,bounds)
     with execution(m,tape):
         for k in HOURLY:
             for period in SAMPLE:
@@ -176,8 +228,10 @@ def simulate_all(probe=False):
                         if probe:
                             needed.update(pack_risk(m,y,j))
                         else:
-                            h,c,e,d=reconcile(m,p[k],period,cap,y,j,hourly=True,lag=opt.get('lag',2))
-                            info=margin(m,cap,y,j,bounds)
+                            h,c,e,d=reconcile(m,p[k],period,cap,y,j,hourly=True,lag=opt.get('lag',2),tape=tape,mult=opt.get('mult',1.))
+                            save=cap==100 and test=='base'
+                            info=margin(m,cap,y,j,bounds,daily if save else None)
+                            if save:daily[-1]=daily[-1].assign(**tag)
                             trace.append(dict(**tag,**info,**h))
             print('executed hours',k,flush=True)
     if probe:
@@ -188,6 +242,7 @@ def simulate_all(probe=False):
     else:
         export('hour_scenarios.csv',stats)
         export('hour_ledger.csv',trace)
+        export('hour_risk_days.csv.gz',pd.concat(daily,ignore_index=True))
         if lacking:export('uncovered.csv',[dict(symbol=m.symbol[j],date=m.idx[i].date()) for i,j in sorted(lacking)])
     print('potential gaps',len(lacking),'missing order attempts',sum(t['miss'] for t in stats),'required mark days',len(needed))
 if __name__=='__main__':simulate_all('--probe' in sys.argv)

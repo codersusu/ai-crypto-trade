@@ -8,11 +8,11 @@ GROUP={
  '2023-09-20':['QNT','LIT'],'2023-11-10':['MAV','AMB'],'2023-11-14':['BSV','ALGO'],
  '2024-03-27':['DOT','NTRN'],'2024-03-28':['ARK','KAS'],'2025-01-14':['PHA','HFT','SOL'],
  '2025-01-28':['ATA','ACE'],'2025-01-29':['DASH','ATA','ACE']}
-def one(arg,side='perp'):
+def one(arg,side='perp',minute_profile=None):
     day,sym=arg
-    if os.statvfs(CACHE).f_bavail*os.statvfs(CACHE).f_frsize < 8*1024**3:raise ValueError('space reserve')
+    if minute_profile is None and os.statvfs(CACHE).f_bavail*os.statvfs(CACHE).f_frsize < 8*1024**3:raise ValueError('space reserve')
     path='data/'+BASE[side]+'/daily/trades/'+sym+'USDT/'+sym+'USDT-trades-'+day+'.zip'
-    uri=CDN+path;body=fetch(path,uri,allow404=True)
+    uri=CDN+path;body=fetch(path,uri,allow404=True,retain=minute_profile is None)
     t=pd.Timestamp(day).value//1000000
     src=dict(symbol=sym,time=t,sha256=sha(body) if body else '',url=uri)
     if not body:return [(src,None)]
@@ -22,6 +22,8 @@ def one(arg,side='perp'):
     n=errors=mis=0;volume=quote_vol=printed=taker=high=0.;low=np.inf
     last=None;prev_stamp=None
     usd=np.zeros(3);base=np.zeros(3)
+    if minute_profile is not None:
+        minute_profile.update(n=np.zeros(1440,dtype=int),size=np.zeros(1440),amount=np.zeros(1440),buyers=np.zeros(1440),seq_error=0)
     for d in data:
         if d.empty:continue
         d.columns=['id','p','qty','usd','stamp','maker']
@@ -30,6 +32,12 @@ def one(arg,side='perp'):
         assert (d.stamp//DAY==t//DAY).all()
         assert d.maker.dtype==np.dtype('bool') and (qty>0).all() and (p>0).all()
         taker_mask=~d.maker.to_numpy()
+        if minute_profile is not None:
+            z=(d.stamp.to_numpy()-t)//60000
+            minute_profile['seq_error']+=int((np.diff(k)<=0).sum())+int(last is not None and k[0]<=last)
+            minute_profile['n']+=np.bincount(z,minlength=1440)
+            for label,w in [('size',qty),('amount',p*qty),('buyers',taker_mask*p*qty)]:
+                minute_profile[label]+=np.bincount(z,weights=w,minlength=1440)
         hour=(d.stamp.to_numpy()-t)//HOUR
         usd+=np.bincount(hour,weights=p*qty,minlength=24)[:3]
         base+=np.bincount(hour,weights=qty,minlength=24)[:3]
@@ -41,6 +49,7 @@ def one(arg,side='perp'):
         prev_stamp=d.stamp.iloc[-1]
         n+=len(d);volume+=qty.sum();quote_vol+=(p*qty).sum();printed+=d.usd.sum()
         taker+=(p*qty)[taker_mask].sum()
+    if minute_profile is not None:minute_profile['seq_error']+=mis
     return [(src,dict(side=side,symbol=sym,time=t,kind='raw',o=open_px,h=high,l=low,c=close,volume=volume,quote=quote_vol,
                         taker=taker,trades=n,n=n,errors=errors,unordered=mis,reported=printed,
                         v0=base[0],v1=base[1],v2=base[2],px1=usd[1]/base[1] if base[1] else 0.,px2=usd[2]/base[2] if base[2] else 0.))]

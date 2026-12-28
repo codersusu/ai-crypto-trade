@@ -26,17 +26,29 @@ def select(r,row,hr,fields):
         info[k+'_volume_vs_day']=obj['quote']/row.quote-1 if obj is not None else np.nan
         info[k+'_taker_share_vs_day']=obj['taker']/obj['quote']-row.taker/row.quote if obj is not None else np.nan
     info['raw_count_vs_day']=int(raw.n)-row.trades if raw is not None else np.nan
+    info['hour_vs_day']=same(hour,row)
+    info['minute_vs_day']=same(minute,row)
+    # A shorter sequence can be internally ordered even when it stops early.
+    # If all three candle amounts agree, never overwrite them with a shorter file.
+    info['shorter_tape']=bool(info['raw_count_vs_day']<0 and not info['raw_vs_day'] and
+             info['hour_vs_day'] and info['minute_vs_day'] and raw.quote<row.quote)
     verified=None;source=None
-    if raw is not None and raw.unordered==0 and any(same(raw,test) for test in (row,agg,hour,minute)):
+    info['minute_support']=bool(raw is not None and pd.notna(raw.get('supports_fills')) and raw.get('supports_fills'))
+    if not info['shorter_tape'] and raw is not None and raw.unordered==0 and any(same(raw,test) for test in (row,agg,hour,minute)):
         # True fills take precedence, with agreement from at least one of the other sources.
         verified=raw;source='trades'
+    elif (info['minute_support'] and raw.unordered==0 and same(raw,row,['o','c'])
+          and raw.n>row.trades and raw.quote>row.quote):
+        # All available trading minutes are contained in the raw tape and some Klines
+        # show zero when there were real trades. Do not count three Kline feeds as votes.
+        verified=raw;source='trades_minute_cover'
+    elif (raw is not None and raw.errors==0 and raw.unordered==0 and raw.n>=row.trades
+          and same(raw,row,['o','c'])):
+        verified=raw;source='trades_contiguous'
     elif agg is not None and agg.errors==0 and info['agg_reversals']==0 and any(same(agg,test) for test in (row,hour,minute)):
         verified=agg;source='aggTrades'
     elif same(hour,minute,['o','h','l','c']+flow_fields):
-        verified=minute;source='1m+1h'
-    if raw is not None and source is None and raw.errors==0 and raw.unordered==0 and same(raw,row,['o','c']):
-        # No missing raw trade IDs and matching boundary prices.
-        verified=raw;source='trades_contiguous'
+        if raw is None or same(raw,minute):verified=minute;source='1m+1h'
     if verified is not None:
         assert 0<verified.l<=min(verified.o,verified.c)<=max(verified.o,verified.c)<=verified.h
         info['price_mismatch']=not same(verified,row,['o','h','l','c'])

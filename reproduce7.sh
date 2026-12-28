@@ -10,10 +10,14 @@ python3 engine/seven/check_engine.py
 python3 research/data7/assemble.py
 python3 research/data7/controls.py inspect
 python3 research/data7/survey.py report
+python3 research/data7/interruptions.py
 python3 research/data7/bounds.py compare
+python3 research/data7/sessions.py audit
+python3 research/data7/tail_fees.py
+python3 research/data7/extremes.py
 python3 research/data7/provenance.py
 python3 engine/seven/freeze.py
-for task in suite ledger limits complement breadth weekly timing fee_study carry bridge robustness pools hourly
+for task in suite ledger limits complement breadth weekly timing fee_study carry bridge robustness pools hourly portability
 do
   printf '%s\n' "Round 7  $task"
   python3 "engine/seven/$task.py"

@@ -72,22 +72,26 @@ def checks(m,p):
     # This stress is not part of the reconciliation rule. Keep the official trade prices.
     reads=[csv(DATA/(k+'.csv.gz')) for k in ('raw_checks','extension')]
     z=pd.concat([d for d in reads if len(d)],ignore_index=True)
-    z=z[(z.kind=='raw')&(z.unordered==0)&z.symbol.isin(m.fc.columns)].drop_duplicates(['symbol','time'])
-    i=m.idx.get_indexer(pd.to_datetime(z.time,unit='ms'));j=m.fc.columns.get_indexer(z.symbol)
-    ok=(i>=0)&np.isfinite(m.fq.values[i,j])
-    i=i[ok];j=j[ok];z=z.loc[ok]
+    fills=z[(z.kind=='raw')&(z.unordered==0)&z.symbol.isin(m.fc.columns)].drop_duplicates(['symbol','time'])
+    old=csv(ROOT7/'inputs/flow.csv.gz',usecols=['symbol','time','taker','quote'])
+    old=old[(old.time==1730073600000)&(old.quote>0)&old.symbol.isin(m.fc.columns)]
+    assert old.symbol.is_unique and not old.empty
     original=m.fq,m.taker,m.buf[2,:,m.s:].copy()
-    try:
-        assert (z.taker>=0).all() and (z.quote>=z.taker).all()
-        def overlay(v,k):
-            x=v.values.copy();x[i,j]=z[k]
-            return pd.DataFrame(x,index=m.idx,columns=v.columns)
-        m.fq=overlay(m.fq,'quote')
-        m.taker=overlay(m.taker,'taker')
-        liq=m.fq.rolling(30,min_periods=15).median().clip(upper=m.fq,axis=None).shift()
-        m.buf[2,:,m.s:]=liq.fillna(0.).to_numpy()
-        out.append(perturb(m,controls(Research(m)),'all_ordered_trades'))
-    finally:m.fq,m.taker,m.buf[2,:,m.s:]=original
+    for label,z in [('all_ordered_trades',fills),('undo_20241028',old)]:
+        i=m.idx.get_indexer(pd.to_datetime(z.time,unit='ms'));j=m.fc.columns.get_indexer(z.symbol)
+        ok=(i>=0)&np.isfinite(m.fq.values[i,j])
+        i=i[ok];j=j[ok];z=z.loc[ok]
+        try:
+            assert (z.taker>=0).all() and (z.quote>=z.taker).all()
+            def overlay(v,k):
+                x=v.values.copy();x[i,j]=z[k]
+                return pd.DataFrame(x,index=m.idx,columns=v.columns)
+            m.fq=overlay(m.fq,'quote')
+            m.taker=overlay(m.taker,'taker')
+            liq=m.fq.rolling(30,min_periods=15).median().clip(upper=m.fq,axis=None).shift()
+            m.buf[2,:,m.s:]=liq.fillna(0.).to_numpy()
+            out.append(perturb(m,controls(Research(m)),label))
+        finally:m.fq,m.taker,m.buf[2,:,m.s:]=original
     del original,liq
     # Alternative verified opening and closing trade quotes. Derivatives still mark at the official mark.
     old=m.buf[:2].copy();prior=m.sc,m.fc

@@ -17,14 +17,35 @@ def additional():
     print('survey extensions',len(targets),'possible additional contract fills',int(costs),flush=True)
     return targets
 def probe(job):
+    from witness import assess
     x,t=job
     day=pd.Timestamp(t,unit='ms').strftime('%Y-%m-%d')
-    return one((day,x))+check(('perp',x,t,'minute'))+check(('perp',x,t,'trades'))
+    path=CACHE/'crosscheck'/(x+'_'+day+'.json')
+    if path.exists():return [json.loads(path.read_text())]
+    profile={}
+    bar=('perp',x,t,'minute')
+    low=check(bar)
+    fills=one((day,x),minute_profile=profile)
+    evidence=None
+    if profile and low[0][1] is not None:
+        k=np.array([v[:11] for v in csvzip((CACHE/endpoint(bar)[0]).read_bytes())],float)
+        if len(k)==1440:evidence=assess(job,k,**profile)
+    broad=check(('perp',x,t,'trades'),retain=False)
+    # Keep the hashes and sufficient statistics, not a second local copy of all trade archives.
+    result=dict(records=fills+low+broad,witness=evidence)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    tmp=path.with_suffix('.partial')
+    tmp.write_text(json.dumps(result,default=lambda v:v.item(),allow_nan=False))
+    tmp.replace(path)
+    return [result]
 def main():
     tasks=additional()
     if 'collect' not in sys.argv:return
-    got=jobs(tasks,probe,workers=3)
+    result=jobs(tasks,probe,workers=5)
+    got=[r for item in result for r in item['records']]
     assert len(got)==len(tasks)*3
+    evidence=[item['witness'] for item in result if item['witness'] is not None]
+    if evidence:store(pd.DataFrame(evidence).sort_values(['symbol','time']),'extension_witness')
     got.sort(key=lambda t:t[0]['url'])
     dst=HERE/'extension_sources.csv'
     if got:

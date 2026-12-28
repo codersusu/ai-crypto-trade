@@ -46,9 +46,16 @@ def combined_marks():
     extra=extra.sort_values(KEY)
     extra['day']=extra.time//DAY*DAY
     combined=extra.groupby(['symbol','day'],as_index=False).agg(o=('o','first'),h=('h','max'),l=('l','min'),c=('c','last')).rename(columns={'day':'time'})
-    z=pd.concat(frames+[combined],ignore_index=True)
+    minute=read7('minute_marks')
+    minute=minute.sort_values(KEY)
+    assert not minute.duplicated(KEY).any() and (minute.time%60000==0).all()
+    minute['day']=minute.time//DAY*DAY
+    ready=minute.groupby(['symbol','day']).time.transform('size')==1440
+    byday=minute[ready].groupby(['symbol','day'],as_index=False).agg(o=('o','first'),h=('h','max'),l=('l','min'),c=('c','last')).rename(columns={'day':'time'})
+    z=pd.concat(frames+[combined,byday],ignore_index=True)
     z=z[z.l>0].drop_duplicates(KEY)
     test_price(z)
+    extra=pd.concat([extra,minute[minute.time%HOUR==0]],ignore_index=True).drop_duplicates(KEY)
     return z[KEY+['o','h','l','c']],extra
 def combined_funding(a,roll,preview=False):
     # Unit of time is milliseconds, even on spot files where new ZIPs used microseconds.
@@ -70,7 +77,7 @@ def combined_funding(a,roll,preview=False):
     report=dict(original=nraw,original_missing=nm,unique=len(z),active_records=len(observed),inactive=len(z)-len(observed))
     del z
     bad=observed.mark.fillna(0)<=0
-    marks=pd.concat([read7('marks'),read7('more_marks'),roll],ignore_index=True)[KEY+['o']].drop_duplicates(KEY)
+    marks=pd.concat([read7('marks'),read7('more_marks'),roll],ignore_index=True,sort=False)[KEY+['o']].drop_duplicates(KEY)
     candidates=observed.loc[bad,KEY].merge(marks,on=KEY,how='left',validate='one_to_one')
     observed['estimate']=np.int8(0)
     observed.loc[bad,'mark']=candidates.o.to_numpy()
@@ -78,6 +85,29 @@ def combined_funding(a,roll,preview=False):
     missing=observed.mark.fillna(0)<=0
     observed.loc[missing,'mark']=observed.loc[missing,'o']
     observed.loc[missing,'estimate']=2
+    # First-pass proxy disagreements. Preserve direct prices under all circumstances.
+    # A 1h replacement needs agreement with the 1m mark at the exact same timestamp.
+    if not preview and (IN/'disputed_marks.csv.gz').exists():
+        adjudicate=read7('disputed_marks')
+        left=observed.loc[observed.estimate==1,KEY+['mark']].reset_index(names='row_id')
+        trial=adjudicate.merge(left,on=KEY,validate='one_to_one',suffixes=['','_first'])
+        assert len(trial)==len(adjudicate)
+        np.testing.assert_allclose(trial.mark,trial.mark_first,rtol=1.e-10,atol=1.e-10)
+        use=trial.vote=='hour'
+        np.testing.assert_allclose(trial.loc[use,'hour_price'],trial.loc[use,'minute'],rtol=1.e-6,atol=1.e-12)
+        observed.loc[trial.loc[use,'row_id'].values,'mark']=trial.loc[use,'hour_price'].values
+        trial['utc']=pd.to_datetime(trial.time,unit='ms')
+        trial['disparity']=trial.hour_price/trial.mark-1
+        trial[['symbol','utc','disparity','vote']].to_csv(OUT/'proxy_decisions.csv',index=False)
+        report['disputed_prices']=len(trial)
+        report['corrected_prices']=int(use.sum())
+        report['unresolved_prices']=int((trial.vote=='uncertain').sum())
+    proxy=observed.loc[missing,['symbol','time','rate','restored']].copy()
+    proxy['utc']=pd.to_datetime(proxy.time,unit='ms')
+    proxy.to_csv(OUT/'daily_mark_fallback.csv',index=False)
+    eligible=observed.loc[bad&~missing,KEY]
+    already=read7('minute_marks')[KEY]
+    report['minute_proxy_available']=len(eligible.merge(already,on=KEY,validate='one_to_one'))
     # Compare estimates with the day's mark bounds. Early marks may refer to a closing auction,
     # so retain genuine exchange records and report any discrepancy instead of silently resizing it.
     observed['outside']=(observed.mark>observed.hi*1.001)|(observed.mark<observed.lo*.999)
@@ -134,7 +164,7 @@ def reconcile(d,side,preview):
     if not preview:
         raw_fills=read7('raw_checks')
         extra=read7('extension')
-        checks=pd.concat([checks,raw_fills]+([extra] if len(extra) else []),ignore_index=True)
+        checks=pd.concat([checks,raw_fills,read7('spot_raw')]+([extra] if len(extra) else []),ignore_index=True)
         # A manually preselected verification can also enter the later daily audit.
         duplicate=checks[checks.duplicated(['side',*KEY,'kind'],keep=False)]
         if len(duplicate):
@@ -149,6 +179,14 @@ def reconcile(d,side,preview):
             v=pd.read_csv(HERE/src,na_filter=False)
             present.update(zip(v.symbol,v.time))
         assert asked<=present
+        witness=read7('minute_witness')
+        w=witness.merge(f[f.kind=='raw'],on=KEY,validate='one_to_one')
+        assert len(w)==len(witness)
+        for field,target in [('raw_count','n'),('total','quote'),('buy','taker')]:
+            np.testing.assert_allclose(w[field],w[target],rtol=1.e-8,atol=1.e-7)
+        assert ((w.bad_sequence==0)&(w.bad_minutes==0)&(w.empty_with_fills>0)).equals(w.supports_fills)
+        witness.to_csv(OUT/'minute_evidence.csv',index=False)
+        checks=checks.merge(witness[KEY+['supports_fills']].assign(side='perp',kind='raw'),on=['side',*KEY,'kind'],how='left',validate='one_to_one')
     cases=checks[checks.side==side]
     if preview and side=='spot':return d,dict(rows=len(d))
     hour=pd.read_csv(CACHE/'part_perp.csv.gz',na_filter=False) if preview else read7('hours_'+side)
@@ -185,7 +223,7 @@ def reconcile(d,side,preview):
         value,source,info=select(r,row,intraday,extra_fields)
         if source is not None and info['price_mismatch']:
             prices.append(dict(side=side,symbol=x,time=t,source=source,**{k:value[k] for k in ('o','h','l','c')}))
-        if source in ('trades','trades_contiguous','aggTrades') and pd.notna(value.get('px2')):
+        if source in ('trades','trades_contiguous','trades_minute_cover','aggTrades') and pd.notna(value.get('px2')):
             hourly={k:value[k] for k in ('px1','px2','v0','v1','v2')}
             if intraday is None or any(not np.isclose(v,intraday[k],rtol=1.e-6,atol=1.e-10) for k,v in hourly.items()):
                 tape.append(dict(symbol=x,time=t,slots=7,**hourly))

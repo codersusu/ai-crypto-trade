@@ -72,6 +72,19 @@ def integrity():
     write(HERE/'checksums_sources.csv',sorted(out,key=lambda r:r['url']))
     print(Counter(r['check'] for r in out))
     assert not any(r['check']=='mismatch' for r in out)
+def outage_checks():
+    # Check every raw archive on the widespread missing hour, including files
+    # whose aggregate trade-ID ranges were not contiguous.
+    t='2024-10-28'
+    base=CACHE/'data/futures/um/daily/trades'
+    sources=sorted(base.glob('*/*-trades-'+t+'.zip'))
+    assert len(sources)==298
+    refs=[(CDN+str(path.relative_to(CACHE)),sha(path.read_bytes())) for path in sources]
+    out=jobs(refs,checksums,workers=3)
+    assert len(out)==len(refs)
+    write(HERE/'outage_checksums_sources.csv',sorted(out,key=lambda r:r['url']))
+    print(Counter(r['check'] for r in out))
+    assert not any(r['check']=='mismatch' for r in out)
 def inspect():
     keys=['symbol','time']
     control=pd.read_csv(IN/'control_fills.csv.gz',na_filter=False)
@@ -94,9 +107,10 @@ def inspect():
     f=pd.concat(z,ignore_index=True)
     f.to_csv(OUT/'controls.csv',index=False)
     print(f.groupby('side').agg(days=('symbol','size'),fills=('n','sum'),broken=('errors','sum'),conflicts=('material','sum')))
-    data=pd.read_csv(HERE/'checksums_sources.csv',na_filter=False)
+    data=pd.concat([pd.read_csv(HERE/k,na_filter=False) for k in ['checksums_sources.csv','outage_checksums_sources.csv']]).drop_duplicates()
+    assert data.url.is_unique
     assert (data.published.eq(data.local)|data.published.eq('')).all()
     print(data.check.value_counts())
 if __name__=='__main__':
     for action in sys.argv[1:] or ['inspect']:
-        {'sample':collect,'integrity':integrity,'inspect':inspect}[action]()
+        {'sample':collect,'integrity':integrity,'inspect':inspect,'outage':outage_checks}[action]()

@@ -32,7 +32,7 @@ def names():
         (a['side']=='perp' and (int(a['original']) or (not int(a['api']) and a['symbol'] not in NONCOIN))) or
         (a['side']=='spot' and (a['symbol'] in orig or not int(a['api'])))))
 locks={k:threading.Lock() for k in ['s3','api','fund']};nexttime=Counter()
-def fetch(key,url,allow404=False):
+def fetch(key,url,allow404=False,retain=True):
     p=CACHE/key
     if p.exists():return p.read_bytes()
     p.parent.mkdir(exist_ok=True,parents=True)
@@ -49,8 +49,10 @@ def fetch(key,url,allow404=False):
                     assert len(z.namelist())==1 and not z.testzip()
             elif url.startswith(S3):ET.fromstring(b)
             else:assert isinstance(json.loads(b),list)
-            temp=p.with_name(p.name+'.part')
-            temp.write_bytes(b);temp.replace(p);return b
+            if retain:
+                temp=p.with_name(p.name+'.part')
+                temp.write_bytes(b);temp.replace(p)
+            return b
         except HTTPError as e:
             if allow404 and e.code==404:return b''
             if e.code in [400,403,404,418] or retry==4:raise
