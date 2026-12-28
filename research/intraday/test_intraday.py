@@ -1,0 +1,205 @@
+"""Small independent examples; no raw archives, download or account needed."""
+
+import unittest
+import numpy as np
+from panel import N, Q, V, B, C, ACTIVE, minute_to_five
+from positioning import parse
+from signals import cross, oi_classes, ratios, settlement
+from news import matches
+from replay import Account, Scenario, compile_ledger
+
+
+def tiny():
+    # 36 assets with one warm-up, one decision and one exit day each.
+    a = Account.__new__(Account)
+    a.lib = compile_ledger()
+    n = N * 3
+    a.info = np.array([(d, k) for k in range(N) for d in (-1, 0, 1)], dtype="i4")
+    a.ranks = np.array(
+        [[3 * k + d + 1 for k in range(N)] for d in range(2)], dtype="i4"
+    )
+    a.rules = np.tile([0.1, 25.0, 1e6], (n, 1))
+    a.static = a.rules.copy()
+    a.tape = np.full((n, 1440, 4), 10.0)
+    a.tape[:, :, 3] = 1e6
+    a.mark = np.full((n, 288, 4), 10.0)
+    a.five = np.full((n, 288, 8), 10.0)
+    a.fund = np.full((n, 24, 2), np.nan)
+    a.direct = None
+    s = np.zeros((192, N), dtype="i1")
+    return a, s
+
+
+class LedgerTests(unittest.TestCase):
+    def test_roundtrip(self):
+        a, s = tiny()
+        s[0, 0] = 1
+        a.tape[1, 2, :2] = [10.0, 10.1]
+        a.tape[1, 62, :2] = [11.0, 11.1]
+        a.fund[1, 0] = [0.99, 0]
+        a.fund[1, 1] = [0.001, 4]
+        d, z = a.run(s, 60, stop=2, log=True)
+        self.assertEqual(list(z.minute), [2, 60, 62])
+        self.assertEqual(list(z.action), [1, 3, 2])
+        self.assertAlmostEqual(
+            d.nav.iloc[-1], 1000 + 5 * 0.9 - 0.0012 * 5 * 21.1 - 0.05
+        )
+        self.assertAlmostEqual(d.shortfall.sum(), 0.5)
+        self.assertAlmostEqual(d.payments.sum(), 0.05)
+        self.assertEqual(d.receipts.sum(), 0)
+        self.assertAlmostEqual(d.price.sum(), 4.5)
+        self.assertTrue((d.open_end == 0).all())
+
+    def test_partial(self):
+        a, s = tiny()
+        s[0, 0] = -1
+        a.tape[1, 2, 3] = 2100
+        a.tape[1, 17, 3] = 1300
+        a.tape[1, 18, 3] = 10000
+        a.tape[1, 17, :2] = [9, 9.5]
+        d, z = a.run(s, 15, stop=2, log=True)
+        np.testing.assert_allclose(z.signed_qty, [-2.1, 1.3, 0.8])
+        self.assertEqual(list(z.minute), [2, 17, 18])
+        self.assertEqual(d.partial_entry.sum(), 1)
+        self.assertEqual(d.partial_exit.sum(), 1)
+        self.assertEqual(d.exit_retry.sum(), 1)
+        self.assertAlmostEqual(d.price.sum(), 0.65)
+
+    def test_exit_failure(self):
+        a, s = tiny()
+        s[0, 0] = 1
+        a.tape[1, 17:, 3] = 0
+        d, z = a.run(s, 15, stop=1, log=True)
+        self.assertEqual(list(z.action), [1, 4])
+        self.assertEqual(d.forced.sum(), 1)
+        self.assertAlmostEqual(d.nav.iloc[0], 1000 - 2.5 - 0.06)
+        e, _ = a.run(s, 15, stop=1, case=Scenario(severe=True))
+        self.assertAlmostEqual(e.nav.iloc[0], 1000 - 50 - 0.06)
+
+    def test_crossday_identity(self):
+        a, s = tiny()
+        s[95, 0] = -1
+        a.ranks[1] = np.roll(a.ranks[1], 1)
+        a.fund[2, 0] = [0.01, 5]
+        a.tape[2, 47, :2] = [9.5, 9.0]
+        d, z = a.run(s, 60, stop=2, log=True)
+        self.assertEqual(list(z.row), [1, 2, 2])
+        self.assertEqual(list(z.minute), [1427, 1440, 1487])
+        self.assertAlmostEqual(d.receipts.sum(), 0.5)
+        self.assertAlmostEqual(d.nav.iloc[-1], 1000 + 2.5 + 0.5 - 0.0012 * 97.5)
+        self.assertEqual(list(d.open_end), [1, 0])
+        x, _ = a.run(s, 60, stop=2, case=Scenario(funding=2))
+        self.assertAlmostEqual(d.nav.iloc[-1] - x.nav.iloc[-1], 0.5)
+
+    def test_reject_and_latency(self):
+        a, s = tiny()
+        s[0, :3] = 1
+        a.rules[1, 1] = 100
+        a.tape[4, 6, 3] = 999
+        a.tape[7, 7, 3] = 0
+        d, z = a.run(s, 60, stop=1, case=Scenario(delay=7), log=True)
+        self.assertEqual(d.opened.sum(), 0)
+        self.assertEqual(d.min_reject.sum(), 2)
+        self.assertEqual(d.no_volume.sum(), 1)
+        self.assertFalse(len(z))
+
+    def test_partial_exposure_and_risk(self):
+        a, s = tiny()
+        s[0, :6] = -1
+        s[0, 6:11] = 1
+        s[1, :2] = 1
+        a.mark[1, 0, 1] = 30.0
+        d, z = a.run(s, 60, stop=2, log=True)
+        self.assertEqual(d.opened.sum(), 8)
+        self.assertEqual(d.capped.sum(), 3)
+        self.assertEqual(d.busy.sum(), 2)
+        self.assertLess(d.worst_two.min(), 0)
+        self.assertLess(d.worst_one.min(), 0)
+        self.assertGreater(d.worst_margin.min(), 0)
+        self.assertAlmostEqual(
+            d.worst_margin.min(), (1000 - 100 - 400 * 0.0012 - 500 * 0.05) / 1000
+        )
+        self.assertAlmostEqual(z.signed_qty.abs().sum(), 80.0)
+        self.assertAlmostEqual(d.nav.iloc[-1], 999.04)
+
+    def test_no_current_volume_selection(self):
+        a, s = tiny()
+        s[0, :6] = 1
+        a.tape[1, 2, 3] = 0
+        d, z = a.run(s, 15, stop=1, log=True)
+        self.assertEqual(list(z[z.action == 1].row), [4, 7, 10])
+        self.assertEqual(d.capped.sum(), 2)
+        self.assertEqual(d.opened.sum(), 3)
+
+
+class FeatureTests(unittest.TestCase):
+    def test_before_grid(self):
+        a = np.full((4 * 288, 8), 10.0)
+        a[:, Q] = 100.0
+        a[:, B] = 60.0
+        a[:, ACTIVE] = 5.0
+        a[:, V] = 25.0
+        a[575, C] = 12.0
+        a[576:] = np.nan
+        x = ratios(a, np.array([576]), 0)
+        self.assertAlmostEqual(x["r15"][0, 0], 0.2)
+        self.assertAlmostEqual(x["v"][0, 0], 1.0)
+        self.assertAlmostEqual(x["i60"][0, 0], 0.2)
+        self.assertTrue(np.isnan(x["i60"][0, 1]))
+        self.assertAlmostEqual(ratios(a, np.array([576]), 2)[0][0, 0], 0.0)
+
+    def test_settlement_milliseconds(self):
+        a = np.full((1, 24, 2), np.nan)
+        a[0, 0] = [0.01, 0]
+        a[0, 1] = [0.03, 1]
+        x = settlement(a, np.array([0]))
+        self.assertEqual(list(np.flatnonzero(np.isfinite(x[0]))), [1, 6])
+
+    def test_sort_and_filter(self):
+        score = np.tile(np.arange(36, dtype=float), (17, 1))
+        score[16] = 0
+        w = cross(score)
+        self.assertEqual(np.count_nonzero(w), 6)
+        self.assertTrue((w[0, :3] == -1).all())
+        self.assertTrue((w[0, -3:] == 1).all())
+        self.assertFalse(np.any(w[16]))
+        q = oi_classes(
+            dict(
+                oi_ret=np.array([0.02, -0.02, 0.04]),
+                oi_v=np.array([5, 4, 4]),
+                oi_chg=np.array([0.015, -0.02, np.nan]),
+            )
+        )
+        np.testing.assert_array_equal(q["DROP"], [0, 1, 0])
+        np.testing.assert_array_equal(q["BUILD"], [1, 0, 0])
+
+    def test_duplicate_oi(self):
+        b = b"2024-01-01 01:00:00,A,9,0\n2024-01-01 00:00:00,A,5,0\n2024-01-01 01:00:00,A,8,0\n"
+        x, r = parse(b, "2024-01-01", "A")
+        self.assertEqual((r["duplicates"], r["conflicts"], r["disordered"]), (1, 1, 1))
+        self.assertTrue(np.isnan(x[12]))
+        self.assertEqual(x[0], 5)
+
+    def test_resolution(self):
+        x = np.tile([10.0, 11.0, 9.0, 10.0, 1.5, 15.0, 3.0, 1.0, 10.0], (1, 1440, 1))
+        m, f, g = minute_to_five(x)
+        self.assertEqual(g[0], 0.5)
+        self.assertEqual(m[0, 1, 1], 10.0)
+        self.assertEqual(f[0, 1, Q], 75.0)
+        x[0, 9] = np.nan
+        self.assertTrue(np.isnan(minute_to_five(x)[1][0, 1, Q]))
+
+    def test_titles(self):
+        self.assertEqual(
+            matches("Binance Will List Foo (XYZ) and Bar (DEF)"),
+            ("list", ["XYZ", "DEF"]),
+        )
+        self.assertEqual(
+            matches("Binance Will Delist AAA and BBB on 2022-05-04"),
+            ("delist", ["AAA", "BBB"]),
+        )
+        self.assertFalse(matches("Binance Will Delist Margin Pairs on 2022-05-04")[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

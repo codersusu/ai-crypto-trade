@@ -100,9 +100,14 @@ def raw_bars(kind, symbol, month):
     vals = np.full((k * dt.days_in_month, 9), np.nan)
     path, _ = location(kind, month, symbol)
     stat = dict(rows=0, duplicates=0, conflicts=0, disorder=0, invalid=0, zero=0)
-    if not path.exists():
+    api = CACHE / f"api/{kind}/{symbol}_{month}.csv"
+    if path.exists():
+        data = csvzip(path)
+    elif kind in ("mark", "premium") and not symbol.isascii() and api.exists():
+        data = api.read_bytes()
+        stat["api"] = 1
+    else:
         return vals.reshape(-1, k, 9), stat
-    data = csvzip(path)
     cols = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     df = pd.read_csv(
         io.BytesIO(data),
