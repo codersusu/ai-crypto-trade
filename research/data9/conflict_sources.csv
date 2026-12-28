@@ -1,0 +1,8 @@
+url,sha256
+https://data.binance.vision/data/futures/um/daily/trades/USDCUSDT/USDCUSDT-trades-2023-08-16.zip,35b6e2473ff2a2424869b64b1d6bfb50f8d1866b17da68b60ab914d6797f582e
+https://data.binance.vision/data/futures/um/daily/klines/USDCUSDT/1m/USDCUSDT-1m-2023-08-16.zip,fb8e6ba3896c56541fa7e69683f23bfeed0d6c50fbaabcd0af8919fdeff97f84
+https://data.binance.vision/data/futures/um/daily/trades/USDCUSDT/USDCUSDT-trades-2024-10-28.zip,fc79b02da1f8ce920e3b06970a36933e00437dbf956483c3af5b59cfee430a05
+https://data.binance.vision/data/futures/um/daily/klines/USDCUSDT/1m/USDCUSDT-1m-2024-10-28.zip,af34bd031a58725d5aec6096b0e5e2ed68b6a25554f652749e8e4300b9149314
+https://data.binance.vision/data/futures/um/daily/trades/USTCUSDT/USTCUSDT-trades-2024-10-28.zip,fe951a77cc5c3736fb294b6686a68791f28cfd62f84a108aa07578e7face6f30
+https://data.binance.vision/data/futures/um/daily/klines/USTCUSDT/1m/USTCUSDT-1m-2024-10-28.zip,49be6d213041a818a8f1891ef7f3a7c29921e67e4e77672e6873d99f1eaab633
+https://fapi.binance.com/fapi/v1/markPriceKlines?symbol=%E5%B8%81%E5%AE%89%E4%BA%BA%E7%94%9FUSDT&startTime=1760958000000&endTime=1760965199999&limit=1000&interval=1h,81ae383f95a25d1b1a5d07743ecd812507faa8d6ecc8bb1e777c3f3b539c75e9
