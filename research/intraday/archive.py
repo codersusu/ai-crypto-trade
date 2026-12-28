@@ -27,6 +27,7 @@ START, END = "2021-01-01", "2026-12-01"  # half open
 URL = "https://data.binance.vision/data/futures/um/"
 TYPES = {
     "m1": "klines/1m",
+    "d1": "klines/1d",
     "m5": "klines/5m",
     "mark": "markPriceKlines/5m",
     "premium": "premiumIndexKlines/5m",
@@ -57,6 +58,17 @@ def keys(kind, n=36):
     a = universe(n)
     # Include bounded warm-up and a day after drop-out to unwind. Never require
     # a following day/month for membership. Unknown archives stay in the manifest.
+    if kind == "d1":
+        # Observer-only: re-read preceding 90 calendar days from a different
+        # resolution, never use later performance to repair membership.
+        months = a.signal.dt.to_period("M")
+        first = (a.signal - pd.Timedelta(days=89)).dt.to_period("M")
+        periods = set()
+        for delta in range(4):
+            q = months - delta
+            keep = q >= first
+            periods.update(zip(q[keep].astype(str), a.symbol[keep].map(pair)))
+        return sorted(periods)
     if kind == "oi":
         a = a[a.execution >= "2021-12-01"]
         days = set(zip(a.execution.dt.strftime("%Y-%m-%d"), a.symbol.map(pair)))

@@ -398,5 +398,81 @@ class FeatureTests(unittest.TestCase):
         self.assertFalse(matches("Binance Will Delist Margin Pairs on 2022-05-04")[1])
 
 
+class MembershipTests(unittest.TestCase):
+    def test_only_past_availability(self):
+        import pandas as pd
+        from membership import valid_days
+
+        quote = pd.DataFrame({"TEST": np.full(106, 6e6)})
+        buys = quote / 2
+        buys.iloc[90] = 6.1e6  # invalid, should drop out of the window after day 103
+        good, old, med = valid_days(quote, buys, quote)
+        self.assertFalse(old.iloc[88, 0])
+        self.assertTrue(old.iloc[89, 0] and good.iloc[89, 0])
+        self.assertFalse(good.iloc[90:104, 0].any())
+        self.assertTrue(good.iloc[104, 0])
+        self.assertTrue(np.isnan(med.iloc[28, 0]))
+        self.assertEqual(med.iloc[29, 0], 6e6)
+        self.assertTrue(valid_days(quote, 0 * quote, quote)[0].iloc[89, 0])
+        self.assertTrue(valid_days(quote, quote, quote)[0].iloc[89, 0])
+
+    def test_funding_span(self):
+        import pandas as pd
+        from membership import funding_keys
+
+        frame = pd.DataFrame(
+            {
+                "pair": ["XUSDT", "XUSDT"],
+                "signal": pd.to_datetime(["2024-03-06", "2024-03-07"]),
+            }
+        )
+        self.assertEqual(
+            funding_keys(frame), [("2024-02", "XUSDT"), ("2024-03", "XUSDT")]
+        )
+
+    def test_relisting_not_previous_issuer(self):
+        import pandas as pd
+        from lineage import membership
+        from panel import CAL
+
+        fills = pd.DataFrame(
+            {"symbol": ["FOO@", "FOO"], "start": [1439, 1441], "end": [1444, 1450]}
+        )
+        pool = pd.DataFrame(
+            {"symbol": ["FOO@", "FOO"], "rank": [1, 1], "execution": CAL[:2]}
+        )
+        x = membership(fills, pool)
+        self.assertEqual(list(x.last36), [False, True])
+        self.assertEqual(list(x.outside_at_exit), [True, False])
+        self.assertEqual(list(x.old_listing), [True, False])
+
+    def test_daily_boundaries(self):
+        from unittest.mock import patch
+        from panel import raw_bars
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import zipfile
+        import pandas as pd
+
+        t = pd.Timestamp("2024-02-01").value // 1000000
+        with TemporaryDirectory() as d:
+            f = Path(d) / "daily.zip"
+            with zipfile.ZipFile(f, "w") as archive:
+                a = [
+                    f"{t + d * 86400000},10,12,9,10,5,{t + (d + 1) * 86400000 - (1 if d != 3 else 2)},50,5,2,20,0"
+                    for d in [28, 0, 3, 4, 4]
+                ]
+                a.append(a[-1].replace(",50,5,", ",51,5,"))
+                archive.writestr("daily.csv", "\n".join(a))
+            with patch("panel.location", return_value=(f, "")):
+                x, log = raw_bars("d1", "TESTUSDT", "2024-02")
+        self.assertEqual(x.shape, (29, 1, 9))
+        self.assertEqual(
+            (log["invalid"], log["duplicates"], log["conflicts"], log["disorder"]),
+            (1, 1, 2, 1),
+        )
+        self.assertEqual(list(np.flatnonzero(np.isfinite(x[:, 0, 5]))), [0, 28])
+
+
 if __name__ == "__main__":
     unittest.main()
