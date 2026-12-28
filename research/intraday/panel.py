@@ -96,7 +96,7 @@ def raw_bars(kind, symbol, month):
     """Return dense calendar by open time. Invalid/conflicting observations stay NaN."""
     is_day = len(month) == 10
     dt = pd.Period(month, "D" if is_day else "M")
-    mins = 1 if kind in ("m1", "mark1") else 5
+    mins = 1 if kind in ("m1", "mark1", "premium1") else 5
     k = 1440 // mins
     vals = np.full((k * (1 if is_day else dt.days_in_month), 9), np.nan)
     path, _ = location(kind, month, symbol)
@@ -141,7 +141,7 @@ def raw_bars(kind, symbol, month):
         & (h >= np.maximum(o, c))
         & (lo <= np.minimum(o, c))
     )
-    if kind != "premium":
+    if kind not in ("premium", "premium1"):
         ok &= lo > 0
     if kind in ("m1", "m5"):
         ok &= (

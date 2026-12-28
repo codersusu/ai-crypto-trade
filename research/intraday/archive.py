@@ -33,6 +33,7 @@ TYPES = {
     "fund": "fundingRate",
     "oi": "metrics",
     "mark1": "markPriceKlines/1m",
+    "premium1": "premiumIndexKlines/1m",
 }
 
 

@@ -16,24 +16,83 @@ from tapes import daily
 from external import manifest
 
 
-def from_prints(path, d):
+def from_prints(path, d, audit=None):
+    """Check ID order at chunk boundaries. Resolve collisions symmetrically.
+
+    In a well ordered file streaming is enough. An anomaly prompts a second
+    pass over the complete file, because an ID can recur across chunk boundaries.
+    Never choose one of two nonidentical records with the same trade ID.
+    """
     with zipfile.ZipFile(path) as z:
         with z.open(z.namelist()[0]) as src:
             skip = int(not src.readline()[:1].isdigit())
     start = pd.Timestamp(d).value // 10**6
+    kwargs = dict(header=None, compression="zip", skiprows=skip, usecols=range(6))
+    report = dict(
+        records=0,
+        identical=0,
+        conflict_rows=0,
+        conflict_ids=0,
+        backwards=0,
+        missing_ids=0,
+        largest_reversal_ms=0,
+    )
+    if hasattr(path, "seek"):
+        path.seek(0)
+    with pd.read_csv(path, chunksize=200000, **kwargs) as frames:
+        result = aggregate_stream(frames, start, report)
+    if result is None:
+        if hasattr(path, "seek"):
+            path.seek(0)
+        data = pd.read_csv(path, **kwargs)
+        report["records"] = len(data)
+        dx = np.diff(data[4].values)
+        report["backwards"] = int((dx < 0).sum())
+        report["largest_reversal_ms"] = int(max(0, -dx.min(initial=0)))
+        unique = data.drop_duplicates()
+        report["identical"] = len(data) - len(unique)
+        ids = unique[0].values
+        report["missing_ids"] = int(ids.max() - ids.min() + 1 - unique[0].nunique())
+        collides = unique[0].duplicated(keep=False)
+        report["conflict_rows"] = int(collides.sum())
+        report["conflict_ids"] = int(unique.loc[collides, 0].nunique())
+        clean = unique.loc[~collides].sort_values([4, 0], kind="stable")
+        result = aggregate_stream([clean], start, None)
+    if audit is not None:
+        audit.update(report)
+    else:
+        assert (
+            report["conflict_rows"] == 0
+            and report["identical"] == 0
+            and report["backwards"] == 0
+        ), (d, report)
+    return result
+
+
+def aggregate_stream(frames, start, report):
     out = np.full((1440, 9), np.nan)
-    prev = -1
-    for df in pd.read_csv(
-        path,
-        header=None,
-        compression="zip",
-        skiprows=skip,
-        chunksize=200000,
-        usecols=range(6),
-    ):
+    prev = last = -1
+    for df in frames:
+        if df.empty:
+            continue
         idx, p, q, v, t, maker = [df[c].values for c in range(6)]
-        assert maker.dtype == bool and np.all(t[:-1] <= t[1:]) and t[0] >= prev
-        prev = t[-1]
+        assert (
+            maker.dtype == bool and np.all(p > 0) and np.all(q > 0) and np.all(v >= 0)
+        )
+        if report is not None:
+            di = np.diff(idx)
+            if (
+                (di <= 0).any()
+                or idx[0] <= last
+                or (np.diff(t) < 0).any()
+                or t[0] < prev
+            ):
+                return None
+            report["records"] += len(df)
+            report["missing_ids"] += int((di - 1).sum()) + (
+                int(idx[0] - last - 1) if last >= 0 else 0
+            )
+        prev, last = t[-1], idx[-1]
         g = (t - start) // 60000
         assert np.all((g >= 0) & (g < 1440))
         data = pd.DataFrame(dict(g=g, p=p, q=q, v=v, b=q * ~maker, u=v * ~maker))

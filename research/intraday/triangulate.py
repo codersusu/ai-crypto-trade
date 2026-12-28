@@ -30,7 +30,8 @@ def load_prints(pair, day):
     if meta.exists() and saved.exists():
         rec = json.loads(meta.read_text())
         assert sha256(saved.read_bytes()).hexdigest() == rec["local_hash"]
-        return np.load(saved), rec
+        if "conflict_ids" in rec:
+            return np.load(saved), rec
     rec = dict(day=day, pair=pair, url=url)
     try:
         if cache.exists():
@@ -47,7 +48,7 @@ def load_prints(pair, day):
         if ex.code != 404:
             raise
         return None, dict(rec, bytes=0, status="404")
-    x = from_prints(io.BytesIO(b), day)
+    x = from_prints(io.BytesIO(b), day, audit=rec)
     np.save(saved, x)
     rec.update(
         status="ok",

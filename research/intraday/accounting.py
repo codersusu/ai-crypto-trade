@@ -16,7 +16,7 @@ def check(got, want, label, tol=TOL):
     return float(np.max(np.abs(got - want), initial=0))
 
 
-def reconstruct(a, sig, hold, first, stop, case, d, z, check_stress=True):
+def reconstruct(a, sig, hold, first, stop, case, d, z, check_stress=True, details=None):
     assert d.index.equals(CAL[first:stop])
     assert len(d) == stop - first
     if not len(z):
@@ -208,7 +208,7 @@ def reconstruct(a, sig, hold, first, stop, case, d, z, check_stress=True):
     diff = check(cash + inventory, d.nav, "NAV")
     check(sums(enter.astype(float)), d.opened, "entries")
     if check_stress:
-        stress = stress_check(a, d, f, first, move)
+        stress = stress_check(a, d, f, first, move, details=details)
     else:
         stress = np.nan
     # Attribute round-trip P&L in dollars. Ratios of positive contributions
@@ -252,7 +252,7 @@ def reconstruct(a, sig, hold, first, stop, case, d, z, check_stress=True):
     )
 
 
-def stress_check(a, d, f, first, move):
+def stress_check(a, d, f, first, move, details=None):
     """Second risk calculation. Expand trades into exposed five-minute bar rows.
 
     The independent ledger uses actual trade intervals. The main engine
@@ -355,4 +355,31 @@ def stress_check(a, d, f, first, move):
         day = np.ones(len(d))
         np.minimum.at(day, uniq // 288 - first, x / prev)
         diff = max(diff, check(day, d[field].values, field))
+        if details is not None:
+            # One worst bar per affected UTC date. Readers can distinguish
+            # overlapping restart windows from unique market events.
+            for date in np.flatnonzero(day <= 0):
+                inside = np.flatnonzero(uniq // 288 == first + date)
+                k = inside[np.argmin((x / prev)[inside])]
+                positions = np.flatnonzero(which == k)
+                leading = positions[np.argmax(shorts[positions])]
+                details.append(
+                    dict(
+                        test=field,
+                        day=CAL[first + date].strftime("%Y-%m-%d"),
+                        minute=int(uniq[k] % 288 * 5),
+                        headroom=x[k] / prev[k],
+                        reference_equity=prev[k],
+                        bound_equity=e[k],
+                        gross=gross[k],
+                        top_short=top[k],
+                        two_short=two[k],
+                        all_short=shorts[positions].sum(),
+                        largest_symbol=(
+                            a.z.symbol.iloc[sr[leading]] if top[k] > 0 else ""
+                        ),
+                        short_quantity=-qty[leading] if top[k] > 0 else 0,
+                        adverse_mark=bad[leading] if top[k] > 0 else np.nan,
+                    )
+                )
     return diff

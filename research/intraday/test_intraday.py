@@ -208,6 +208,33 @@ class DiagnosticsTests(unittest.TestCase):
             if k == len(x):
                 np.testing.assert_array_equal(y[:, 0], v.sum())
 
+    def test_conflicting_trade_ids_are_not_assigned_side(self):
+        from repair import from_prints
+        from io import BytesIO
+        import zipfile
+
+        stream = BytesIO()
+        data = (
+            "id,price,qty,quote_qty,time,is_buyer_maker\n"
+            "15,2,1,2,1609459201000,true\n"
+            "16,4,3,12,1609459271000,false\n"
+            "16,3,3,9,1609459211000,true\n"
+            "18,4,5,20,1609459212000,false\n"
+            "18,4,5,20,1609459212000,false\n"
+        )
+        with zipfile.ZipFile(stream, "w") as f:
+            f.writestr("prints.csv", data)
+        stats = {}
+        v = from_prints(stream, "2021-01-01", stats)
+        self.assertEqual(stats["conflict_rows"], 2)
+        self.assertEqual(stats["identical"], 1)
+        self.assertEqual(stats["missing_ids"], 1)
+        self.assertEqual(stats["largest_reversal_ms"], 60000)
+        np.testing.assert_array_equal(v[0], [2, 4, 2, 4, 6, 22, 2, 5, 20])
+        self.assertTrue(np.isnan(v[1]).all())
+        with self.assertRaises(AssertionError):
+            from_prints(stream, "2021-01-01")
+
     def test_headline_partial_and_retry(self):
         import pandas as pd
         from headline_capacity import ticket

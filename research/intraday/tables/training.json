@@ -1,0 +1,9 @@
+{
+  "label_slots": 236304,
+  "missing_entry": 19,
+  "missing_exit": 74,
+  "fit": 236027,
+  "forecast": 229692,
+  "model_cut": "2023-12-31",
+  "prediction_start": "2024-01-01"
+}
