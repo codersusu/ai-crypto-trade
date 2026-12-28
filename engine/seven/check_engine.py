@@ -73,5 +73,21 @@ def fixture():
     mark=close_estimate(np.array([100.,110.]),np.array([[5.,0.,0.,0.],[4.,5.,-2.,3.]]),
                  np.array([True,True,False,False]),np.full(4,5.),100.,1.)
     close([mark['dust_days'],mark['last_dust'],mark['last_exit_cost'],mark['exit_value']],[1,4.,.03,105.97])
+    # Exact liquidation of an existing quantity must not lose one lot when
+    # notional is converted back to units. Both legs of the reversal must trade.
+    m=market();m.rules[1,1:3]=[1.e-8,1.e8]
+    m.buf[[0,1,3,4],:,1]=1.e-5
+    test=[[0,.0886,0.],[0,-.08,0.],[0,0.,0.]]
+    for opts in ({},{'fractional':True}):
+        v=replay(test,**opts)
+        close(v[:,6],[1.,2.,1.])
+        close(v[:,2],[8.86,0.,0.])
+        close(v[:,3],[0.,8.,0.])
+    assert replay(test,legacy_close=True)[1,6]<2
+    # A capacity-limited reduction still cannot flip, even with no lot floor.
+    m=market();m.buf[2,3,1]=20000
+    for opts in ({},{'fractional':True}):
+        v=replay([[0.,.10,0.],[0.,-.10,0.]],**opts)
+        close([v[1,2],v[1,3],v[1,6]],[6.,0.,1.])
     print('hand-calculated timing, collateral, trading and funding fixtures passed')
 if __name__=='__main__':fixture()

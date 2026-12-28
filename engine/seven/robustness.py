@@ -1,10 +1,10 @@
 """Audit stress tests only. Never refit scores or ranks to the test account's returns."""
 from suite import *
-from simulate import risk
+from simulate import risk,exact_exit
 from functools import lru_cache
 @lru_cache(maxsize=3)
 def terminal_model(case):
-    source=(ROOT7/'engine/sim.cpp').read_text()
+    source=exact_exit((ROOT7/'engine/sim.cpp').read_text())
     old='fee=fut(j)?.05*fabs(dd)*p:0'
     assert source.count(old)==1
     # Delisting, data outage or inability to exit. No advance exit based on future coverage.

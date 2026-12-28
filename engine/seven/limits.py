@@ -7,10 +7,9 @@ def execution_floor(m,setting):
         # Keep identical signals and instruments across all counterfactuals.
         if setting in ('no_minimum','frictional_fractional','one_dollar'):
             m.rules[:,0]=0
-        if setting in ('frictional_fractional','no_lot'):
-            # Preserve the measured market cap per order and all trading costs.
-            m.rules[:,1]=np.minimum(m.rules[:,1],1.e-8)
-        yield dict(minorder={'no_minimum':0.,'frictional_fractional':0.,'one_dollar':1.,'ten':10.}.get(setting,5.))
+        # Keep the capacity, price-impact model and all trading costs.
+        yield dict(minorder={'no_minimum':0.,'frictional_fractional':0.,'one_dollar':1.,'ten':10.}.get(setting,5.),
+                   fractional=setting in ('frictional_fractional','no_lot'))
     finally:m.rules[:]=prior
 def main():
     m,r,a,p=setup()

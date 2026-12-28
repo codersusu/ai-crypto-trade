@@ -164,3 +164,26 @@
 - **实际能开出的空头。** [独立账本](engine/seven/ledger.py)先合并同币目标，再比较目标空头、成交后空头、低于最低金额的空头以及其中没有空仓位的目标。占比分母取该日原持仓按开盘价重估并计入零点资金费后的净值，分子用同一个开盘价折算，随后取逐日均值。已有空头允许减到最低金额之下。低于门槛的目标不能一律算作下单失败。另记有做空目标却一笔空头都没有的天数。换仓日的日末持仓图用收盘标记价和日末净值，两种比例有小幅差异。
 - **变现估算。** 在不影响后续交易的条件下，单独对每天收盘持仓估值。把按当时收盘价达不到最低卖单的每笔现货记零。其余现货与永续按当日收盘价或标记价计值，减去单边 36 和 24 个基点的假设平仓成本，双倍摩擦情景相应翻倍。合约只减仓不受最低金额限制。列出末日无法单独卖出的现货、平仓费估计、扣减后年化和回撤。这里未再次模拟订单队列、实际可用深度、市场暂停、转账和提现费用，不能当成保证能提取的金额。主表一贯按市值结算。
 - **高费率时点。** 日档没有分钟标记价时用对应月份的官方档案补查。把结算价处于结算分钟高低区间以外超过 10 个基点，且与前一分钟收盘价相差也超过 10 个基点的记录单列。标记价按分钟采样，交易所结算有更细的时点，超差本身不能证明结算错误。[账户收付](results/round7/rate_concentration.csv)的 disputed_settlements、disputed_credit、disputed_charge 是这些记录中该账户持仓的笔数与全部收付额，并非价格误差造成的盈亏。另用整组小时标记开盘价替代结算价重算。
+
+### 第七轮的两项末期审计
+
+1. **未决数据引起的路径差异。** 这是看到经理对屏蔽未决主动额特别敏感后增加的解释性检查。用相同的价格、结算、费用与每个起点的本金，只切换经理预算、只切换底层策略目标，或同时切换两者。记录组合目标最初与最后不同的交易日，以及目标重新一致之后的净值差异。另做去掉最低额与离散步长的纯诊断对照。这个对照继续计价差和费用，不能作为替代下单方式。见[未决数据影响](results/round7/conflict_trace.csv)和[每日账户](results/round7/conflict_paths.csv.gz)。
+2. **全平数量。** 预演中把无限细分数量近似成0.00000001 个币。在合约单价很低、持有单位很多时，把已有仓位折算为金额再除以价格、步长并向下取整，有时少平一个极小单位。残留头寸可能挡住下一笔反向开仓。旧实现保存在 [9891d51](https://github.com/codersusu/ai-trade-lab/commit/9891d51)。第三个改动的锁定文件是执行程序。目标为全平、当日剩余额度足够时直接按持仓数量平仓，不再取整两次。若小时上限更严，仍按可成交量向下取整。现货最低单、部分成交、一笔反手先平旧仓的规则不变。无步长诊断改为直接按连续数量计算，不再用极小步长代替。用手算反手和额度不足的反例验证，再对照修正前后的[执行结果](results/round7/close_precision.csv)。交易信号和策略预算的三个历史截面均与本次平仓修正前完全一致。
+
+### 第七轮复算索引
+
+**只看结论**　从[审阅表](results/round7/review.csv)开始。whole 为 2021 年初起的连续账户，post 和 late 分别在 2024 年初、2025 年初以给定本金开新账户，均截至 2026-12-26。年化按本金与末值的比率取 365 除以实际天数次幂再减一。dd 按亏损幅度填正数。daily_median 是 1,467 个 720 日持有期的中位数，rolling_median 是 49 个月初账户的中位数。screen 是[基础筛选](results/round7/decision.csv)，只覆盖原先约定的三个条件，不包括后续迁移和完整压力检验。空格表示未做该项或数学上无定义。
+
+**复核公开结果**　在仓库根目录安装 requirements.txt 所列版本后运行下列命令。第一条需要 g++ 及可加载临时共享库的环境。后两条只读取仓库里的程序及公开结果，不需要下载行情。最后一条生成本地自包含图表 results/round7/manager.html。
+
+```bash
+python3 engine/seven/check_engine.py
+python3 engine/seven/verify.py
+python3 engine/seven/chart.py
+```
+
+**重新生成订单**　用本轮离线包，在一份可写副本里执行 `bash reproduce7.sh`。开头按三个 SHA-256 清单验证输入。三份清单分别覆盖主市场、第二交易所及补充核对资料。脚本从冻结的日线、资金费、小时数据和成交校验统计重建面板，按实际结算逐笔记账。独立引擎检查和所有结果文件会写回本地。不需要交易所密钥。离线包保留用于重算的输入，并未打包所有原始逐笔档。输入摘要验证文件一致性，不证明交易所历史数据绝对正确。
+
+**追溯数据**　[公开档案格式](https://github.com/binance/binance-public-data)、[资金费接口](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Get-Funding-Rate-History)、[标记价接口](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Mark-Price-Kline-Candlestick-Data)和[本轮来源索引](research/data7/download_index.csv.gz)可用于追溯。索引中的空哈希表示对应请求没有档案。相同文件可被不同审计步骤使用，不能简单相加当成独立数据源。原始记录可能被交易所回补或修订。重取请另开副本，勿覆盖冻结文件。
+
+**程序入口**　[原始成交与 K 线判定](research/data7/consensus.py)、[面板组装](research/data7/assemble.py)、[策略](engine/seven/strategies.py)、[预算分配](engine/seven/allocator.py)、[时点锁定](engine/seven/freeze.py)、[单账户交易](engine/seven/simulate.py)、[周度同户对照](engine/seven/weekly.py)、[小时成交与风险](engine/seven/hourly.py)、[换池](engine/seven/pools.py)、[持仓与资金费](engine/seven/fee_study.py)均可单独阅读。新版调用之前的净仓和执行内核。主计算比较九份代码的摘要，以及截到各年末时的目标与信号，完整序列必须保留相同的历史前缀。该检查能发现将来数据改写历史的程序错误，无法消除事后看过市场历史、静态合约规格及交易所回补带来的偏差。

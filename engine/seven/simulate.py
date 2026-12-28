@@ -6,8 +6,17 @@ All weights are strategy targets. Filled positions alone generate P&L.
 from book import *
 from functools import lru_cache
 EXTRA='maxshort maxpair room slack overload terminal earlymiss entry_clips'.split()
-@lru_cache(maxsize=2)
-def kernel(guard=False):
+def exact_exit(cpp):
+    """Keep the original inventory when it is already an exact multiple of the lot.
+    Never bypass a cash-market minimum, participation cap, or partial fill.
+    """
+    a='if(reduce && fabs(units)>fabs(q[j]))units=-q[j];'
+    b='units=copysign(floor(min(lmt,fabs(units))/lot+1.e-8)*lot,units);'
+    assert cpp.count(a)==cpp.count(b)==1
+    cpp=cpp.replace(a,'if(reduce && (fabs(units)>fabs(q[j]) || (desired[j]==0. && amount==fabs(budget))))units=-q[j];')
+    return cpp.replace(b,'if(lmt<fabs(units))units=copysign(floor(lmt/lot+1.e-8)*lot,units);')
+@lru_cache(maxsize=6)
+def kernel(guard=False,fractional=False,legacy_close=False):
     cpp=(ROOT7/'engine/sim.cpp').read_text()
     def change(a,b):
         nonlocal cpp
@@ -57,6 +66,14 @@ def kernel(guard=False):
     day[19]=nav-day[1]-.05*(day[2]+day[3]);
     day[20]=trough-badspot-maint;
     day[21]=(day[1]+day[2]+day[3]>nav+1e-7);''')
+    if not legacy_close:cpp=exact_exit(cpp)
+    if fractional:
+        # A continuous-quantity diagnostic has no lot. A tiny artificial lot
+        # otherwise leaves sub-cent residues that can block an entire reversal.
+        assert not guard and not legacy_close
+        change('double units=copysign(floor(amount/p/lot+1.e-8)*lot,budget);',
+               'double units=copysign(amount/p,budget);')
+        change('if(fabs(q[j])<lot*1.e-6)q[j]=0;','')
     with tempfile.TemporaryDirectory() as temp:
         path=temp+'/engine.so'
         subprocess.run(['g++','-std=c++17','-O3','-fPIC','-shared','-x','c++','-','-o',path],input=cpp.encode(),check=True)
@@ -70,7 +87,8 @@ def risk(v,cap):
                 minroom=np.min(v[:,20]/prev),over1x=int(v[:,21].sum()),forced=int(v[:,22].sum()),
                 miss=int(v[:,23].sum()),clipped=int(v[:,24].sum()))
 def simulate(m,plan,period,cap=100,lag=2,mult=1.,minorder=5.,part=.0002,participation=.0001,
-             tape=None,mode='summary',guard=False):
+             tape=None,mode='summary',guard=False,fractional=False,legacy_close=False):
+    assert not fractional or tape is None
     window=SPANS[period] if isinstance(period,str) else period
     a,b=[m.idx.get_loc(v) if not isinstance(v,(int,np.integer)) else int(v) for v in window]
     i,w=plan
@@ -80,7 +98,7 @@ def simulate(m,plan,period,cap=100,lag=2,mult=1.,minorder=5.,part=.0002,particip
     full=mode=='full';size=(b-a+1)*min(220,2*m.n)+10 if full else 0
     o=np.zeros((size,10),float)
     if tape is not None:assert tape.shape==(6,m.t,m.n) and tape.dtype==np.float64 and tape.flags.c_contiguous
-    n=kernel(guard)(m.buf.ctypes.data,m.rules.ctypes.data,m.t,m.n,i.ctypes.data,w.ctypes.data,i.shape[1],a,b,a+lag-2,1,lag,
+    n=kernel(guard,fractional,legacy_close)(m.buf.ctypes.data,m.rules.ctypes.data,m.t,m.n,i.ctypes.data,w.ctypes.data,i.shape[1],a,b,a+lag-2,1,lag,
         cap,mult,part,minorder,0.,None,None,v.ctypes.data,o.ctypes.data,len(o),0,None if tape is None else tape.ctypes.data,participation)
     assert n>=0 and np.isfinite(v).all()
     if mode=='array':return v

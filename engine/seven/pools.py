@@ -69,7 +69,7 @@ def sample(p_workers=2):
     assert len(keys)==100 and {len(MEMBERS[k]) for k in keys}=={259}
     # Compile before forking. The shared input book is read-only for these runs.
     from simulate import kernel
-    kernel()
+    kernel(False,False,False)
     results=[]
     with ProcessPoolExecutor(p_workers,mp_context=mp.get_context('fork')) as workers:
         for i,rec in enumerate(workers.map(subset_job,keys)):

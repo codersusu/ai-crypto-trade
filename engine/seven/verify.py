@@ -436,6 +436,37 @@ def extended():
     y=read('proxy_accuracy')
     assert (y.match<=y.n).all() and y.n.sum()==f.records.sum()
     print('Data audit',int(src.found.sum()),'source entries,',int(f.records.sum()),'active settlements')
+def numerical_controls(s):
+    results=read('close_precision')
+    assert not results.duplicated(KEY+['test']).any()
+    match(results.difference,results.final-results.old_final)
+    match(results.delta_cagr,results.cagr-results.old_cagr)
+    hours=read('hour_scenarios')
+    orders=read('order_limits.csv.gz')
+    orders=orders[orders.condition.isin(['no_lot','frictional_fractional'])]
+    expected=pd.concat([s.assign(test='daily'),hours.assign(test='hour_'+hours.test),orders.assign(test=orders.condition)])
+    for metric in ['final','cagr','dd','trades','skip','ruin','hit500']:
+        q=results.set_index(KEY+['test']).sort_index()
+        r=expected.set_index(KEY+['test']).sort_index()
+        assert q.index.equals(r.index)
+        match(q[metric],r[metric])
+    trace=read('conflict_trace')
+    assert len(trace)==18 and not trace.duplicated(['period','cap','orders']).any()
+    stress=read('data_stress').query('name=="focus"')
+    check=trace[trace.orders=='base'].set_index(['cap','period']).sort_index()
+    for k in ['standard','unresolved']:
+        match(check[k],stress[stress['case']==k].set_index(['cap','period']).sort_index().cagr)
+    days=trace.period.map({'whole':2186,'post':1091,'late':725})
+    match(trace.log_gap_to_last+trace.log_gap_after,days/365.*(np.log1p(trace.unresolved)-np.log1p(trace.standard)))
+    paths=read('conflict_paths.csv.gz',parse_dates=['date','signal'])
+    match(paths.log_gap,np.log(paths.unresolved/paths.standard))
+    for k,v in paths.groupby('orders'):
+        t=trace[(trace.orders==k)&(trace.period=='late')&(trace.cap==100)].iloc[0]
+        assert len(v)==725 and (v.date-v.signal).eq(pd.Timedelta(days=2)).all()
+        assert (v.target_l1>1.e-9).sum()==t.different_target_days
+        assert (v.allocation_l1>1.e-10).sum()==t.different_allocation_days
+        match(v.unresolved.iloc[-1]-v.standard.iloc[-1],t.nav_difference_at_end)
+    print('Checked close-quantity controls',len(results),'and data impact pairs',len(trace))
 def overview(a):
     view=a.reset_index().query('name in @PRIORITIES').set_index(['name','cap'])
     cols=['whole_cagr','whole_dd','late_cagr','late_dd','post_cagr','post_dd','rolling_median','rolling_pass50','whole_hit500',
@@ -464,6 +495,6 @@ def main(partial=False):
     accounting(s)
     transfer_and_timing(s,partial)
     if not partial:
-        arithmetic_checks();capacity_checks();forks();decomposition(s);extended();overview(a)
+        arithmetic_checks();capacity_checks();forks();decomposition(s);extended();numerical_controls(s);overview(a)
     print('Published table checks passed')
 if __name__=='__main__':main('--partial' in sys.argv)
