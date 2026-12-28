@@ -1,0 +1,17 @@
+{
+  "common": 502826,
+  "days": 511934,
+  "diff_buy": 0,
+  "diff_quote": 0,
+  "disputed_days": 295,
+  "full": 501769,
+  "fund_events": 2733567,
+  "hours": 12279654,
+  "market_end": "2026-12-26",
+  "market_start": "2019-01-01",
+  "r7_only": 0,
+  "r8_only": 9108,
+  "symbol_months": 17175,
+  "symbols": 647,
+  "valid": 12059673
+}
