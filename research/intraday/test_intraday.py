@@ -261,6 +261,29 @@ class DiagnosticsTests(unittest.TestCase):
                 parse_clock(text, pd.Timestamp("2025-01-01"))[1], "date_conflict"
             )
 
+    def test_paired_days_are_conditional(self):
+        import pandas as pd
+        from mechanisms import matched_intervals
+        from signals import LATE
+        from panel import D
+
+        y = pd.DataFrame(
+            [
+                dict(day=d, case=f"c{i}", selected=4 + i, other=2, difference=2 + i)
+                for i in range(5)
+                for d in range(LATE, D, 30)
+            ]
+        )
+        intervals = matched_intervals(y)
+        self.assertEqual(len(intervals), 20)
+        self.assertTrue(intervals.family.eq(10).all())
+        self.assertTrue(intervals.degenerate.all())
+        for row in intervals.itertuples():
+            expected = int(row.case[1:]) + (4 if row.metric == "selected" else 2)
+            self.assertAlmostEqual(row.point, expected)
+            self.assertAlmostEqual(row.simultaneous_low, expected)
+            self.assertAlmostEqual(row.simultaneous_high, expected)
+
     def test_fixed_turnover_hurdle(self):
         from economics import hurdle
 

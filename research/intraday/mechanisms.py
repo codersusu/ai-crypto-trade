@@ -232,6 +232,16 @@ def paired(x, case, flags, direction=True):
         d = pairs.groupby(pairs.index.get_level_values("slot") // 96).mean()
         first = d[("first_bp", True)] - d[("first_bp", False)]
         net = d[("net_bp", True)] - d[("net_bp", False)]
+        if p == "late":
+            pd.DataFrame(
+                dict(
+                    day=d.index.to_numpy(),
+                    case=case,
+                    selected=d[("net_bp", True)].to_numpy(),
+                    other=d[("net_bp", False)].to_numpy(),
+                    difference=net.to_numpy(),
+                )
+            ).to_parquet(CACHE / f"matched_{case}.parquet", index=False)
         treat = valid.loc[valid.treated]
         base = valid.loc[~valid.treated]
         lines.append(
@@ -261,6 +271,46 @@ def paired(x, case, flags, direction=True):
 
 def lookup(a, events):
     return a[events.slot.values, events["rank"].values - 1]
+
+
+def matched_intervals(daily):
+    """Simultaneous late-sample diagnostics for five fixed matched pairs."""
+    from inference import BLOCKS, REPS, block_sums, bounds
+
+    assert not daily.duplicated(["day", "case"]).any()
+    assert daily.day.between(LATE, D - 1).all()
+    assert daily.case.nunique() == 5
+    a = daily.pivot(
+        index="day", columns="case", values=["selected", "difference"]
+    ).reindex(range(LATE, D))
+    x = a.to_numpy()
+    valid = np.isfinite(x)
+    point = np.nanmean(x, axis=0)
+    assert np.isfinite(point).all()
+    result = []
+    for block in BLOCKS:
+        total, count = np.split(
+            block_sums(np.hstack([np.nan_to_num(x), valid]), block), 2, axis=1
+        )
+        draws = np.divide(
+            total, count, out=np.full_like(total, np.nan), where=count > 0
+        )
+        ci = bounds(point, draws)
+        for j, (metric, case) in enumerate(a.columns):
+            result.append(
+                dict(
+                    case=case,
+                    period="late",
+                    metric=metric,
+                    block=block,
+                    matched_days=int(valid[:, j].sum()),
+                    family=len(point),
+                    resamples=REPS,
+                    missing=int(np.count_nonzero(count[:, j] == 0)),
+                    **{k: v[j] for k, v in ci.items()},
+                )
+            )
+    return pd.DataFrame(result)
 
 
 def comparisons(oi):
@@ -328,9 +378,30 @@ def comparisons(oi):
     )
     print(out.query("period=='late'").round(3).to_string(index=False))
     if oi:
-        write_csv(
-            pd.concat([pd.read_parquet(CACHE / "paired_main.parquet"), out]), "paired"
+        all_cases = pd.concat(
+            [pd.read_parquet(CACHE / "paired_main.parquet"), out], ignore_index=True
         )
+        write_csv(all_cases, "paired")
+        daily = pd.concat(
+            [
+                pd.read_parquet(CACHE / f"matched_{case}.parquet")
+                for case in all_cases.case.unique()
+            ],
+            ignore_index=True,
+        )
+        late = all_cases[all_cases.period == "late"].set_index("case")
+        check = (
+            daily.groupby("case")[["selected", "other", "difference"]]
+            .mean()
+            .loc[late.index]
+        )
+        np.testing.assert_allclose(
+            check.to_numpy(),
+            late[["net_chosen", "net_others", "net_difference_bp"]].values,
+        )
+        ci = matched_intervals(daily)
+        write_csv(daily.assign(date=CAL[daily.day]), "paired_days", True)
+        write_csv(ci, "paired_intervals")
 
 
 if __name__ == "__main__":
