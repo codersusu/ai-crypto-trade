@@ -80,9 +80,10 @@ python3 engine/nine/public9.py
 python3 engine/nine/report9.py
 ```
 
-只想回放限仓换席账户的第一天，可以直接执行这条命令。精简版从已排序的候选表开始，能复核 96 条账户路径的每日净值，无需下载完整行情。
+精简版从已排序的候选表开始，能复核 96 条账户路径的每日净值，无需下载完整行情。下面第一条命令对比限仓换池与核心池在 49 个月初重启时的收益、回撤和成交笔数。第二条查看 2025 年开始的账户首日逐币变化。
 
 ```bash
+python3 engine/nine/public9.py --monthly
 python3 engine/nine/public9.py --case replace_limit --fund base --period late --date 2025-01-01
 ```
 

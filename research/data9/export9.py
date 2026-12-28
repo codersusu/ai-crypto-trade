@@ -40,18 +40,22 @@ def build():
     # Sparse only for execution. Include every target, including ones refused,
     # and otherwise unselected names retained in inventory. Never use these
     # indices as an eligibility filter or as a source of portfolio weights.
+    from restarts8 import starts
+    periods = ['whole', 'late'] + [(i, i + 719) for i in starts(m, 'monthly')]
     keys = np.zeros(m.n * m.t, bool)
     for fund in ('base', 'none', 'cap'):
         with scenario(m, tape, fund):
-            for pool, kind, period in product(POOLS, KINDS, ('whole', 'late')):
+            for pool, kind in product(POOLS, KINDS):
                 name = pool + '_' + kind
                 ii, w = plans[name]
                 row, col = np.nonzero(w[days - 2])
                 keys[days[row] * m.n + ii[days[row] - 2, col]] = True
-                stats, _, trades = run(m, plans, name, period, tape=tape, mode='full', gate=False)
-                assert stats['miss'] == 0 and not stats['ruin']
-                keys[relevant(m, trades, days[-1])] = True
-                keys[m.idx.get_indexer(trades.time) * m.n + trades.id.to_numpy()] = True
+                for period in periods:
+                    stats, _, trades = run(m, plans, name, period, tape=tape, mode='full', gate=False)
+                    assert stats['miss'] == 0 and not stats['ruin']
+                    end = days[-1] if isinstance(period, str) else period[1]
+                    keys[relevant(m, trades, end)] = True
+                    keys[m.idx.get_indexer(trades.time) * m.n + trades.id.to_numpy()] = True
     days, symbol = np.divmod(np.flatnonzero(keys), m.n)
     assert days.min() >= offset + 8 and symbol.min() >= m.s
     data.update(day=(days - offset).astype('i2'), asset=(symbol - m.s).astype('i2'),

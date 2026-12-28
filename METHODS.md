@@ -301,11 +301,12 @@ python3 engine/eight/market8.py > market8.csv
 
 **冻结顺序与适用范围。** [研究约定](https://github.com/codersusu/ai-trade-lab/commit/b233514202837c708c00f5e6142e5903c8ddfc7e)和[候选、目标摘要](https://github.com/codersusu/ai-trade-lab/commit/a466ce88bf5f66474811e4e6bf82c1cde9aa477b)先于收益计算。继承第八轮规则的四个关键池分别为 `core`、`matched`、`hot`、`replace`。以 `_open`、`_limit`、`_veto`、`_guard` 区分原仓位、只限仓、只撤空和两种保护。主比较是前三组的 `_guard`。换席是事前列入的机制对照，关注限仓换席的决定使用了本轮结果，不能当作独立验证。
 
-**从 Git 仓库重算。** 在可写副本安装 [Python 依赖](requirements.txt)。[发布表校验](engine/nine/verify9.py)可检查 64 个文件的[摘要](research/data9/outputs.sha256)、选池、净值、结算、归因、重启和预定判据。[轻量账户回放](engine/nine/public9.py)只需要 NumPy 和 pandas。它读取[逐日候选](results/round9/admissions.csv.gz)和[紧凑输入](research/data9/public9.npz)，每次重新构造候选、七批净仓位和空头排名。计算完成后才读公布的净值。两份输入有[单独摘要](research/data9/public9.sha256)。默认覆盖四个池、四种保护、原始结算或只给收款封顶或无资金费、两个起点，共 96 条账户路径。也可指定一天查看候选变更、目标权重、实际模拟成交和日末权益。
+**从 Git 仓库重算。** 在可写副本安装 [Python 依赖](requirements.txt)。[发布表校验](engine/nine/verify9.py)可检查 64 个文件的[摘要](research/data9/outputs.sha256)、选池、净值、结算、归因、重启和预定判据。[轻量账户回放](engine/nine/public9.py)只需要 NumPy 和 pandas。它读取[逐日候选](results/round9/admissions.csv.gz)和[紧凑输入](research/data9/public9.npz)，每次重新构造候选、七批净仓位和空头排名。计算完成后才读公布的净值。两份输入有[单独摘要](research/data9/public9.sha256)。默认覆盖四个池、四种保护、原始结算或只给收款封顶或无资金费、两个起点，共 96 条账户路径。也可指定一天查看候选变更、目标权重、成交、实际数量和日末权益。另用 `--monthly` 逐个复算 49 个重启账户及相同保护规则下的核心池。它默认比较 `replace_limit` 与 `core_limit`，可用 `--case` 和 `--fund` 切换，覆盖这 16 个策略版本对应的 2,352 条月初路径。
 
 ```bash
 python3 engine/nine/verify9.py --hash
 python3 engine/nine/public9.py
+python3 engine/nine/public9.py --monthly
 python3 engine/nine/public9.py --case replace_limit --fund base --period late --date 2025-01-01
 python3 engine/nine/public9.py --case hot_guard --fund base --period whole --date 2026-07-18
 ```

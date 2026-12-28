@@ -1,5 +1,6 @@
 """Rebuild 96 published 1,000 USDT accounts without downloading the market archive.
 
+Optionally compare all 49 monthly restarts of one case with its core benchmark.
 Begin with the ranked opportunity log, not recorded positions or profits.
 The compact execution archive must not be used to try a new strategy.
 """
@@ -145,15 +146,55 @@ def describe(date, case, plan, orders, symbols, start, path, market):
     print(f'开盘权益 {opening:.6f}，全日资金费 {settled:+.6f}，成本 {paid:.6f}，退出损失 {penalty:.6f}，日末净值 {nav:.6f}')
 
 
+def restart_metrics(case, fund, plans, market, tape, pay):
+    """Cold-start at all 49 month boundaries; reuse market history, never account state."""
+    core = 'core_' + case.split('_')[1]
+    cases = list(dict.fromkeys([core, case]))
+    calc = []
+    for name in cases:
+        for first in pd.date_range('2021-01-01', '2025-01-01', freq='MS'):
+            end = first + pd.Timedelta(days=719)
+            path, _ = reference(market, tape, pay[fund], plans[name], False, first, end, 1000)
+            nav = np.r_[1000., path[:, 0]]
+            assert len(nav) == 721 and np.all(nav > 0)
+            calc.append(dict(start=first.date().isoformat(), end=end.date().isoformat(),
+                             name=name, fund=fund, fills=int(path[:, 5].sum()),
+                             cagr=(nav[-1] / 1000.) ** (365. / 720.) - 1.,
+                             dd=(1. - nav / np.maximum.accumulate(nav)).max()))
+    fresh = pd.DataFrame(calc)
+    published = read('restarts.csv.gz')
+    keys = ['name', 'fund', 'start', 'end']
+    ref = published[published.monthly & (published.fund == fund) & published.name.isin(cases)]
+    actual = fresh.merge(ref, on=keys, suffixes=['', '_ref'], validate='one_to_one')
+    assert len(actual) == len(ref) == 49 * len(cases)
+    for field in ('cagr', 'dd', 'fills'):
+        np.testing.assert_allclose(actual[field], actual[field + '_ref'], rtol=0., atol=1e-8)
+    for name in cases:
+        daily = fresh[fresh.name == name]
+        c = daily.cagr
+        print(name, fund, f'年化中位数 {c.median():.2%}，最低 {c.min():.2%}，最高 {c.max():.2%}，'
+              f'达 50% 有 {(c >= .5).sum()}/49 个起点，盈利 {(c > 0).sum()}/49。')
+    if core != case:
+        by_start = fresh.pivot(index='start', columns='name', values=['cagr', 'dd'])
+        gap = by_start.cagr[case] - by_start.cagr[core]
+        better = (gap > 0.) & (by_start.dd[case] < by_start.dd[core])
+        print(case, '相对', core, f'年化更高 {(gap > 0.).sum()}/49，收益更高且回撤更小 {better.sum()}/49。')
+    print('已核对', len(actual), '个 720 日独立启动账户的收益、回撤和成交笔数。相邻窗口重叠。')
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     if not __debug__:
         parser.error('Please run Python without -O so all audit assertions are active.')
+    parser.add_argument('--monthly', action='store_true',
+                        help='Replay the case and same-size core at 49 starts. Defaults to replace_limit and base.')
     parser.add_argument('--case', choices=NAMES)
     parser.add_argument('--fund', choices=FUNDS)
     parser.add_argument('--period', choices=STARTS)
     parser.add_argument('--date', help='UTC execution date. Requires --case, --period and --fund.')
     args = parser.parse_args()
+    if args.monthly and (args.period or args.date):
+        parser.error('--monthly checks all 49 starts. Do not specify --period or --date.')
     if args.date and not (args.case and args.period and args.fund and
                           args.date in DAYS.strftime('%Y-%m-%d') and STARTS[args.period] <= args.date <= END):
         parser.error('Choose one case, period, fund, and a valid YYYY-MM-DD in that period.')
@@ -165,6 +206,9 @@ def main():
         market, tape, pay = exchange(data)
         symbols = data['symbol']
     # No daily account outcome has been read up to this point.
+    if args.monthly:
+        restart_metrics(args.case or 'replace_limit', args.fund or 'base', plans, market, tape, pay)
+        return
     requested = [([value] if value else choices) for value, choices in
                  ((args.case, NAMES), (args.period, STARTS), (args.fund, FUNDS))]
     paths = {}
