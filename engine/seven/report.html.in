@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>第七轮｜策略分配与实际持仓</title>
+<style>
+:root{color-scheme:light dark;--background:Canvas;--foreground:CanvasText;--muted-foreground:color-mix(in srgb,CanvasText 68%,Canvas);--border:color-mix(in srgb,CanvasText 18%,Canvas);--viz-series-1:light-dark(#006a62,#63d9cc);--viz-series-2:light-dark(#9d5425,#f4a871);--viz-series-3:light-dark(#6146a4,#b8a4ff);--viz-series-4:light-dark(#26609f,#86bffc)}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:950px;padding:clamp(12px,4vw,36px);font:15px/1.6 system-ui,sans-serif;background:var(--background);color:var(--foreground)}
+h2{font-size:clamp(19px,4vw,25px);margin:0;font-weight:600}
+.viz-controls,.viz-row{display:flex;flex-wrap:wrap;gap:12px}
+.form-label{display:grid;min-width:0;gap:4px;flex:auto}
+.form-select{width:100%;max-width:100%;font:inherit;background:var(--background);color:var(--foreground);padding:8px;border:1px solid var(--border);border-radius:8px}
+.form-range{width:100%;margin:0;min-height:32px;accent-color:var(--viz-series-1)}
+.cursor-interaction{cursor:crosshair}
+.text-small{font-size:13px}.text-muted{color:var(--muted-foreground)}
+.table{border-collapse:collapse;font-size:clamp(12px,2.1vw,15px);width:100%}
+th,td{text-align:start;padding:7px 3px;border-bottom:1px solid var(--border);font-weight:400}
+th{font-weight:500}.text-end{text-align:end}.text-nowrap{white-space:nowrap}
+footer{margin-top:22px;padding-top:16px;border-top:1px solid var(--border)}
+@media(pointer:coarse){.form-select,.form-range{min-height:44px}}
+</style>
+</head>
+<body>
+<main>MANAGER_FRAGMENT</main>
+<footer class="text-small text-muted">AI Trade Lab · 第七轮历史模拟。不同日期均从零仓位重启，计入交易摩擦与资金费。周线按周三至下周二汇总，首尾可能为不完整周。全程固定组采用 2021–23 年的平均预算，开发段只作描述。策略分配与实际敞口受最低单和成交限制影响。历史表现不代表未来收益。</footer>
+</body>
+</html>

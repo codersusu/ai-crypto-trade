@@ -1,0 +1,152 @@
+<div id="alloc-seven">
+<style>
+#alloc-seven{container-type:inline-size;display:grid;min-width:0;gap:14px;font-variant-numeric:tabular-nums;color:var(--foreground)}
+#alloc-seven .sv-title{padding-inline-end:78px}
+#alloc-seven .sv-fig{min-width:0;width:100%;height:265px;touch-action:pan-y}
+#alloc-seven .sv-fig svg{display:block;width:100%;height:100%}
+#alloc-seven .sv-fig text{font:12px system-ui,sans-serif;fill:var(--muted-foreground)}
+#alloc-seven .sv-key{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+#alloc-seven .sv-key svg{flex-shrink:0}
+#alloc-seven .sv-guide{display:flex;align-items:baseline;gap:4px 16px;flex-wrap:wrap}
+#alloc-seven .sv-list{display:flex;align-items:center;gap:5px 16px;flex-wrap:wrap}
+#alloc-seven .sv-mini{display:none}
+#alloc-seven .sv-budgets{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px}
+@container(max-width:530px){#alloc-seven .sv-full{display:none}#alloc-seven .sv-mini{display:inline}#alloc-seven .sv-fig{height:225px}}
+@container(max-width:410px){#alloc-seven .sv-secondary{display:none}#alloc-seven .sv-key{gap:4px}#alloc-seven .sv-key svg{width:16px}}
+</style>
+<div class="sv-title"><h2>四种资金分配的费后表现</h2><span class="text-small text-muted">历史模拟 · 截至 2026-12-26</span></div>
+<div class="viz-controls">
+<label class="form-label">起始本金
+<select class="form-select" id="seven-cap"><option value="100">100 USDT</option><option value="1000">1,000 USDT</option><option value="10000">10,000 USDT</option></select>
+</label>
+<label class="form-label">账户重启日
+<select class="form-select" id="seven-period"><option value="late">2025-01-01</option><option value="post">2024-01-01</option><option value="whole">2021-01-01</option></select>
+</label>
+<label class="form-label">显示指标
+<select class="form-select" id="seven-chart"><option value="0">周末净值（USDT）</option><option value="1">周内最深回撤</option><option value="2">周均实际总敞口</option></select>
+</label>
+</div>
+<div class="sv-list text-small" id="seven-legend"></div>
+<div class="sv-fig cursor-interaction" id="seven-fig" role="img"></div>
+<label class="form-label">
+<span class="sv-guide"><span id="seven-day"></span><span id="seven-week" class="text-muted text-small"></span></span>
+<input id="seven-time" class="form-range" type="range" min="0" max="1" value="1" aria-label="所选周的最后一天">
+</label>
+<div class="sv-list text-small" id="seven-readings"></div>
+<div class="sv-budgets text-small"><span class="text-muted">当周经理预算</span><span id="seven-budget"></span></div>
+<div aria-live="polite" class="text-small" id="seven-status"></div>
+<table class="table table-sm">
+<thead><tr><th>方法</th><th class="text-end">年化</th><th class="text-end"><span class="sv-mini">回撤</span><span class="sv-full">最大回撤</span></th><th class="text-end sv-secondary">平均敞口</th></tr></thead>
+<tbody id="seven-results"></tbody>
+</table>
+<div class="text-muted text-small" id="seven-note"></div>
+<script type="application/json" id="seven-input">ROUND_SEVEN_DATA</script>
+<script>
+(()=>{
+const root=document.getElementById('alloc-seven');
+const get=id=>root.querySelector('#seven-'+id);
+const data=JSON.parse(get('input').textContent);
+const cap=get('cap'),period=get('period'),metric=get('chart'),slot=get('time'),fig=get('fig');
+const labels=['动态经理','固定分配','订单流核心','核心＋广度开关'];
+const brief=['动态','固定','核心','广度'];
+const sleeves=['订单流','趋势','动量','反转','资金费','低波现货','BTC','弱市做空','现金'];
+const dash=['','6 4','2 3','10 3 2 3'];
+const names=['净值','最深回撤','平均实际总敞口'];
+const ink=i=>'var(--viz-series-'+(i+1)+')';
+const fmt=(n,d=2)=>Number(n).toLocaleString('zh-CN',{maximumFractionDigits:d,minimumFractionDigits:d});
+const pct=v=>(v>0?'+':'')+fmt(v)+'%';
+const line=i=>'<svg width="23" height="10" aria-hidden="true"><line x1="0" y1="5" x2="23" y2="5" stroke="'+ink(i)+'" stroke-width="2.8" stroke-dasharray="'+dash[i]+'"/></svg>';
+const tag=i=>'<span class="sv-key">'+line(i)+'<span class="sv-full">'+labels[i]+'</span><span class="sv-mini">'+brief[i]+'</span></span>';
+get('legend').innerHTML=labels.map((v,i)=>'<span class="sv-key">'+line(i)+v+'</span>').join('');
+let series=[],bundle,points=[],xpos=[],chartW=0;
+const readState=()=>{
+ const state=window.openai?.widgetState;
+ if(state)restore(state);
+};
+function restore(state){
+ const s=state?.modelContent;
+ if(!s||!data[s.cap]?.[s.period]||!['0','1','2'].includes(String(s.metric)))return;
+ cap.value=s.cap;period.value=s.period;metric.value=s.metric;
+ render(true);
+ const pos=bundle.dates.indexOf(s.date);
+ if(pos>=0)select(pos);
+}
+function save(){
+ if(window.openai?.setWidgetState){
+   const modelContent={cap:cap.value,period:period.value,metric:metric.value,date:bundle.dates[Number(slot.value)]};
+   window.openai.setWidgetState({modelContent,privateContent:null}).catch(()=>{});
+ }
+}
+function select(index){
+ if(!bundle||!points.length)return;
+ index=Math.min(xpos.length-1,Math.max(0,index));slot.value=index;
+ const x=xpos[index],mt=Number(metric.value);
+ get('day').textContent='当周截至 '+bundle.dates[index];
+ slot.setAttribute('aria-valuetext',bundle.dates[index]);
+ get('week').textContent=names[mt]+(mt===0?'（USDT）':'');
+ get('readings').innerHTML=series.map((v,i)=>'<span class="sv-key">'+line(i)+brief[i]+' '+fmt(v[index],mt===0?2:1)+(mt===0?'':'%')+'</span>').join('');
+ get('budget').textContent=bundle.focus[index].map((v,i)=>v>0?sleeves[i]+' '+fmt(v,v%1?1:0)+'%':'').filter(Boolean).join('　');
+ const cursor=get('hair');
+ cursor.setAttribute('x1',x);cursor.setAttribute('x2',x);
+ points.forEach((v,i)=>{const dot=get('p'+i);dot.setAttribute('cx',x);dot.setAttribute('cy',v[index])});
+}
+function render(reset=false){
+ const current=bundle?.dates[Number(slot.value)];
+ bundle=data[cap.value][period.value];
+ const mode=Number(metric.value),N=bundle.dates.length;
+ slot.max=N-1;
+ const keep=reset?-1:bundle.dates.indexOf(current);
+ const chosen=keep<0?N-1:keep;
+ series=bundle.values.map(v=>v[mode]);
+ const width=Math.floor(fig.getBoundingClientRect().width),height=Math.floor(fig.getBoundingClientRect().height);
+ if(width<100||height<100)return;
+ chartW=width;
+ const base=mode===0?Number(cap.value):0;
+ let low=Math.min(base,...series.flat()),high=Math.max(base,...series.flat());
+ const rough=(high-low||1)/4,scale=10**Math.floor(Math.log10(rough));
+ const step=([1,1.5,2,2.5,3,4,5,6,8,10].find(v=>v*scale>=rough)||10)*scale;
+ low=Math.floor(low/step)*step;high=Math.ceil(high/step)*step;
+ const show=n=>mode===0?fmt(n,0):fmt(n,Math.abs(step)<1?1:0)+'%';
+ const left=10+Math.max(show(low).length,show(high).length)*7.4;
+ const top=12,bottom=height-28,right=width-9;
+ const X=i=>left+(right-left)*i/(N-1),Y=y=>top+(bottom-top)*(high-y)/(high-low);
+ xpos=bundle.dates.map((_,i)=>X(i));
+ points=series.map(v=>v.map(Y));
+ let svg='<svg aria-hidden="true" width="'+width+'" height="'+height+'">';
+ for(let g=low;g<=high+step*.001;g+=step){
+   const y=Y(g);
+   svg+='<line x1="'+left+'" x2="'+right+'" y1="'+y+'" y2="'+y+'" stroke="var(--border)"/><text x="'+(left-7)+'" y="'+(y+4)+'" text-anchor="end">'+show(g)+'</text>';
+ }
+ if(mode===0)svg+='<line x1="'+left+'" x2="'+right+'" y1="'+Y(base)+'" y2="'+Y(base)+'" stroke="var(--muted-foreground)" stroke-dasharray="3 5" opacity=".7"/>';
+ const ticks=Math.min(8,Math.max(2,Math.floor((right-left)/86)));
+ for(let j=0;j<ticks;j++){
+   const h=Math.round((N-1)*j/(ticks-1));
+   svg+='<text x="'+X(h)+'" y="'+(height-5)+'" text-anchor="'+(j===0?'start':j===ticks-1?'end':'middle')+'">'+bundle.dates[h].slice(0,7)+'</text>';
+ }
+ for(const i of [3,2,1,0]){
+   svg+='<polyline fill="none" stroke="'+ink(i)+'" stroke-linejoin="round" stroke-width="'+(i===0?2.45:1.9)+'" stroke-dasharray="'+dash[i]+'" points="'+points[i].map((v,j)=>X(j).toFixed(2)+','+v.toFixed(2)).join(' ')+'"/>';
+ }
+ svg+='<line id="seven-hair" y1="'+top+'" y2="'+bottom+'" stroke="var(--muted-foreground)" stroke-dasharray="3 3"/>';
+ svg+=points.map((_,i)=>'<circle id="seven-p'+i+'" r="3.5" fill="'+ink(i)+'"/>').join('');
+ fig.innerHTML=svg+'</svg>';
+ fig.setAttribute('aria-label',names[mode]+'周度走势，'+period.selectedOptions[0].text+' 起，初始 '+cap.value+' USDT');
+ get('results').innerHTML=bundle.summary.map((v,i)=>'<tr><td>'+tag(i)+'</td><td class="text-end">'+pct(v[0])+'</td><td class="text-end">'+fmt(v[1])+'%</td><td class="text-end sv-secondary">'+fmt(v[2],1)+'%</td></tr>').join('');
+ get('status').textContent='所选区间 · 日末账户统计';
+ get('note').textContent='每周三至下周二汇总。总敞口为现货及合约多空名义价值绝对值之和除以净值。'+(period.value==='whole'?'固定组采用 2021–23 年平均预算，开发段仅供描述。':'固定组沿用 2021–23 年平均预算。');
+ select(chosen);
+}
+function inspect(evt){
+ const rect=fig.getBoundingClientRect(),a=evt.clientX-rect.left;
+ select(Math.round((a-xpos[0])/(xpos[xpos.length-1]-xpos[0])*(xpos.length-1)));
+}
+fig.addEventListener('pointermove',ev=>{if(ev.pointerType==='mouse'||ev.buttons)inspect(ev)});
+fig.addEventListener('click',ev=>{inspect(ev);save()});
+slot.addEventListener('input',()=>select(Number(slot.value)));
+slot.addEventListener('change',save);
+[cap,period,metric].forEach(el=>el.addEventListener('change',()=>{render(el===period);save()}));
+window.addEventListener('openai:set_globals',ev=>{if(ev.detail?.globals?.widgetState)restore(ev.detail.globals.widgetState)});
+new ResizeObserver(()=>{if(Math.floor(fig.getBoundingClientRect().width)!==chartW)render()}).observe(fig);
+render(true);readState();
+})();
+</script>
+</div>
