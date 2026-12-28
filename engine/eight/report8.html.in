@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>订单流的价格收益与风险 · AI Trade Lab 08</title>
+<style>
+:root{
+ color-scheme:light dark;
+ --paper:light-dark(#f7f7f2,#151d20);--ink:light-dark(#152e34,#e9f2f1);
+ --sub:light-dark(#455c60,#b2c4c6);--edge:light-dark(#cad5d2,#3c5052);
+ --panel:light-dark(#fff,#1d282b);--a:light-dark(#14689e,#7bc3fe);
+ --b:light-dark(#ad461a,#ffad73);--goal:light-dark(#147257,#76cfb4);
+ --rule:color-mix(in srgb,var(--sub) 18%,transparent);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 system-ui,"PingFang SC","Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1060px,100%);margin:auto;padding:28px clamp(14px,4vw,36px) 50px}
+header,.row,.key{display:flex;align-items:baseline;justify-content:space-between;gap:8px 20px;flex-wrap:wrap}
+header{padding-bottom:14px;border-bottom:1px solid var(--edge);text-transform:uppercase;letter-spacing:.13em;font-weight:650;font-size:12px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(23px,3.8vw,36px);line-height:1.28;margin:22px 0 8px;letter-spacing:-.02em}
+h2{font-size:18px;font-weight:660;letter-spacing:.015em}
+p,small,summary,.minor{color:var(--sub)}
+small,.minor{font-size:13px}
+.hint{margin-bottom:20px;max-width:62em}
+.controls{display:grid;grid-template-columns:1.6fr .8fr 1fr 1.4fr;gap:12px 14px}
+label{font-size:13px;min-width:0;color:var(--sub)}
+select{display:block;width:100%;margin-top:5px;border:1px solid var(--edge);border-radius:8px;background:var(--panel);color:var(--ink);padding:10px 6px;font-size:15px;min-height:44px}
+#desc{margin:13px 0 18px;font-size:14px}
+.table{display:grid;grid-template-columns:minmax(5em,1.3fr) repeat(3,minmax(0,1fr));align-items:center;text-align:right;border-top:1px solid var(--edge)}
+.table>span,.table>b{padding:10px 0;border-bottom:1px solid var(--rule);min-width:0}
+.table>:nth-child(4n+1){text-align:left}
+.table b{font-size:clamp(14px,2.1vw,22px);font-weight:550;white-space:nowrap;letter-spacing:-.025em}
+.table .k{font-size:13px;color:var(--sub)}
+.a{color:var(--a)} .b{color:var(--b)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:8px;align-items:center;font-size:14px}
+.legend span::before{content:"";display:inline-block;width:22px;margin:0 6px 4px 0;border-top:3px solid currentColor}
+.legend .b::before{border-top-style:dashed}
+figure{margin:24px 0 0;background:var(--panel);border-radius:13px;padding:18px clamp(12px,2vw,24px)}
+svg{width:100%;display:block;overflow:visible;font:12px system-ui;font-variant-numeric:tabular-nums;color:var(--sub);touch-action:pan-y}
+svg text{fill:currentColor}svg .rule{stroke:var(--rule);stroke-width:1}
+svg .axis{stroke:var(--edge)}
+svg .line{stroke:var(--a);fill:none;stroke-width:2.5;stroke-linejoin:round}
+svg .second{stroke:var(--b);stroke-dasharray:6 3}
+svg .target{stroke:var(--goal);stroke-dasharray:2 4}
+svg .guide{stroke:var(--sub);stroke-dasharray:3 4}
+.inspector{font-size:14px;min-height:22px;padding-top:6px;display:flex;align-items:baseline;flex-wrap:wrap;column-gap:18px}
+input[type=range]{width:100%;margin:2px 0 0;accent-color:var(--a);min-height:30px}
+#note{margin:10px 0 0;font-weight:550;color:var(--ink)}
+h2+p,figure p{font-size:13px}
+section{margin-top:22px}
+.fact{display:grid;grid-template-columns:1.7fr 1fr 1fr;gap:6px;padding:7px 0;align-items:center;border-bottom:1px solid var(--rule);font-size:14px}
+.fact>:not(:first-child){text-align:right;font-weight:550}
+details{margin-top:22px}
+summary{font-size:15px;font-weight:550}
+details p{font-size:14px;margin:8px 0}
+footer{margin-top:22px;color:var(--sub);border-top:1px solid var(--edge);padding-top:16px;font-size:13px}
+@media(max-width:810px){.controls{grid-template-columns:1fr 1fr}}
+@media(max-width:540px){
+ main{padding-top:18px}.table{grid-template-columns:minmax(0,1.04fr) repeat(3,minmax(0,1fr))}
+ .table .k,.table span,.minor{font-size:12px}.fact{font-size:13px}.table b{font-size:14px}
+ .controls{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+ .controls label:first-child,.controls label:last-child{grid-column:span 2}
+ select{font-size:16px}
+ .inspector{font-size:13px;gap:4px 10px} .inspector span:first-child{width:100%}
+ h2{font-size:16px}figure{padding-top:14px}svg{font-size:11px}
+}
+@media print{body{background:Canvas}main{padding:0}figure,section{break-inside:avoid}input{display:none}}
+</style>
+<main id="lab8">
+<header><span>AI Trade Lab &nbsp; / &nbsp; 08</span><span>历史研究 · 截至 2026-12-26</span></header>
+<h1>订单流能留下多少收益？</h1>
+<p class="hint">同一套规则、同一起始本金，两次独立回放。改变资金费后，后续下单量按新净值计算。剔除合约时，先移出再重排。</p>
+<div class="controls">
+<label>订单流与仓位<select id="strategy"></select></label>
+<label>本金 · USDT<select id="capital"><option value="100">100</option><option value="1000" selected>1,000</option><option value="10000">10,000</option></select></label>
+<label>空仓起步<select id="period"><option value="whole">2021-01-01</option><option value="post">2024-01-01</option><option value="late">2025-01-01</option></select></label>
+<label>与原始账户对照<select id="mode"><option value="combined">剔除四币 · 收款封顶</option><option value="price">全币池 · 零资金费</option><option value="drop_price">剔除四币 · 零资金费</option></select></label>
+</div>
+<p id="desc"></p>
+<div id="summary" class="table" aria-live="polite"></div>
+<p id="note"></p>
+<figure>
+<div class="row"><h2>账户净值与回撤</h2><span class="minor">月末净值倍数 · 月内最大日末回撤</span></div>
+<div class="legend"><span class="a">原始账户</span><span class="b other"></span></div>
+<svg id="path" role="img" aria-label="月末净值与月内最大日末回撤"></svg>
+<div class="inspector" id="mark"></div>
+<input id="month" type="range" min="0" step="1" aria-label="查看各月的净值和回撤">
+<p>自起始本金出发，回撤按此前日末净值的最高点计算。最后一个月计至 12 月 26 日。</p>
+</figure>
+<figure>
+<div class="row"><h2>如果换一个起点</h2><span class="minor">49 次重启 · 每次持有 720 天</span></div>
+<p>固定从 2021 年 1 月到 2025 年 1 月逐月重启，用相同本金。各窗口重叠，上方起步日期只影响单次账户。</p>
+<div class="legend"><span class="a" id="medianA"></span><span class="b" id="medianB"></span></div>
+<svg id="starts" role="img" aria-label="各起始月份持有720天的复合年化收益与50%门槛"></svg>
+<div class="inspector" id="point"></div>
+<input id="offset" type="range" min="0" max="48" step="1" value="48" aria-label="查看每个重启月份的复合年化收益">
+</figure>
+<section>
+<h2>资金费、成交和极端冲击</h2>
+<div id="risk"></div>
+</section>
+<details open>
+<summary>口径和边界</summary>
+<p>订单流为过去 14 天主动买卖金额失衡。金额版按成交金额加权，每日版每天等权，小时版先在日内等权。日终决定，跳过一天，再在 UTC 01 时段减仓、02 时段加仓。</p>
+<p>四币为 BTW、EVAA、LAB、SIREN。收款上限按实际结算间隔折算为每八小时 10 个基点，付款照常。零资金费同时取消收付款，选币中原有的历史费率条件保持不变。</p>
+<p>回撤按日末标记净值计算。额外冲击以小时不利价为起点，计入 5% 维保及部分成交，触线天数是反事实压力测试。双倍成本并晚一天执行另开账户测算。</p>
+<p>已有历史被反复观察，合约规则使用冻结快照，部分早期结算价以当时的标记价估计。静态平均预算由 2021–23 年确定，只有 2024 年以后适合比较。结果不代表未来收益。</p>
+</details>
+<footer>币安 USDT 永续合约 · 交易费及冲击已扣除 · 本地历史模拟 · 无实盘连接</footer>
+</main>
+<script id="data8" type="application/json">@@DATA@@</script>
+<script>
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);
+const db=JSON.parse($('data8').textContent);
+const strategies=$('strategy'),months=$('month'),offset=$('offset');
+const titles={day:'每日等权',volume:'成交额加权',clock:'小时等权'}, sizer={old:'旧仓位',full:'固定上限',risk:'动态缩仓',flat:'固定均值'};
+const scopes={all:'全池',quiet:'低费率池'};
+const order=['day_all_old','clock_quiet_risk','volume_all_old','day_all_full','core7'];
+for(const name of new Set(Object.keys(db).map(k=>k.split('|')[0]))){if(!order.includes(name))order.push(name)}
+for(const name of order){
+ const [f,q,r]=name.split('_'), o=document.createElement('option');
+ o.value=name;
+ o.textContent=name==='core7'?'第七轮分侧核心 · 参照':titles[f]+' · '+scopes[q]+' · '+sizer[r]+(name==='clock_quiet_risk'?'（主）':'');
+ strategies.appendChild(o)
+}
+strategies.value='day_all_old';
+const fmt=(x,n=2)=>Number(x).toLocaleString('zh-CN',{maximumFractionDigits:n,minimumFractionDigits:n});
+const pct=(x,n=2)=>x==null?'—':fmt(x*100,n)+'%';
+const date=(year,i)=>String(year+Math.floor(i/12))+'-'+String(i%12+1).padStart(2,'0');
+let left,right,period,year,capital;
+const median=x=>[...x].sort((a,b)=>a-b)[24];
+const swap=()=>$('mode').selectedOptions[0].textContent;
+function refresh(){
+ const name=strategies.value, [f,q,r]=name.split('_');
+ capital=Number($('capital').value);period=$('period').value;year={whole:2021,post:2024,late:2025}[period];
+ left=db[name+'|'+capital+'|raw'];right=db[name+'|'+capital+'|'+$('mode').value];
+ const [a,u]=left[period],[b]=right[period];
+ const rule=name==='core7'?'第七轮历史参照，含现货流量和基差信息。':r==='old'?'诊断项。每天新选三只多头，七批目标叠加，另做空六只弱币。':(name==='clock_quiet_risk'?'预先指定的主方案。':'同规则对照。')+'六多六空，每币上限 5%。'+({risk:'压力超过预算时，两侧同步缩小。',flat:'全程沿用开发期的平均缩仓比例。',full:'使用固定上限。'}[r]);
+ $('desc').textContent=rule+(q==='quiet'?'剔除过去七天结算费率绝对值折算达到每八小时 10 个基点的合约。':'');
+ let text=['账户','年化','最大回撤','重启中位'].map(v=>'<span class="k">'+v+'</span>').join('');
+ for(const [k,summary,returns,label] of [['a',a,left.c,'原始'],['b',b,right.c,'对照']]){
+  text+='<span class="'+k+'">'+label+'</span>'+[summary[1],summary[2],median(returns)].map(x=>'<b class="'+k+'">'+pct(x)+'</b>').join('')
+ }
+ $('summary').innerHTML=text;
+ $('note').textContent=a[5]||b[5]?'49 次重启中，原始账户有 '+left.c.filter(x=>x>=.5).length+' 次年化达到 50%，对照账户有 '+right.c.filter(x=>x>=.5).length+' 次。':'两组都没有成交，收益和回撤均为零。';
+ document.querySelectorAll('.other').forEach(el=>el.textContent=swap());
+ $('medianA').textContent='原始中位 '+pct(median(left.c));$('medianB').textContent='对照中位 '+pct(median(right.c));
+ const line=(k,A,B)=>'<div class="fact"><span>'+k+'</span><span class="a">'+A+'</span><span class="b">'+B+'</span></div>';
+ let html=line('本次账户','原始','对照');
+ for(const [k,i,fn] of [['期末 USDT',0,x=>fmt(x,1)],['净资金费 USDT',4,x=>fmt(x,1)],['成交笔数',5,x=>fmt(x,0)],['双边持仓天数',12,x=>fmt(x,0)],['单边持仓天数',6,x=>fmt(x,0)],['双倍成本加延迟年化',3,x=>pct(x)],['单空再涨 500% 触线天数',10,x=>x??'—'],['两空再涨 500% 触线天数',8,x=>x??'—'],['全空再涨 200% 触线天数',9,x=>x??'—'],['单空再涨 1,131% 触线天数',11,x=>x??'—']]){
+    html+=line(k,fn(a[i]),fn(b[i]))
+ }
+ $('risk').innerHTML=html;
+ months.max=u.length-1;months.value=months.max;
+ draw()
+}
+function draw(){
+ const [a,navA,ddA]=left[period],[b,navB,ddB]=right[period],i=Number(months.value),j=Number(offset.value);
+ const quote=(label,v,w)=>'<span>'+label+'</span><span class="a">原始 '+v+'</span><span class="b">对照 '+w+'</span>';
+ $('mark').innerHTML=quote(date(year,i),fmt(capital*navA[i],1)+' / '+pct(-ddA[i]||0,1),fmt(capital*navB[i],1)+' / '+pct(-ddB[i]||0,1));
+ $('point').innerHTML=quote(date(2021,j)+' 起步',pct(left.c[j]),pct(right.c[j]));
+ months.setAttribute('aria-valuetext',$('mark').textContent);offset.setAttribute('aria-valuetext',$('point').textContent);
+ function chart(el,h,mark,tracks){
+  const W=el.clientWidth||720,L=48,R=12,U=W-L-R,n=tracks[0].a.length;
+  const X=k=>L+k*U/(n-1);
+  let svg='';
+  function line(x1,y1,x2,y2,cls){return '<line class="'+cls+'" x1="'+x1+'" x2="'+x2+'" y1="'+y1+'" y2="'+y2+'"/>'}
+  function label(x,y,t,align='end'){return '<text text-anchor="'+align+'" x="'+x+'" y="'+y+'">'+t+'</text>'}
+  for(const z of tracks){
+   const Y=v=>z.bottom-(v-z.min)*(z.bottom-z.top)/(z.max-z.min);
+   for(const v of z.ticks){
+    svg+=line(L,Y(v),W-R,Y(v),'rule')+label(L-6,Y(v)+4,z.format(v))
+   }
+   if(z.target!=null)svg+=line(L,Y(z.target),W-R,Y(z.target),'target');
+   for(const [data,cls] of [[z.a,'line'],[z.b,'line second']]){
+    const points=data.map((value,k)=>[X(k).toFixed(2),Y(value).toFixed(2)].join(',')).join(' ');
+    svg+='<polyline class="'+cls+'" points="'+points+'"/>';
+   }
+  }
+  svg+=line(X(mark),tracks[0].top,X(mark),h-26,'guide');
+  for(const z of tracks){
+   const Y=v=>z.bottom-(v-z.min)*(z.bottom-z.top)/(z.max-z.min);
+   for(const [data,color,size] of [[z.a,'var(--a)',4.4],[z.b,'var(--b)',2.9]])
+    svg+='<circle cx="'+X(mark)+'" cy="'+Y(data[mark])+'" fill="'+color+'" r="'+size+'"/>';
+  }
+  const first=el.id==='starts'?2021:year, step=W<440&&n>36?24:12;
+  for(let k=0;k<n;k+=step){
+   if(k!==0&&k<n-1&&X(n-1)-X(k)<16)continue;
+   svg+=label(X(k),h-5,String(first+k/12),k===n-1?'end':'middle')
+  }
+  el.setAttribute('height',h);el.innerHTML=svg
+ }
+ const factorTop=Math.max(1.2,...navA,...navB);
+ const norm=Math.ceil(factorTop*2)/2, floor=Math.max(.10,Math.ceil(Math.max(...ddA,...ddB)*10)/10);
+ const neg=x=>x.map(k=>-k);
+ chart($('path'),318,i,[
+ {a:navA,b:navB,min:0,max:norm,top:15,bottom:175,ticks:[0,norm/2,norm],format:v=>+v.toFixed(2)+'×',target:1},
+ {a:neg(ddA),b:neg(ddB),min:-floor,max:0,top:207,bottom:291,ticks:[-floor,-floor/2,0],format:v=>pct(v,0)}
+ ]);
+ const high=Math.ceil(4*Math.max(.65,...left.c,...right.c))/4, low=Math.floor(4*Math.min(0,...left.c,...right.c))/4;
+ const ticks=Array.from(new Set([low,0,.5,high])).sort((a,b)=>a-b);
+ chart($('starts'),228,j,[{a:left.c,b:right.c,min:low,max:high,top:15,bottom:201,ticks,format:v=>pct(v,0),target:.5}])
+}
+for(const id of ['strategy','capital','period','mode'])$(id).addEventListener('change',refresh);
+for(const el of [offset,months])el.addEventListener('input',draw);
+for(const [plot,el] of [[$('path'),months],[$('starts'),offset]]){
+ plot.addEventListener('pointermove',ev=>{
+   if(ev.pointerType!=='mouse'&&!ev.buttons)return;
+   const box=plot.getBoundingClientRect();const v=Math.round((ev.clientX-box.left-48)/(box.width-60)*Number(el.max));
+   el.value=Math.max(0,Math.min(v,Number(el.max)));draw()
+ })
+}
+window.addEventListener('resize',draw);
+refresh();
+})();
+</script>
+</html>
