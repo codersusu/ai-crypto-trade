@@ -8,7 +8,7 @@ import hashlib
 import numpy as np
 import pandas as pd
 from selectors10 import independently
-from oracle10 import reference
+from oracle10 import reference,decide
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'engine/nine'))
@@ -91,7 +91,7 @@ def candidates(data,requested):
     return plans,baskets
 
 
-def inspect(case,start,date,market,symbols,plan,baskets,result):
+def inspect(case,start,date,market,symbols,plan,baskets,result,features,corr,flat):
     path,orders,state=result
     row=DAYS.get_loc(date)
     t=row-DAYS.get_loc(start)
@@ -105,15 +105,37 @@ def inspect(case,start,date,market,symbols,plan,baskets,result):
     x=state[t]
     print(f'盘前总敞口 {x[0]:.2%}，最大空头 {x[1]:.2%}，前两空 {x[2]:.2%}，压力余量 {x[4]:.2%}')
     print(f'预计退出窗口数 {x[5]:.3f}，空头相关性 {x[6]:.3f}')
+    tiers={-1:'固定混合',0:'原仓',1:'限仓',2:'半限仓'}
+    mode={'short':'只限空','long':'只限多'}.get(case.split('_')[1],tiers[int(x[13])])
     print('持仓、退出、相关性、负费率、跳涨的信号强度',x[7:12].astype(int).tolist(),
-          '最高预警',int(x[12]),'本账户档位编码',int(x[13]))
-    print('原始目标，总仓位控制和最小单处理前')
-    for j,w in zip(plan[0][signal],plan[1][signal]):
-        if j>=0: print(f'  {symbols[j]:>13}  {w:+.4%}')
-    print('成交记录按 UTC 时段、合约、数量、价格、成本排列')
+          '所用信号最高预警',('绿','黄','红')[int(x[12])],'本账户仓位规则',mode)
+    nav,op,paid,cost,damage=path[t,:5]
+    # Reconstruct quantities from fills in integer lots. A terminal settlement
+    # precedes the opening decision and cannot be left in the live inventory.
+    steps=market.rules[:,1]
+    units=np.zeros(len(symbols),dtype='i8')
+    def book(mask):
+        part=orders[mask]
+        ids=part[:,2].astype(int)
+        np.add.at(units,ids,np.rint(part[:,3]/steps[ids]).astype('i8'))
+        return {int(j):units[j]*steps[j] for j in np.flatnonzero(units)}
+    held=book((orders[:,0]<row)|((orders[:,0]==row)&(orders[:,1]==0)))
+    after=book((orders[:,0]==row)&(orders[:,1]!=0))
+    raw={int(j):w for j,w in zip(plan[0][signal],plan[1][signal]) if j>=0 and abs(w)>=1.e-10}
+    goal,snapshot=decide(row,held,market.buf[0,row],op,raw,case.split('_')[1],features,corr,flat,0,0)
+    np.testing.assert_allclose(x,snapshot,atol=1.e-8,rtol=1.e-9)
+    print('合约，原始权重，风控后目标，盘前数量，调仓后数量，日末实际权重')
+    for j in sorted(set(raw)|set(held)|set(after)):
+        a=raw.get(j,0.)
+        b=goal.get(j,0.)/op
+        u,w=held.get(j,0.),after.get(j,0.)
+        end=w*market.buf[1,row][j]/nav if w else 0.
+        print(f'  {symbols[j]:>13}  {a:+.4%}  {b:+.4%}  {u:+.9g}  {w:+.9g}  {end:+.4%}')
+    print(f'目标总敞口 {sum(map(abs,goal.values()))/op:.2%}，'
+          f'日末总敞口 {sum(abs(u)*market.buf[1,row][j] for j,u in after.items())/nav:.2%}')
+    print('成交记录按 UTC 时段、合约、数量、价格、成本排列。00 时条目为终止结清。')
     for _,hour,j,q,p,fee in orders[orders[:,0]==row]:
         print(f'  {int(hour):02}  {symbols[int(j)]:>13}  {q:+.10g}  {p:.10g}  {fee:.5f}')
-    nav,op,paid,cost,damage=path[t,:5]
     print(f'开盘权益 {op:.4f}，当日资金费 {paid:+.4f}，费用 {cost:.4f}，终止损失 {damage:.4f}，日末净值 {nav:.4f}')
 
 
@@ -187,7 +209,9 @@ def main():
     for case,period,fund in tests:
         a,b=PERIODS[period]
         result=simulate(case,fund,a,b,flat)
-        if args.date:inspect(case,a,args.date,m,symbols,plans[case.split('_')[0]],baskets,result)
+        if args.date:
+            pool=case.split('_')[0]
+            inspect(case,a,args.date,m,symbols,plans[pool],baskets,result,features,corr[pool],flat)
         paths[case,period,fund]=result[0][:,0]
     # The first read of published performance takes place after the simulations.
     reference_nav=read(OUT/'nav.csv.gz').set_index(['name','period','fund','date']).nav.sort_index()
