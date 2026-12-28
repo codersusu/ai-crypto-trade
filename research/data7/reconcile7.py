@@ -27,9 +27,12 @@ def recheck_mark_days(a):
     report=dict(covered=int(z.n.notna().sum()),complete=int(full.sum()),hourly_bars=int(x.n.sum()),missing_daily=int(miss.sum()),
                 missing_recovered=int((miss&full).sum()))
     assert ((x.h>=x[['o','c']].max(axis=1))&(x.l<=x[['o','c']].min(axis=1))&(x.l>0)).all()
+    diffs=z.loc[:,KEY+['restored']].copy()
+    diffs['date']=pd.to_datetime(z.time,unit='ms')
     for prior,fresh in [('opening','ho'),('hi','hh'),('lo','hl'),('closing','hc')]:
         diff=(z[prior]/z[fresh]-1).abs()
         use=full&~miss
+        diffs[prior+'_day_vs_hour']=(z[prior]/z[fresh]-1).where(use)
         report[prior+'_over1bp']=int(((diff>.0001)&use).sum())
         report[prior+'_over1pct']=int(((diff>.01)&use).sum())
         report[prior+'_max']=float(diff[use].max())
@@ -39,11 +42,14 @@ def recheck_mark_days(a):
     z.loc[full,'hi']=z.loc[full,['hh','hi']].max(axis=1)
     z.loc[full,'lo']=z.loc[full,['hl','lo']].min(axis=1)
     report.update(wider_hi=int(high.sum()),wider_lo=int(low.sum()))
-    gap=(z.closing/z.hc-1).abs()
-    fail=(gap>.001)&full
-    z.loc[fail,KEY+['restored']].assign(hour_to_day=z.hc/z.closing-1).to_csv(OUT/'mark_differences.csv',index=False)
+    diffs['expanded_hi']=high
+    diffs['expanded_lo']=low
+    diffs['filled']=miss&full
+    fields=[c for c in diffs.columns if c.endswith('_day_vs_hour')]
+    fail=(diffs[fields].abs().max(axis=1)>.0001)|high|low|diffs.filled
+    diffs[fail].to_csv(OUT/'mark_differences.csv',index=False)
     return z.drop(columns=['ho','hh','hl','hc','n']),report
-def check_archive(observed):
+def check_archive(observed,active):
     # Compare one archive entry with at most one REST event per contract hour. Keep the raw event time diagnostic.
     x=read7('archive_rates')
     assert (x.time%HOUR<60000).all()
@@ -71,14 +77,19 @@ def check_archive(observed):
             different=int(j.conflict.sum()),large_confirmed=int(j.extreme_confirmed.sum()),large=int(j.extreme.sum()),
             gap_gt8=int(j.jump.sum()),elapsed_mismatch=int(j.irregular.sum()))
     # Detect published archive events on active days that the REST cross-check never observed.
-    days=observed[['symbol','day']].drop_duplicates()
+    days=active.loc[active.time<1796083200000,KEY].rename(columns={'time':'day'})
+    assert not days.duplicated().any()
+    zero=days.merge(observed[['symbol','day']].drop_duplicates(),on=['symbol','day'],how='left',indicator=True)
+    zero=zero[zero._merge=='left_only'].copy()
+    zero['date']=pd.to_datetime(zero.day,unit='ms')
+    zero[['symbol','day','date']].to_csv(OUT/'days_without_rate.csv',index=False)
     archive=x.assign(day=x.time//DAY*DAY).merge(days,on=['symbol','day'],how='inner',validate='many_to_one')
     missing=archive.loc[~pd.MultiIndex.from_frame(archive[KEY]).isin(pd.MultiIndex.from_frame(y[KEY]))]
     missing.to_csv(OUT/'funding_missing.csv',index=False)
     d['archive_not_in_panel']=len(missing)
     return d
 def reconcile_fees(observed,a):
-    q=check_archive(observed)
+    q=check_archive(observed,a)
     bounds=observed.groupby(['symbol','day']).mark.agg(['max','min']).reset_index().rename(columns=dict(day='time'))
     w=a[KEY+['hi','lo']].merge(bounds,on=KEY,how='left',validate='one_to_one')
     assert w[KEY].equals(a[KEY])

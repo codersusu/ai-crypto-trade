@@ -35,7 +35,11 @@ def check(args):
         ar=np.array([r[:11] for r in csvzip(b)],float)
         if not len(ar):return [(src,None)]
         unit=1000 if ar[0,0]>=10**15 else 1
+        initial_rows=len(ar)
         stamp=ar[:,0].astype('i8')//unit
+        if (np.diff(stamp)<=0).any():
+            ar=np.unique(ar,axis=0)
+            stamp=ar[:,0].astype('i8')//unit
         assert np.all(stamp//DAY==t//DAY) and np.all(stamp%60000==0) and (np.diff(stamp)>0).all()
         inrange=(ar[:,5]*ar[:,3]*(1-1.e-6)<=ar[:,7]+.01)&(ar[:,5]*ar[:,2]*(1+1.e-6)>=ar[:,7]-.01)
         clean=inrange&(ar[:,10]<=ar[:,7]+1.e-6)&(ar[:,10]>=0)
@@ -43,13 +47,14 @@ def check(args):
         obs=ar[ar[:,5]>0]
         if not len(obs):return [(src,None)]
         row=dict(side=side,symbol=x,time=t,kind=kind,o=obs[0,1],h=obs[:,2].max(),l=obs[:,3].min(),c=obs[-1,4],
-                 volume=totals[0],quote=totals[1],taker=totals[2],trades=int(ar[:,8].sum()),n=len(ar),errors=int((~clean).sum()))
+                 volume=totals[0],quote=totals[1],taker=totals[2],trades=int(ar[:,8].sum()),n=len(ar),errors=int((~clean).sum()),
+                 minute_duplicates=initial_rows-len(ar))
     else:
         z=zipfile.ZipFile(io.BytesIO(b))
         header=not z.open(z.namelist()[0]).readline().split(b',')[0].isdigit()
         parts=pd.read_csv(z.open(z.namelist()[0]),header=None,skiprows=int(header),usecols=range(7),chunksize=100000)
         n=trades=broken=0;h=0.;l=np.inf;quote_volume=volume=taker=0.
-        tail=None;last=None
+        tail=None;last=None;prev_stamp=None
         slots=np.zeros(3);piece=np.zeros(3);unexplained=0;unordered=0
         for d in parts:
             d.columns='id price qty first last t buyer'.split()
@@ -69,7 +74,8 @@ def check(args):
             stop=d['last'].to_numpy(dtype='i8')
             assert np.all(stop>=start)
             unexplained+=int((start[1:]!=stop[:-1]+1).sum())+int(last is not None and start[0]!=last+1)
-            unordered+=int(np.sum(np.diff(stamp)<0))
+            unordered+=int(np.sum(np.diff(stamp)<0))+int(prev_stamp is not None and stamp[0]<prev_stamp)
+            prev_stamp=stamp[-1]
             last=stop[-1]
             c=q[-1];l=min(l,q.min());h=max(h,q.max());n+=len(q)
             volume+=qty.sum();quote_volume+=amt.sum();taker+=amt[buyer.values=='false'].sum()
@@ -106,6 +112,13 @@ def work(which):
         a=pd.read_csv(CACHE/'part_perp.csv.gz' if which=='priority' else IN/f'hours_{s}.csv.gz',na_filter=False)
         issues=hints(d,a,s)
         if which=='all':
+            if s=='perp':
+                # Market-wide volume discrepancies found during the first cross checks.
+                # The last date was detected by a random raw-trade control when all
+                # three Kline intervals agreed. Include even inactive-in-the-study names.
+                dates=pd.to_datetime(['2023-08-16','2023-11-10','2024-03-27','2024-03-28','2024-10-28'])
+                sample=d[(d.quote>0)&d.time.isin(dates.astype('int64')//1000000)]
+                issues.update((s,x,t) for x,t in sample[['symbol','time']].values)
             advanced=issues if s=='perp' else material_trades(d,a,s)
             plan+=[(*item,'trades') for item in advanced]
         if s=='perp':
@@ -117,9 +130,9 @@ def work(which):
 def run(which):
     plan=sorted(set(work(which)));found=jobs(plan,check,workers=4)
     found.sort(key=lambda t:t[0]['url'])
+    assert len(found)==len(plan)
     write(HERE/'intraday_sources.csv',[r[0] for r in found])
     z=pd.DataFrame([r[1] for r in found if r[1] is not None])
     print(z.groupby('kind').agg(rows=('symbol','size'),bad=('errors','sum'),observations=('n','sum')))
     store(z,'checks')
-    assert len(found)==len(plan)
 if __name__=='__main__':run(sys.argv[1])

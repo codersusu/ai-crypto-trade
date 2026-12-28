@@ -8,23 +8,24 @@ GROUP={
  '2023-09-20':['QNT','LIT'],'2023-11-10':['MAV','AMB'],'2023-11-14':['BSV','ALGO'],
  '2024-03-27':['DOT','NTRN'],'2024-03-28':['ARK','KAS'],'2025-01-14':['PHA','HFT','SOL'],
  '2025-01-28':['ATA','ACE'],'2025-01-29':['DASH','ATA','ACE']}
-def one(arg):
+def one(arg,side='perp'):
     day,sym=arg
     if os.statvfs(CACHE).f_bavail*os.statvfs(CACHE).f_frsize < 8*1024**3:raise ValueError('space reserve')
-    path='data/futures/um/daily/trades/'+sym+'USDT/'+sym+'USDT-trades-'+day+'.zip'
+    path='data/'+BASE[side]+'/daily/trades/'+sym+'USDT/'+sym+'USDT-trades-'+day+'.zip'
     uri=CDN+path;body=fetch(path,uri,allow404=True)
     t=pd.Timestamp(day).value//1000000
     src=dict(symbol=sym,time=t,sha256=sha(body) if body else '',url=uri)
     if not body:return [(src,None)]
     z=zipfile.ZipFile(io.BytesIO(body))
     hdr=not z.open(z.namelist()[0]).readline().split(b',')[0].isdigit()
-    data=pd.read_csv(z.open(z.namelist()[0]),header=None,skiprows=int(hdr),chunksize=100000)
+    data=pd.read_csv(z.open(z.namelist()[0]),header=None,skiprows=int(hdr),usecols=range(6),chunksize=100000)
     n=errors=mis=0;volume=quote_vol=printed=taker=high=0.;low=np.inf
     last=None;prev_stamp=None
     usd=np.zeros(3);base=np.zeros(3)
     for d in data:
         if d.empty:continue
         d.columns=['id','p','qty','usd','stamp','maker']
+        if d.stamp.iloc[0]>=10**15:d.stamp=d.stamp//1000
         p=d.p.values;qty=d.qty.values;k=d.id.values
         assert (d.stamp//DAY==t//DAY).all()
         assert d.maker.dtype==np.dtype('bool') and (qty>0).all() and (p>0).all()
@@ -40,16 +41,20 @@ def one(arg):
         prev_stamp=d.stamp.iloc[-1]
         n+=len(d);volume+=qty.sum();quote_vol+=(p*qty).sum();printed+=d.usd.sum()
         taker+=(p*qty)[taker_mask].sum()
-    return [(src,dict(side='perp',symbol=sym,time=t,kind='raw',o=open_px,h=high,l=low,c=close,volume=volume,quote=quote_vol,
+    return [(src,dict(side=side,symbol=sym,time=t,kind='raw',o=open_px,h=high,l=low,c=close,volume=volume,quote=quote_vol,
                         taker=taker,trades=n,n=n,errors=errors,unordered=mis,reported=printed,
                         v0=base[0],v1=base[1],v2=base[2],px1=usd[1]/base[1] if base[1] else 0.,px2=usd[2]/base[2] if base[2] else 0.))]
 def main():
     tasks=[(d,x) for d,names in GROUP.items() for x in names]
+    if 'planned' in sys.argv:
+        # Equivalent to "all" even before the parallel lower-frequency checks are complete.
+        tasks.extend((pd.Timestamp(t,unit='ms').strftime('%Y-%m-%d'),x) for s,x,t,k in work('all') if s=='perp')
     if 'all' in sys.argv:
         checks=pd.read_csv(IN/'checks.csv.gz',na_filter=False).query('side=="perp"')
         tasks.extend([(pd.Timestamp(t,unit='ms').strftime('%Y-%m-%d'),x) for x,t in checks[['symbol','time']].values])
     tasks=sorted(set(tasks))
-    obs=jobs(tasks,one,workers=3)
+    print('raw contract days',len(tasks),flush=True)
+    obs=jobs(tasks,one,workers=2 if 'planned' in sys.argv else 3)
     assert len(obs)==len(tasks)
     obs.sort(key=lambda t:t[0]['url'])
     write(HERE/'raw_sources.csv',[r[0] for r in obs])

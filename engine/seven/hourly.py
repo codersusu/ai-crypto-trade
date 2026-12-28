@@ -84,28 +84,73 @@ def margin(m,cap,y,j,bounds):
     hi=np.where(missing,m.buf[4,global_t,global_j,None],hi)
     assert (lo>0).all() and (hi>=lo).all()
     events=event_slice(m,y,ix,pre,cut,pos,True)
-    income=np.bincount(events['index'].to_numpy()*24+events.hour.to_numpy(),weights=events.amount.to_numpy(),minlength=days*24).reshape(days,24)
+    ei=events['index'].to_numpy();eh=events.hour.to_numpy();ec=events.asset.to_numpy()
+    # A directly observed settlement also constrains the risk envelope. No retroactive fill changes.
+    p=events.price.to_numpy()
+    ia=np.searchsorted(t*len(ix)+c,ei*len(ix)+ec)
+    assert np.array_equal(ei,t[ia]) and np.array_equal(ec,c[ia])
+    outside=(p>hi[ia,eh]*1.001)|(p<lo[ia,eh]*.999)
+    hi[ia,eh]=np.maximum(p,hi[ia,eh])
+    lo[ia,eh]=np.minimum(p,lo[ia,eh])
+    income=np.bincount(ei*24+eh,weights=events.amount.to_numpy(),minlength=days*24).reshape(days,24)
+    credit=np.bincount(ei*24+eh,weights=np.maximum(0.,events.amount.to_numpy()),minlength=days*24).reshape(days,24)
     flows=np.bincount(d*24+j.session.to_numpy(dtype='i'),weights=-(j.price*j.units+j.cost).values,minlength=days*24).reshape(days,24)
     cash=cap+(flows+income).cumsum().reshape(days,24)
     compare(cash[:,-1]+(pos*m.buf[1,first:first+days][:,ix]).sum(axis=1),y.nav,'hourly cash at close')
-    def live(q,hr):
+    def values(q,hr):
         z=q[t,c]
-        v=z*np.where(z>0,.95*lo[:,hr],1.05*hi[:,hr])
-        return np.bincount(t,weights=v,minlength=days)
+        return z*np.where(z>0,.95*lo[:,hr],1.05*hi[:,hr])
+    def total(v):return np.bincount(t,weights=v,minlength=days)
+    def shock(v):
+        x=np.zeros(days)
+        np.maximum.at(x,t,-v)
+        return x
     slack=np.empty_like(cash)
+    partial=np.empty_like(cash)
+    top=np.empty_like(cash)
+    active=np.empty_like(cash,dtype=bool)
+    # Each reducing or opening session has at most one fill per asset. The independent
+    # worst trade subset is a lower bound, even if orders cannot be filled in that sequence.
+    x=np.searchsorted(ix,j.id.to_numpy())
+    assert not j.duplicated(['time','session','id']).any()
     for h in range(24):
         now=pre if h==0 else cut if h==1 else pos
-        slack[:,h]=cash[:,h]+live(now,h)
+        v=values(now,h)
+        slack[:,h]=cash[:,h]+total(v)
+        partial[:,h]=slack[:,h]-credit[:,h]
+        top[:,h]=shock(v)
+        active[:,h]=total(v!=0)>0
         if h in (1,2):
             previous=pre if h==1 else cut
-            slack[:,h]=np.minimum(slack[:,h],cash[:,h]-flows[:,h]+live(previous,h))
+            u=values(previous,h)
+            before=cash[:,h]-flows[:,h]+total(u)
+            slack[:,h]=np.minimum(slack[:,h],before)
+            top[:,h]=np.maximum(top[:,h],shock(u))
+            active[:,h]|=total(u!=0)>0
+            select=j.session.to_numpy()==h
+            delta=np.zeros_like(pos)
+            delta[d[select],x[select]]=-(j.price*j.units+j.cost).values[select]
+            delta[t,c]+=v-u
+            compare(before+delta.sum(axis=1),cash[:,h]+total(v),'partial fill bound')
+            partial[:,h]=before+np.minimum(delta,0.).sum(axis=1)-credit[:,h]
     # No derivatives means that zero residual collateral by itself does not imply a liquidation.
-    at_risk=np.zeros(days,dtype=bool);at_risk[t]=True
-    slack[~at_risk]=np.nan
+    assert (partial<=slack+1.e-6).all()
+    slack[~active]=np.nan
+    partial[~active]=np.nan
     rel=slack/np.r_[cap,y.nav.values[:-1]][:,None]
-    if not at_risk.any():return dict(bound_cells=0,uncovered=0,breach_hours=0)
+    lower=partial/np.r_[cap,y.nav.values[:-1]][:,None]
+    if not active.any():return dict(bound_cells=0,uncovered=0,breach_hours=0,partial_breach=0,shock500=0)
     day,hour=np.unravel_index(np.nanargmin(rel),rel.shape)
+    tight,clock=np.unravel_index(np.nanargmin(lower),lower.shape)
+    critical=np.where(top>1.e-10,partial/np.maximum(top,1.e-10),np.inf)
+    # top already includes 105% of the adverse short notional. Extra shock is relative to the hourly high.
+    at=np.unravel_index(np.argmin(critical),critical.shape)
     return dict(bound_cells=missing.size,uncovered=int(missing.sum()),breach_hours=int((rel<=0.).sum()),
+           outside=int(outside.sum()),active_hours=int(active.sum()),min_partial=float(lower[tight,clock]),
+           partial_date=y.index[tight].date(),partial_hour=int(clock),partial_breach=int((partial<=0.).sum()),
+           shock500=int((critical<=5.).sum()),shock_days500=int((critical<=5.).any(axis=1).sum()),
+           jump_limit=float(critical[at]) if np.isfinite(critical[at]) else np.nan,
+           jump_date=y.index[at[0]].date() if np.isfinite(critical[at]) else None,jump_hour=int(at[1]) if np.isfinite(critical[at]) else None,
            min_slack=float(rel[day,hour]),date=y.index[day].date(),hour=int(hour),breach_days=int((rel<=0.).any(axis=1).sum()))
 def simulate_all(probe=False):
     m,r,a,p=setup()

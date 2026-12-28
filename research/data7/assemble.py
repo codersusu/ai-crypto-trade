@@ -131,7 +131,24 @@ def compare_terms():
     return rows
 def reconcile(d,side,preview):
     checks=pd.concat([read7('checks'),read7('gap_checks')],ignore_index=True).drop_duplicates(['side','symbol','time','kind'])
-    if not preview:checks=pd.concat([checks,read7('raw_checks')],ignore_index=True)
+    if not preview:
+        raw_fills=read7('raw_checks')
+        extra=read7('extension')
+        checks=pd.concat([checks,raw_fills]+([extra] if len(extra) else []),ignore_index=True)
+        # A manually preselected verification can also enter the later daily audit.
+        duplicate=checks[checks.duplicated(['side',*KEY,'kind'],keep=False)]
+        if len(duplicate):
+            for col in ['o','h','l','c','quote','taker','volume','n']:
+                assert duplicate.groupby(['side',*KEY,'kind'])[col].nunique().max()==1
+            checks=checks.drop_duplicates(['side',*KEY,'kind'])
+        paths=pd.read_csv(HERE/'raw_sources.csv',na_filter=False)
+        f=checks[checks.side=='perp']
+        present=set(zip(paths.symbol,paths.time))
+        asked=set(zip(f.symbol,f.time))
+        for src in ['gap_sources.csv','extension_sources.csv']:
+            v=pd.read_csv(HERE/src,na_filter=False)
+            present.update(zip(v.symbol,v.time))
+        assert asked<=present
     cases=checks[checks.side==side]
     if preview and side=='spot':return d,dict(rows=len(d))
     hour=pd.read_csv(CACHE/'part_perp.csv.gz',na_filter=False) if preview else read7('hours_'+side)
@@ -148,7 +165,9 @@ def reconcile(d,side,preview):
     report=dict(records=len(d),hours=int(hour.n.sum()),day_pairs=len(paired),full_days=int((paired.n==24).sum()),conflicts=int(flaws.sum()),
               invalid_hour_days=int((paired.errors>0).sum()),quote_disagreements=int((abs(paired.quote_hr/paired.quote-1)>.0001).sum()),
               flow_disagreements=int((abs(paired.taker_hr/paired.quote_hr-paired.taker/paired.quote)>.0001).sum()))
-    report.update(malformed_empty=int(hour['empty_malformed'].sum()) if 'empty_malformed' in hour else 0,shortened_hours=int(hour.shortened.sum()),fully_timed=int(((paired.n==24)&(paired.shortened==0)).sum()),
+    report.update(malformed_empty=int(hour['empty_malformed'].sum()) if 'empty_malformed' in hour else 0,
+                  overrun_nonzero=int(hour['extended'].sum()) if 'extended' in hour else 0,
+                  shortened_hours=int(hour.shortened.sum()),fully_timed=int(((paired.n==24)&(paired.shortened==0)).sum()),
                   no_hour_match=int(len(d)-len(paired)),missing_bars=int((24-paired.n).sum()))
     test=paired.loc[flaws].copy()
     report.update(invalid_ratio=int(((d.taker>d.quote+1.e-6)|(d.taker<0)).sum()))

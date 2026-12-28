@@ -18,11 +18,19 @@ def select(r,row,hr,fields):
     info=dict(raw_rows=0 if raw is None else int(raw.n),id_breaks=0 if raw is None else int(raw.errors),
           agg_breaks=0 if agg is None else int(agg.errors),raw_vs_agg=same(raw,agg),raw_vs_day=same(raw,row),
           raw_vs_hour=same(raw,hour),raw_vs_minute=same(raw,minute),agg_vs_day=same(agg,row),minute_vs_hour=same(minute,hour))
+    for k,obj,field in [('minute_duplicates',minute,'minute_duplicates'),('agg_range_breaks',agg,'raw_gaps'),
+                        ('raw_reversals',raw,'unordered'),('agg_reversals',agg,'unordered')]:
+        info[k]=int(obj[field]) if obj is not None and pd.notna(obj.get(field)) else 0
+    info['raw_quote_relative_gap']=raw.reported/raw.quote-1 if raw is not None else np.nan
+    for k,obj in [('raw',raw),('agg',agg),('minute',minute),('hour',hour)]:
+        info[k+'_volume_vs_day']=obj['quote']/row.quote-1 if obj is not None else np.nan
+        info[k+'_taker_share_vs_day']=obj['taker']/obj['quote']-row.taker/row.quote if obj is not None else np.nan
+    info['raw_count_vs_day']=int(raw.n)-row.trades if raw is not None else np.nan
     verified=None;source=None
     if raw is not None and raw.unordered==0 and any(same(raw,test) for test in (row,agg,hour,minute)):
         # True fills take precedence, with agreement from at least one of the other sources.
         verified=raw;source='trades'
-    elif agg is not None and agg.errors==0 and any(same(agg,test) for test in (row,hour,minute)):
+    elif agg is not None and agg.errors==0 and info['agg_reversals']==0 and any(same(agg,test) for test in (row,hour,minute)):
         verified=agg;source='aggTrades'
     elif same(hour,minute,['o','h','l','c']+flow_fields):
         verified=minute;source='1m+1h'
