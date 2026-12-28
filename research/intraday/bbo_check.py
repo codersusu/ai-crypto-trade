@@ -40,13 +40,13 @@ def capture():
     assert total == pd.read_csv(TABLE / "book_days.csv").quotes.sum()
 
 
-def at_pair(day, sym, rank, row, selections, tape, fund, mark):
+def at_pair(day, sym, rank, row, selections, tape, fund, mark, folder=CACHE / "book"):
     tag = f"{day:%Y-%m-%d}_{sym}"
-    f = CACHE / "book" / (tag + "_snapshot.npz")
+    f = folder / (tag + "_snapshot.npz")
     with np.load(f) as x:
         dec, arr = x["snap"][:2]
         good = x["good"][:2].all(0)
-    q = pd.read_parquet(CACHE / "book" / (tag + ".parquet")).set_index(["slot", "side"])
+    q = pd.read_parquet(folder / (tag + ".parquet")).set_index(["slot", "side"])
     for name, hold, slot, side in selections:
         j = slot + hold // 15
         d = dict(rule=name, hold=hold, day=day, rank=rank, slot=slot, side=side)

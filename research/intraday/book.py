@@ -21,7 +21,10 @@ def snapshots(path, when, lag=0.5):
     n = 0
     lateness = []
     for a in pd.read_csv(
-        path, usecols=fields + ["timestamp", "local_timestamp"], chunksize=250000
+        path,
+        compression="gzip",
+        usecols=fields + ["timestamp", "local_timestamp"],
+        chunksize=250000,
     ):
         n += len(a)
         lateness.extend((a.local_timestamp - a.timestamp).iloc[::100].tolist())
@@ -49,18 +52,23 @@ def snapshots(path, when, lag=0.5):
     return out, valid, n, np.quantile(lateness, [0.5, 0.99]) / 1000
 
 
-def replay(qpath, tpath, day):
+def replay(qpath, tpath, day, capture=None):
     # All times in UTC microseconds. A strictly-through print implies the
     # historical queue was consumed, not that our full hypothetical size was.
     when = day.value // 1000 + (120 + 900 * np.arange(96)) * US
     arrival = when + 500000
     snap, good, nq, delay = snapshots(qpath, when)
+    if capture is not None:
+        capture.update(snap=snap, good=good, quotes=nq)
     dec, arr, end, five = snap
     mid = (dec[:, 1] + dec[:, 3]) / 2
     sums = np.zeros((2, 96, 2))
     nt = 0
     for z in pd.read_csv(
-        tpath, usecols=["timestamp", "side", "price", "amount"], chunksize=250000
+        tpath,
+        compression="gzip",
+        usecols=["timestamp", "side", "price", "amount"],
+        chunksize=250000,
     ):
         nt += len(z)
         ts = z.timestamp.values

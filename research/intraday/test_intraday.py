@@ -194,8 +194,73 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             a.run(s, 60, stop=2, case=Scenario(first_print=True, vwap_only=True))
 
+    def test_drawdown_can_disable_new_orders(self):
+        a, s = tiny()
+        s[0, :3] = -1
+        for row in (1, 4, 7):
+            a.tape[row, 62, :3] = 45.0
+            a.mark[row, 12, 1] = 45.0
+        s[5, 3] = 1
+        d, z = a.run(s, 60, stop=2, log=True)
+        self.assertLess(d.nav.iloc[-1], 500.0)
+        self.assertEqual(len(z), 6)
+        self.assertEqual(d.min_reject.sum(), 1)
+        self.assertEqual(d.nav.iloc[-1], d.nav.iloc[0])
+
 
 class DiagnosticsTests(unittest.TestCase):
+    def test_passive_capacity_and_held_quantity(self):
+        from passive import passive_exit, decision, single_lot
+        from panel import VOLUME
+        from types import SimpleNamespace
+        import pandas as pd
+
+        a, _ = tiny()
+        b = SimpleNamespace(valid=True, reject=False, queue=True)
+        quote = [0.0, 10.0, 100.0, 10.1, 100.0]
+        a.tape[1, 2, VOLUME] = 2000
+        available = decision(
+            True, b, quote, 1, 2, 1.0, 25.0, a.tape[1, 1], a.tape[1, 2]
+        )
+        self.assertEqual(available, ("fill", 5, 2, 10.0))
+        a.fund[1, 1] = [0.01, 0.0]
+        a.tape[1, 62, VOLUME] = 1000
+        a.tape[1, 63, :2] = [12.0, 11.0]
+        x = passive_exit(a.tape, a.mark, a.fund, 1, 1, 10.0, 1.0, 2, 2, 60)
+        self.assertEqual(x["retry"], 1)
+        self.assertAlmostEqual(x["net"], 1.0 - 0.2 - 0.0002 * 20 - 0.0012 * 21)
+        b.reject = True
+        self.assertEqual(
+            decision(True, b, quote, 1, 2, 1.0, 25.0, a.tape[1, 1], a.tape[1, 2])[0],
+            "post_reject",
+        )
+        orders = pd.DataFrame(
+            dict(
+                day=[1] * 4,
+                rank=[6] * 4,
+                minute=[2, 62, 77, 137],
+                retry=[0, 0, 1, 0],
+                net=[-1, 12, -2, 45],
+            )
+        )
+        self.assertEqual(single_lot(orders, 60), (2, -3.0))
+
+    def test_official_calendar_dst_and_conflicts(self):
+        from macro import parse_clock
+        import pandas as pd
+
+        for date, name, h in [
+            ("2026-01-09", "January 9, 2026", 13),
+            ("2026-07-02", "July 2, 2026", 12),
+        ]:
+            text = "Transmission is embargoed until 8:30 a.m. (ET) " + name
+            utc, status = parse_clock(text, pd.Timestamp(date))
+            self.assertEqual(status, "confirmed")
+            self.assertEqual((utc.hour, utc.minute), (h, 30))
+            self.assertEqual(
+                parse_clock(text, pd.Timestamp("2025-01-01"))[1], "date_conflict"
+            )
+
     def test_block_calendar(self):
         from inference import block_sums
 
