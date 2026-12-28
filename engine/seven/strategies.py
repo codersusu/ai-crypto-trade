@@ -74,8 +74,9 @@ def entry_cap(m,plan):
     return i,np.ascontiguousarray(w,dtype='d')
 class Research:
     """One venue, one opportunity set. The manager only receives aggregate statistics."""
-    def __init__(self,m,pool='base',members=None,partner=None,source=None,aliases=True,check_basis=True,cap_filter=True):
+    def __init__(self,m,pool='base',members=None,partner=None,source=None,aliases=True,check_basis=True,cap_filter=True,stable_ties=True):
         self.m=m;self.pool=pool
+        self.stable_ties=stable_ties
         idx=m.idx;self.idx=idx
         liq,allow=top(m,pool)
         if not cap_filter:allow.loc[:,:]=True
@@ -178,6 +179,11 @@ class Research:
         self.plans['bitcoin']=(np.full((m.t,1),m.sc.columns.get_loc('BTC'),dtype='i'),
                   np.ascontiguousarray(.60*a.btc100.to_numpy(dtype='d')[:,None]))
         order=weak_order(m,u)
+        if self.stable_ties:
+            # Compare normalized rank sums at a common precision before the
+            # existing stable sort. Never round a price, weight, quantity or payment.
+            order=np.round(order,12)
+            u.s['spotMix']=np.round(u.score('spotMix'),12)
         for style,settings in [('core',Plan(long='spotMix')),('flow',Plan())]:
             leg=u.plan(settings)
             self.plans[style+'_14']=leg
@@ -188,6 +194,7 @@ class Research:
         mom=col((p.shift(2)/p.shift(32)-1.).values,ids)
         rev=col((1.-p/p.shift(5)).values,ids)
         carry=col((-m.fr.rolling(7).mean()).values,ids)
+        if self.stable_ties:carry=np.round(carry,12)
         self.plans['momentum']=qpair(mom,u.ok,ids,6,7,m)
         self.plans['reversal']=qpair(rev,u.ok,ids,6,3,m)
         self.plans['funding']=qpair(carry,u.ok,ids,6,3,m,positive=True)

@@ -78,7 +78,13 @@ class Allocator:
         top=v.max(axis=1)
         win=v.argmax(axis=1)
         act=(top>=.60)&(top>=b+.05)
-        reserve=np.where(self.danger,.30,np.where(np.maximum(b,top)<.50,.15,0.))
+        low=np.maximum(b,top)<.50
+        if self.r.stable_ties:
+            # Avoid 0.5999999999999999 and 0.6 leading to different decisions.
+            win=v.round(12).argmax(axis=1)
+            act=(top.round(12)>=.60)&((top-b).round(12)>=.05)
+            low=np.maximum(b,top).round(12)<.50
+        reserve=np.where(self.danger,.30,np.where(low,.15,0.))
         if rule=='positioning':
             assert self.oi is not None
             a=self.r.indicators

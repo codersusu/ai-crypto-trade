@@ -37,6 +37,27 @@ def locked():
             assert ((p.iloc[:,1:-1]>1.e-10).sum(axis=1)<=1).all()
     x=read('realized_budgets')
     match(x[LEGS].sum(axis=1),1.)
+def arithmetic_checks():
+    d=read('signal_check')
+    assert d.days.sum()==2190 and d.year.is_unique
+    assert d.drop(columns=['year','days']).abs().max().max()<1.e-8
+    z=read('calendar_check',parse_dates=['signal','trade'])
+    assert z.signal.equals(pd.Series(pd.date_range('2020-12-28','2026-12-26',freq='W-MON')))
+    assert (z.trade-z.signal).eq(pd.Timedelta(days=2)).all()
+    assert z.max_difference.max()<1.e-10
+    r=read('rate_rounding')
+    keys=set(read('strategies').name)
+    assert set(r.item)==keys|{'r_fee_persist','r_fee_gap'} and r.item.is_unique
+    assert r.loc[r.item.isin(keys),'days'].sum()==0
+    w=read('windows_days.csv.gz').query('cap==100').set_index(['name','start']).sort_index()
+    t=read('tie_starts.csv.gz').rename(columns={'date':'start'}).set_index(['name','start']).sort_index()
+    assert t.index.is_unique and len(t)==1467*8
+    match(t.new_cagr,w.loc[t.index,'cagr'])
+    a=read('tie_changes').set_index('name').sort_index()
+    match(a.old_median,t.old_cagr.groupby(level=0).median())
+    match(a.new_median,t.new_cagr.groupby(level=0).median())
+    match(a.affected,(abs(t.new_cagr-t.old_cagr)>1.e-9).groupby(level=0).sum())
+    print('Independent rankings',d.days.sum(),'days and',len(z),'weekly allocations')
 def same_as_base(s,d):
     assert not d.duplicated(KEY).any() and len(d)>0
     q=d.merge(s,on=KEY,how='left',validate='one_to_one',suffixes=['','_s'])
@@ -136,7 +157,7 @@ def accounting(s):
     match(check.debited,check.pay)
     print('Ledger paths',len(x),'max NAV deviation',float(x.error_nav.max()))
 def transfer_and_timing(s,partial):
-    for path,expr in [('data_bridge','stage=="basis_check"'),('pools.csv.gz','pool=="base" and test=="base"'),
+    for path,expr in [('data_bridge','stage=="stable_ties"'),('pools.csv.gz','pool=="base" and test=="base"'),
                      ('order_limits.csv.gz','condition=="base"'),('weekdays.csv.gz','weekday==0'),('shifts.csv.gz','shift==0')]:
         same_as_base(s,read(path).query(expr))
     assert len(read('pairs'))==53*9
@@ -426,6 +447,6 @@ def main(partial=False):
     accounting(s)
     transfer_and_timing(s,partial)
     if not partial:
-        capacity_checks();forks();decomposition(s);extended();overview(a)
+        arithmetic_checks();capacity_checks();forks();decomposition(s);extended();overview(a)
     print('Published table checks passed')
 if __name__=='__main__':main('--partial' in sys.argv)

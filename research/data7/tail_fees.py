@@ -45,7 +45,8 @@ def report():
        missing=('missing','sum'),rate_error=('rate_error','sum'),price_error=('price_error','sum'),large=('large','sum'))
     q.to_csv(result/'tail_rates.csv')
     print(q.sum().to_dict(),flush=True)
-    daily=pd.read_csv(IN/'rules.csv',na_filter=False).query('side=="perp"')
+    daily=pd.read_csv(IN/'rules.csv',na_filter=False).query('side=="perp"').copy()
+    daily.onboard=pd.to_numeric(daily.onboard,errors='raise').astype('int64')
     jup=daily[daily.symbol=='JUP'].iloc[0].onboard
     fresh=x[x.symbol=='JUP'].time.min()
     assert fresh==f.loc[f.symbol=='JUP','time'].min() and jup<fresh and jup//DAY+1==fresh//DAY

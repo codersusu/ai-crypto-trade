@@ -23,7 +23,7 @@
 <select class="form-select" id="seven-period"><option value="late">2025-01-01</option><option value="post">2024-01-01</option><option value="whole">2021-01-01</option></select>
 </label>
 <label class="form-label">显示指标
-<select class="form-select" id="seven-chart"><option value="0">周末净值（USDT）</option><option value="1">周内最深回撤</option><option value="2">周均实际总敞口</option></select>
+<select class="form-select" id="seven-chart"><option value="0">每周期末净值（USDT）</option><option value="1">周内最深回撤</option><option value="2">周均实际总敞口</option><option value="3">周均实际空头占比</option></select>
 </label>
 </div>
 <div class="sv-list text-small" id="seven-legend"></div>
@@ -33,6 +33,7 @@
 <input id="seven-time" class="form-range" type="range" min="0" max="1" value="1" aria-label="所选周的最后一天">
 </label>
 <div class="sv-list text-small" id="seven-readings"></div>
+<div class="sv-budgets text-small"><span class="text-muted" id="seven-decision"></span><span id="seven-scores"></span></div>
 <div class="sv-budgets text-small"><span class="text-muted">当周经理预算</span><span id="seven-budget"></span></div>
 <div aria-live="polite" class="text-small" id="seven-status"></div>
 <table class="table table-sm">
@@ -51,7 +52,7 @@ const labels=['动态经理','固定分配','订单流核心','核心＋广度�
 const brief=['动态','固定','核心','广度'];
 const sleeves=['订单流','趋势','动量','反转','资金费','低波现货','BTC','弱市做空','现金'];
 const dash=['','6 4','2 3','10 3 2 3'];
-const names=['净值','最深回撤','平均实际总敞口'];
+const names=['净值','最深回撤','平均实际总敞口','平均实际空头占比'];
 const ink=i=>'var(--viz-series-'+(i+1)+')';
 const fmt=(n,d=2)=>Number(n).toLocaleString('zh-CN',{maximumFractionDigits:d,minimumFractionDigits:d});
 const pct=v=>(v>0?'+':'')+fmt(v)+'%';
@@ -65,7 +66,7 @@ const readState=()=>{
 };
 function restore(state){
  const s=state?.modelContent;
- if(!s||!data[s.cap]?.[s.period]||!['0','1','2'].includes(String(s.metric)))return;
+ if(!s||!data[s.cap]?.[s.period]||!['0','1','2','3'].includes(String(s.metric)))return;
  cap.value=s.cap;period.value=s.period;metric.value=s.metric;
  render(true);
  const pos=bundle.dates.indexOf(s.date);
@@ -85,6 +86,9 @@ function select(index){
  slot.setAttribute('aria-valuetext',bundle.dates[index]);
  get('week').textContent=names[mt]+(mt===0?'（USDT）':'');
  get('readings').innerHTML=series.map((v,i)=>'<span class="sv-key">'+line(i)+brief[i]+' '+fmt(v[index],mt===0?2:1)+(mt===0?'':'%')+'</span>').join('');
+ const [date,core,leg,score,up,breadth]=bundle.signals[index];
+ get('decision').textContent=date+' 决策 · BTC '+(up?'高于':'不高于')+'百日线 · 广度 '+fmt(breadth,1)+'%';
+ get('scores').textContent='适合度（满分 100） · 核心 '+fmt(core,1)+' · 备选最高 '+sleeves[leg]+' '+fmt(score,1);
  get('budget').textContent=bundle.focus[index].map((v,i)=>v>0?sleeves[i]+' '+fmt(v,v%1?1:0)+'%':'').filter(Boolean).join('　');
  const cursor=get('hair');
  cursor.setAttribute('x1',x);cursor.setAttribute('x2',x);
@@ -132,7 +136,7 @@ function render(reset=false){
  fig.setAttribute('aria-label',names[mode]+'周度走势，'+period.selectedOptions[0].text+' 起，初始 '+cap.value+' USDT');
  get('results').innerHTML=bundle.summary.map((v,i)=>'<tr><td>'+tag(i)+'</td><td class="text-end">'+pct(v[0])+'</td><td class="text-end">'+fmt(v[1])+'%</td><td class="text-end sv-secondary">'+fmt(v[2],1)+'%</td></tr>').join('');
  get('status').textContent='所选区间 · 日末账户统计';
- get('note').textContent='每周三至下周二汇总。总敞口为现货及合约多空名义价值绝对值之和除以净值。'+(period.value==='whole'?'固定组采用 2021–23 年平均预算，开发段仅供描述。':'固定组沿用 2021–23 年平均预算。');
+ get('note').textContent='周三至下周二 · 日末敞口占净值比例 · 总敞口含现货与合约多空绝对值。'+(period.value==='whole'?'固定组采用 2021–23 年平均预算，开发段仅供描述。':'固定组沿用 2021–23 年平均预算。');
  select(chosen);
 }
 function inspect(evt){

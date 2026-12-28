@@ -17,7 +17,7 @@ python3 research/data7/tail_fees.py
 python3 research/data7/extremes.py
 python3 research/data7/provenance.py
 python3 engine/seven/freeze.py
-for task in suite ledger limits complement breadth weekly timing fee_study carry bridge robustness pools hourly portability
+for task in rebuild suite ledger limits complement breadth weekly timing fee_study carry bridge robustness pools hourly portability
 do
   printf '%s\n' "Round 7  $task"
   python3 "engine/seven/$task.py"
