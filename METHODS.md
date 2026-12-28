@@ -187,3 +187,11 @@ python3 engine/seven/chart.py
 **追溯数据**　[公开档案格式](https://github.com/binance/binance-public-data)、[资金费接口](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Get-Funding-Rate-History)、[标记价接口](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Mark-Price-Kline-Candlestick-Data)和[本轮来源索引](research/data7/download_index.csv.gz)可用于追溯。索引中的空哈希表示对应请求没有档案。相同文件可被不同审计步骤使用，不能简单相加当成独立数据源。原始记录可能被交易所回补或修订。重取请另开副本，勿覆盖冻结文件。
 
 **程序入口**　[原始成交与 K 线判定](research/data7/consensus.py)、[面板组装](research/data7/assemble.py)、[策略](engine/seven/strategies.py)、[预算分配](engine/seven/allocator.py)、[时点锁定](engine/seven/freeze.py)、[单账户交易](engine/seven/simulate.py)、[周度同户对照](engine/seven/weekly.py)、[小时成交与风险](engine/seven/hourly.py)、[换池](engine/seven/pools.py)、[持仓与资金费](engine/seven/fee_study.py)均可单独阅读。新版调用之前的净仓和执行内核。主计算比较九份代码的摘要，以及截到各年末时的目标与信号，完整序列必须保留相同的历史前缀。该检查能发现将来数据改写历史的程序错误，无法消除事后看过市场历史、静态合约规格及交易所回补带来的偏差。
+
+### 第七轮的最终成交与维保复查
+
+完整报告前追加两项执行核查。只用已发布的信号、参数、市场数据和账户，不改动基础筛选。以下核查不参与选取赢家。
+
+- 复核 792 条基础日线、三组各 297 条日线压力及 225 条小时路径的全部普通订单。每条路径从零累加各币成交数量，含特殊退出。按先后检查时点、价格范围、步长、最低金额、最大数量、反手先平旧仓、成交容量与基础成本区间。路径覆盖重叠时段，不视为独立交易样本。特殊退出无法核实成交价格，按既定假设记账。
+- 在原先逐时检查的 126 条路径之外，覆盖同样测试矩阵中的其余 99 条小时路径。另对 core、core_broad、focus、core_14broad，三档本金和 whole、post、late 三段，沿用日线中已有的 guard 对照重放 36 条小时路径。每个空头的目标上限为开盘净值扣除现有和目标现货市值较大者之后的 5%，最低可用净值为零。减空时若当日可用额度充足则向上取整至数量步长，最多平完现有仓位。该规则约束计划中的加仓，价格跳动和成交不足仍可使实际敞口突破上限。
+- 使用与原来相同的资金费时点、盘中维保和挤空算法。冻结的逐小时标记价包只取了原始审计需要的合约日。扩展核查中若缺标记价，全日使用当日最不利标记极值，另列缺失单元和占比。该保守检查不能补回真实小时行情。特殊退出、没有合约持仓、缺少成交小时或出现亏空都单独记录。只检验既有风险限制，不另选百分比或更换底层持仓信号。
