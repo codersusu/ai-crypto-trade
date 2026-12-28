@@ -398,6 +398,80 @@ class FeatureTests(unittest.TestCase):
         self.assertFalse(matches("Binance Will Delist Margin Pairs on 2022-05-04")[1])
 
 
+class OrderAuditTests(unittest.TestCase):
+    def test_clock_refuses_late_input(self):
+        from clock_audit import replay
+
+        a, s = tiny()
+        s[0, 0] = 1
+        a.tape[1, 1, 3] = 2100
+        base, z = replay(a, s, 60, 0, 2)
+        self.assertEqual(len(z), 0)  # too little last-minute volume
+        buffered, e = replay(a, s, 60, 0, 2, "buffered")
+        self.assertEqual(e.iloc[0].request, 5.0)
+        self.assertEqual(e.iloc[0].signed_qty, 2.1)
+        self.assertEqual(buffered.below_after_fill.sum(), 1)
+        strict, rejected = replay(a, s, 60, 0, 2, "strict_fill")
+        self.assertEqual(strict.submitted.sum(), 1)
+        self.assertEqual(len(rejected), 0)
+
+    def test_two_engines_with_inventory(self):
+        from clock_audit import replay, compare, CHECKS, COLUMNS
+
+        a, s = tiny()
+        rng = np.random.default_rng(128)
+        s[:, :12] = rng.choice([-1, 0, 1], (len(s), 12), p=[0.12, 0.76, 0.12])
+        a.tape[:, :, 3] = rng.uniform(100, 11000, size=a.tape.shape[:2])
+        a.tape[:, :, 0] = rng.uniform(9.8, 10.2, size=a.tape.shape[:2])
+        a.mark[:, :, 3] = rng.uniform(9.8, 10.2, size=a.mark.shape[:2])
+        a.fund[:, ::4, 0] = 0.0002
+        a.fund[:, ::4, 1] = 1.0
+        a.ranks[1] = np.roll(a.ranks[1], 3)
+        for minutes in (15, 60, 240):
+            d, z = a.run(s, minutes, stop=2, log=True)
+            out, obs = replay(a, s, minutes, 0, 2)
+            self.assertLess(compare(d, out, CHECKS, minutes), 1e-8)
+            self.assertLess(compare(z, obs, COLUMNS, minutes), 1e-8)
+
+    def test_taker_fill_then_fallback(self):
+        from arrival import ticket
+
+        a, s = tiny()
+        snap = np.tile([0.0, 10.0, 10.0, 10.1, 10.0], (4, 96, 1))
+        good = np.ones((4, 96), dtype=bool)
+        snap[1, 1] = [0.0, 11.0, 2.0, 11.1, 10.0]
+
+        def take(d):
+            return ticket(a.tape, a.mark, a.fund, 1, 1, 2, 15, 0.1, 25.0, d, snap, good)
+
+        z = take(1.0)
+        self.assertEqual(z["quote_exit"], 22.0)
+        self.assertEqual(z["retry"], 1)
+        self.assertEqual(z["fallback"], 30.0)
+        self.assertAlmostEqual(z["net"], 1.5 - (50.5 + 22) * 0.0005 - 30 * 0.0012)
+        self.assertAlmostEqual(z["modeled"], -0.12)
+        self.assertEqual(take(0.5)["fallback"], 40.0)
+        # A missing future quote must never disqualify an actual entry.
+        good[1, 1] = False
+        self.assertEqual(take(1.0)["entry"], z["entry"])
+        self.assertEqual(take(1.0)["fallback"], 50.0)
+        good[0, 0] = False
+        self.assertEqual(take(1.0)["entry"], 0.0)
+
+    def test_taker_short_direction(self):
+        from arrival import ticket
+
+        a, s = tiny()
+        snap = np.tile([0.0, 9.9, 10.0, 10.0, 10.0], (4, 96, 1))
+        good = np.ones((4, 96), dtype=bool)
+        snap[1, 4] = [0.0, 9.0, 10.0, 9.1, 10.0]
+        a.fund[1, 1, 0] = 0.001
+        v = ticket(a.tape, a.mark, a.fund, 1, -1, 2, 60, 0.1, 25.0, 1.0, snap, good)
+        self.assertAlmostEqual(v["net"], 4 + 0.05 - 0.0005 * (49.5 + 45.5))
+        self.assertAlmostEqual(v["funding"], 0.05)
+        self.assertEqual(v["retry"], 0)
+
+
 class MembershipTests(unittest.TestCase):
     def test_only_past_availability(self):
         import pandas as pd
