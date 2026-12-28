@@ -168,21 +168,23 @@
 ### 第七轮的两项末期审计
 
 1. **未决数据引起的路径差异。** 这是看到经理对屏蔽未决主动额特别敏感后增加的解释性检查。用相同的价格、结算、费用与每个起点的本金，只切换经理预算、只切换底层策略目标，或同时切换两者。记录组合目标最初与最后不同的交易日，以及目标重新一致之后的净值差异。另做去掉最低额与离散步长的纯诊断对照。这个对照继续计价差和费用，不能作为替代下单方式。见[未决数据影响](results/round7/conflict_trace.csv)和[每日账户](results/round7/conflict_paths.csv.gz)。
-2. **全平数量。** 预演中把无限细分数量近似成0.00000001 个币。在合约单价很低、持有单位很多时，把已有仓位折算为金额再除以价格、步长并向下取整，有时少平一个极小单位。残留头寸可能挡住下一笔反向开仓。旧实现保存在 [9891d51](https://github.com/codersusu/ai-trade-lab/commit/9891d51)。第三个改动的锁定文件是执行程序。目标为全平、当日剩余额度足够时直接按持仓数量平仓，不再取整两次。若小时上限更严，仍按可成交量向下取整。现货最低单、部分成交、一笔反手先平旧仓的规则不变。无步长诊断改为直接按连续数量计算，不再用极小步长代替。用手算反手和额度不足的反例验证，再对照修正前后的[执行结果](results/round7/close_precision.csv)。交易信号和策略预算的三个历史截面均与本次平仓修正前完全一致。
+2. **全平数量。** 预演中把无限细分数量近似成 0.00000001 个币。在合约单价很低、持有单位很多时，把已有仓位折算为金额再除以价格、步长并向下取整，有时少平一个极小单位。残留头寸可能挡住下一笔反向开仓。旧实现保存在 [9891d51](https://github.com/codersusu/ai-trade-lab/commit/9891d51)。执行程序是九份原锁定文件中第三份修正过的文件。目标为全平、当日剩余额度足够时直接按持仓数量平仓，不再取整两次。若小时上限更严，仍按可成交量向下取整。现货最低单、部分成交、一笔反手先平旧仓的规则不变。无步长诊断改为直接按连续数量计算，不再用极小步长代替。用手算反手和额度不足的反例验证，再对照修正前后的[执行结果](results/round7/close_precision.csv)。交易信号和策略预算的三个历史截面均与本次平仓修正前完全一致。
 
 ### 第七轮复算索引
 
 **只看结论**　从[审阅表](results/round7/review.csv)开始。whole 为 2021 年初起的连续账户，post 和 late 分别在 2024 年初、2025 年初以给定本金开新账户，均截至 2026-12-26。年化按本金与末值的比率取 365 除以实际天数次幂再减一。dd 按亏损幅度填正数。daily_median 是 1,467 个 720 日持有期的中位数，rolling_median 是 49 个月初账户的中位数。screen 是[基础筛选](results/round7/decision.csv)，只覆盖原先约定的三个条件，不包括后续迁移和完整压力检验。空格表示未做该项或数学上无定义。
 
-**复核公开结果**　在仓库根目录安装 requirements.txt 所列版本后运行下列命令。第一条需要 g++ 及可加载临时共享库的环境。后两条只读取仓库里的程序及公开结果，不需要下载行情。最后一条生成本地自包含图表 results/round7/manager.html。
+**复核公开结果**　在仓库根目录安装 requirements.txt 所列版本后运行下列命令。部分检查需要 g++ 及可加载临时共享库的环境。下列命令只读取仓库里的程序及公开结果，无需下载行情。最后一条生成可离线打开的图表 results/round7/manager.html。
 
 ```bash
 python3 engine/seven/check_engine.py
 python3 engine/seven/verify.py
+python3 engine/seven/audit_margin.py --check
+python3 engine/seven/guard_check.py --check
 python3 engine/seven/chart.py
 ```
 
-**重新生成订单**　用本轮离线包，在一份可写副本里执行 `bash reproduce7.sh`。开头按三个 SHA-256 清单验证输入。三份清单分别覆盖主市场、第二交易所及补充核对资料。脚本从冻结的日线、资金费、小时数据和成交校验统计重建面板，按实际结算逐笔记账。独立引擎检查和所有结果文件会写回本地。不需要交易所密钥。离线包保留用于重算的输入，并未打包所有原始逐笔档。输入摘要验证文件一致性，不证明交易所历史数据绝对正确。
+**重新生成订单**　用本轮离线包，在一份可写副本里执行 `bash reproduce7.sh`。开头按三个 SHA-256 清单验证 114 个输入文件。三份清单分别覆盖主市场、第二交易所及补充核对资料。脚本从冻结的日线、资金费、小时数据和成交校验统计重建面板，按实际结算逐笔记账。独立引擎检查和所有结果文件会写回本地。如果还要单独检查 1,908 条路径的全部普通订单，在脚本完成后运行可选的 `python3 engine/seven/audit_fills.py`。不需要交易所密钥。离线包保留用于重算的输入，并未打包所有原始逐笔档。输入摘要验证文件一致性，不证明交易所历史数据绝对正确。
 
 **追溯数据**　[公开档案格式](https://github.com/binance/binance-public-data)、[资金费接口](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Get-Funding-Rate-History)、[标记价接口](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Mark-Price-Kline-Candlestick-Data)和[本轮来源索引](research/data7/download_index.csv.gz)可用于追溯。索引中的空哈希表示对应请求没有档案。相同文件可被不同审计步骤使用，不能简单相加当成独立数据源。原始记录可能被交易所回补或修订。重取请另开副本，勿覆盖冻结文件。
 
@@ -197,3 +199,9 @@ python3 engine/seven/chart.py
 - 使用与原来相同的资金费时点、盘中维保和挤空算法。冻结的逐小时标记价包只取了原始审计需要的合约日。扩展核查中若缺标记价，全日使用当日最不利标记极值，另列缺失单元和占比。该保守检查不能补回真实小时行情。特殊退出、没有合约持仓、缺少成交小时或出现亏空都单独记录。只检验既有风险限制，不另选百分比或更换底层持仓信号。
 
 **补足已有风控对照的验证。** 初步复查中 100 USDT 的 core 在 guard 下，连续与 2025 年开始的小时路径均超过 50%。因此补齐以下对照，不提升为事前假设。对相同四个方案和三档资金，检验日线及小时版各 49 个 720 日月初起点。100 USDT 另看全部 1,467 个日线起点。日线再核对双倍摩擦加延迟、收款减半、剔除上一轮四币和成熟池。不试新的限额、不选最优日期、不重排策略。核对完这组条件后，即使某一子段看好也按计划停止。扩展维保的初始检查共有 637,512 个重复计数的小时单元退回日内极值，将再以现有交易所原档核对这些小时，保留扩展前后的对照。
+
+**核查结果与字段。** [逐时复查](results/round7/hour_margin.csv)中，initial_ 开头的字段保留只用第一批标记价时的保守结果，不带前缀的字段使用补齐的小时价。coverage 为实际小时覆盖率，spot_only 代表只有现货，无法计算合约维保。原有 126 条风险重建与补充复核按账户逐一核对。额外的 risk_bounds.npz 是离线包第 114 个输入，仅供风险复核，没有改动原有 113 个输入文件。补充标记价按[原始档案处理程序](research/data7/risk_hours.py)核对，来源在[本次补查](research/data7/risk_sources.csv)及原月档索引中。只有在另外保留月档等原始缓存的环境才可重跑这一步。离线重放不依赖这些缓存。
+
+[限额压力](results/round7/guard_stress.csv)的 base、joint、half、exclude4、mature 均按日线成交，hourly 对应分小时成交。[限额重启](results/round7/guard_restarts.csv.gz)中 freq 表示入场日期的间隔，fills 表示成交粒度，持有期始终为 720 日。days_with_short 取收盘时有空头的天数。重启表的 hit500 仍用日末仓位检验，不能与连续账户的逐小时挤空触线天数混用。
+
+**实现位置。** [订单检查](engine/seven/audit_fills.py) · [逐时复核](engine/seven/audit_margin.py) · [限额重启](engine/seven/guard_check.py) · [最初追加核对的边界](https://github.com/codersusu/ai-trade-lab/commit/aa2c6a1) · [看到初始结果后补足的检查](https://github.com/codersusu/ai-trade-lab/commit/b5728c1)

@@ -1,0 +1,5 @@
+panel,records,symbols,gaps_gt_1day,zero_removed,no_mark,basis_gt10,inactive,mark_missing,gap_gt8h,outside,max_fee
+perp,341807,492,0,0.0,0.0,0.0,,,,,
+marks,341808,492,0,,,,,,,,
+spot,265055,349,1,270.0,,,,,,,
+rates,1866475,492,2,,,,1152.0,12.0,2.0,0.0,0.05
