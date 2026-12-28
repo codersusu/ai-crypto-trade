@@ -59,6 +59,7 @@ def legs(sig, hold, offset=2, lag=0):
         dict(
             slot=slots,
             day=slots // 96,
+            end_day=(t + hold) // 1440,
             rank=j + 1,
             side=side,
             symbol=z.symbol.values[row],
@@ -118,35 +119,50 @@ def events(name):
     h = HORIZONS.get(name, 60)
     for hold in [15, 60, 240]:
         a = legs(x, hold, offset=0 if name == "IRON" else 2)
-        for period, g in [
-            ("whole", a),
-            ("early", a[a.day < ML_START]),
-            ("validation", a[(a.day >= ML_START) & (a.day < LATE)]),
-            ("late", a[a.day >= LATE]),
+        for period, lo, hi in [
+            ("whole", 0, D),
+            ("early", 0, ML_START),
+            ("validation", ML_START, LATE),
+            ("late", LATE, D),
         ]:
-            for side, b in [
-                ("both", g),
-                ("long", g[g.side == 1]),
-                ("short", g[g.side == -1]),
+            # Exclude an evaluation that would have to borrow an exit price
+            # from a later period. Keep the untruncated count for transparency.
+            g = a[(a.day >= lo) & (a.end_day < hi)]
+            signals = x[lo * 96 : hi * 96]
+            for side, b, total in [
+                ("both", g, np.count_nonzero(signals)),
+                ("long", g[g.side == 1], np.sum(signals > 0)),
+                ("short", g[g.side == -1], np.sum(signals < 0)),
             ]:
+                assert total >= len(b)
                 out.append(
-                    dict(rule=name, hold=hold, period=period, side=side, **summarize(b))
+                    dict(
+                        rule=name,
+                        hold=hold,
+                        period=period,
+                        side=side,
+                        before_boundary=total,
+                        crosses_end=total - len(b),
+                        **summarize(b),
+                    )
                 )
+            if hold == h:
+                xday = (
+                    g[g.valid]
+                    .groupby("day")
+                    .agg(
+                        n=("net_bp", "size"),
+                        first=("first_bp", "mean"),
+                        price=("price_bp", "mean"),
+                        fund=("fund_bp", "mean"),
+                        net=("net_bp", "mean"),
+                    )
+                )
+                xday["date"] = CAL[xday.index]
+                xday["rule"] = name
+                xday["period"] = period
+                dates.append(xday.reset_index(drop=True))
         if hold == h:
-            xday = (
-                a[a.valid]
-                .groupby("day")
-                .agg(
-                    n=("net_bp", "size"),
-                    first=("first_bp", "mean"),
-                    price=("price_bp", "mean"),
-                    fund=("fund_bp", "mean"),
-                    net=("net_bp", "mean"),
-                )
-            )
-            xday["date"] = CAL[xday.index]
-            xday["rule"] = name
-            dates.append(xday.reset_index(drop=True))
             a.to_parquet(CACHE / f"leg_{name}.parquet", index=False)
     y = pd.DataFrame(out)
     y.to_parquet(CACHE / f"event_{name}.parquet", index=False)

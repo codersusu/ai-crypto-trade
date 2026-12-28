@@ -84,12 +84,14 @@ def inference(names):
             assert np.isfinite(nav).all() and (nav > 0).all()
             r = np.diff(np.log(np.vstack([np.full(len(members), 1000.0), nav])), axis=0)
             a = (
-                event.pivot(index="date", columns="rule", values="net")
+                event[event.period == p]
+                .pivot(index="date", columns="rule", values="net")
                 .reindex(index=ds, columns=members)
                 .values
             )
             b = (
-                event.pivot(index="date", columns="rule", values="first")
+                event[event.period == p]
+                .pivot(index="date", columns="rule", values="first")
                 .reindex(index=ds, columns=members)
                 .values
             )

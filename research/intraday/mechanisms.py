@@ -20,10 +20,11 @@ def feature(k):
 
 
 def sample_sets(x):
+    last = x["end_day"] if "end_day" in x else x.day
     return [
         ("whole", x),
-        ("early", x[x.day < ML_START]),
-        ("validation", x[(x.day >= ML_START) & (x.day < LATE)]),
+        ("early", x[last < ML_START]),
+        ("validation", x[(x.day >= ML_START) & (last < LATE)]),
         ("late", x[x.day >= LATE]),
     ]
 
