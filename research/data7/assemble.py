@@ -275,6 +275,8 @@ def audit_rules():
     pd.DataFrame(rows).to_csv(OUT/'rule_changes.csv',index=False)
 def read7file(name):return pd.read_csv(IN/name,na_filter=False)
 def run(preview=False):
+    # Reconciliation writes tape overrides before save() writes the first daily panel.
+    (LAB/'cache/round7').mkdir(exist_ok=True,parents=True)
     audit_rules()
     summary={};samples=[]
     for side in ['spot','perp']:
