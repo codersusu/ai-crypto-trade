@@ -257,3 +257,17 @@ python3 engine/seven/chart.py
 - [信号锁定](results/round8/lock.json) 保存程序摘要、两类币池的目标摘要和三次截断重算。`test8.py --history` 在小账户手算以外比较旧引擎。独立账本 [ledger8.py](engine/eight/ledger8.py) 从实际订单数量、时序和逐笔结算重建现金与净值。[小时审计](results/round8/hour_audit.csv.gz) 和 [风控轨迹](results/round8/margin_paths.csv.gz) 可与对应账户对照。
 - [结果目录](results/round8) 的 `decision.csv` 是四种情景的总表，`review.csv` 是每档本金的判定。`accounts.csv.gz` 可按版本、本金、时间段、交易路径、币池、资金费与摩擦条件查询。`restarts.csv.gz` 保存每个重启账户，`daily_pnl.csv.gz` 和 `by_asset.csv.gz` 给出分项归因。`orders.html` 是本地交互图。
 - [公开验算](engine/eight/verify8.py) 不依赖原始行情。`python3 engine/eight/verify8.py --hash` 同时核对[发布摘要](research/data8/outputs.sha256)。不同系统的压缩库或浮点运算可能改变文件字节，数值检查可以单独运行。复算步骤见 [README](README.md#复算)。
+
+### 第八轮的两项独立检查
+
+以下是完成主比较后的只读核查。它们不改变实验名单、目标、下单或原有 60 个结果文件。先用离线包跑过 `bash reproduce8.sh`，再在包内执行以下命令。
+
+```bash
+python3 engine/eight/reference8.py --all
+python3 engine/eight/market8.py > market8.csv
+```
+
+1. [独立下单重算](engine/eight/reference8.py) 使用相同的已锁定目标、合约规则和价格源，重新按时间计算资金费、开盘权益、取整、减仓、加仓与成交成本。另一个 Python 实现直接按昨日标记价到开盘、成交到开盘的差额、开盘到今日标记价核算盈亏。它不读取 C++ 的模拟仓位来产生订单，只在生成参考路径后与引擎输出逐笔比较。覆盖 25 种规则、3 档本金、两个起点、四种资金费和币池情景、标准和双倍摩擦加延迟两种执行方式。两套实现共享市场底表和冻结目标，所以一致性检验只针对订单与账本。
+2. [同池价格归因](engine/eight/market8.py) 仅拆分 1,000 USDT 下 24 个纯订单流版本，提供三个时段与四种情景的 288 行 CSV。每个交易日取 D 日在对应流动性池内、有完整 14 日信号且通过合约规格筛选的代码作为等权参照。参照再按实际头寸拆为三段。原有仓位当日减少的部分从前收标记价算到 01 时段成交均价，保留部分从前收标记价算到当日收盘标记价，增加部分从 02 时段成交均价算到当日收盘标记价。每段以实际起始名义金额带多空方向，乘该段参照池的等权价格涨跌。缺少任一端报价的参照合约以零收益保留在分母，单独记录数量。强制退出按旧标记价处理，成本仍由原账户承担。
+
+表内每一侧的 `net = ref + relative + funding`。`ref` 为同金额同时段的共同涨跌参照，`relative` 为原账户价格盈亏扣除该侧所有成本后相对于参照的差额，`funding` 为资金费净额。`log_` 前缀表示年化对数贡献，区间用同样的 90 日区块重采样。参照不计自身交易成本，也不模拟下单，只作会计拆分。市场敏感度不同、行业暴露、异步流动性和存续偏差仍可能影响差额。
