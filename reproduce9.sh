@@ -19,7 +19,7 @@ python3 research/data7/bounds.py compare
 python3 research/data7/sessions.py audit
 python3 research/data7/tail_fees.py
 python3 research/data7/extremes.py
-for step in lock accounts restarts audit monthly reference events placebo origins settlements squeeze unwind quality closeout omit comparison screen
+for step in lock accounts restarts audit monthly reference events placebo origins settlements squeeze unwind quality closeout omit comparison screen breakdown
 do
   printf '%s  %s\n' "$(date -u +%T)" "$step"
   python3 "engine/nine/${step}9.py"

@@ -2,7 +2,8 @@
 from lab9 import *
 from tape9 import hours
 from accounts9 import product,MAIN_FUNDS,checked_delay
-from reference8 import reference,signed_rates
+from reference8 import signed_rates
+from oracle9 import reference
 
 
 def main():
@@ -13,7 +14,7 @@ def main():
     count=fills=days=0
     # Secondary comparisons receive the same independent verification.
     selected=TRACK+('core_limit','replace_open','replace_limit','replace_guard','middle_open','young_open')
-    rows=[]
+    rows=[];exceptions=[]
     for fund in MAIN_FUNDS:
         rates=signed_rates(m,fund)
         with scenario(m,tape,fund):
@@ -39,6 +40,19 @@ def main():
                     step = m.rules[left[:,2].astype(int),1]
                     np.testing.assert_allclose((left[:,3]-right[:,3])/step,0.,atol=.0001)
                     np.testing.assert_allclose(left[:,4:],right[:,4:],atol=1.e-7,rtol=1.e-10)
+                    t=left[:,0].astype(int)
+                    col=left[:,2].astype(int)
+                    p=m.buf[0,t,col]
+                    order_min=np.maximum(5.,m.rules[col,0])
+                    border=(left[:,1]==2)&(abs(left[:,3])*p<order_min-1.e-8)
+                    if border.any():
+                        alt,_=reference(m,tape,rates,books[name],False,*SPANS[period],cap,lag,mult,strict=True)
+                        for pos in np.flatnonzero(border):
+                            exceptions.append(dict(name=name,fund=fund,period=period,lag=lag,mult=mult,
+                                date=m.idx[t[pos]].date(),symbol=m.symbol[col[pos]],quantity=left[pos,3],
+                                minimum=order_min[pos],open_price=p[pos],fill_price=left[pos,4],
+                                final=observed[-1,0],strict_final=alt[-1,0],
+                                gap=s['cagr']-((alt[-1,0]/cap)**(365./len(alt))-1.)))
                     count += 1
                     fills += len(j)
                     days += len(d)
@@ -47,6 +61,7 @@ def main():
                                 max_lots=np.max(abs(left[:,3]-right[:,3])/step)))
         print(fund,count,fills,days,worst,flush=True)
     write('reference.csv',rows)
+    write('boundary.csv',exceptions)
 
 
 if __name__=='__main__':

@@ -33,6 +33,37 @@ def synthetic(n=430):
     return m
 
 
+def fill_boundary():
+    from oracle9 import reference
+    m=object.__new__(Book)
+    m.t=3;m.n=1;m.s=0;m.insession=True
+    m.idx=pd.date_range('2026-01-01',periods=m.t)
+    m.rules=np.array([[5.,1.,3.e5,1.]])
+    m.buf=np.zeros((9,m.t,1))
+    m.buf[:5]=.3763
+    m.buf[2]=3.e6
+    m.symbol=['p.X']
+    pay=np.zeros((2,4,3,1))
+    tape=np.zeros((8,3,1))
+    tape[3]=130783.
+    plan=np.zeros((m.t,1),dtype='i'),np.full((m.t,1),-.06)
+    period=(m.idx[-1],m.idx[-1])
+    for px,expected in [(.38533,1),(.38,0)]:
+        tape[2]=px
+        target,order=reference(m,tape,pay,plan,False,*period,1000)
+        strict,_=reference(m,tape,pay,plan,False,*period,1000,strict=True)
+        actual=replay(m,plan,period,1000,tape=tape,gate=False,mode='array')
+        assert target[0,5]==actual[0,6]==expected and strict[0,5]==0
+        np.testing.assert_allclose(target[:,0],actual[:,0],atol=1.e-10,rtol=0.)
+        if expected:
+            assert order[0,3]==-13.
+    # An unqualified small order may not use future execution prices to pass.
+    plan[1][:]=-.00496
+    tape[2]=.39
+    v=reference(m,tape,pay,plan,False,*period,1000)[0]
+    assert v[0,5]==0 and replay(m,plan,period,1000,tape=tape,gate=False,mode='array')[0,6]==0
+
+
 def test():
     m=synthetic()
     r=Research(m)
@@ -92,4 +123,5 @@ def test():
 
 if __name__=='__main__':
     fixtures()
+    fill_boundary()
     test()
