@@ -1,0 +1,66 @@
+{
+  "basket": "f7aab24062b978c6dc7a67cb6033c98839ca76e1f779dcf960c328cba116e512",
+  "checks": {
+    "duration": {
+      "count": 6502,
+      "equal_days": 1935,
+      "gap": 0.12402745995423341,
+      "joins": 1.1295194508009154,
+      "log_size": 17.77570826135425,
+      "marked": 6,
+      "mature": 2376,
+      "overlap": 0
+    },
+    "paired": {
+      "count": 6502,
+      "equal_days": 524,
+      "gap": 1.5226544622425628,
+      "joins": 2.517162471395881,
+      "log_size": 17.708522687490717,
+      "marked": 6,
+      "mature": 94,
+      "overlap": 0
+    },
+    "replace": {
+      "count": 6502,
+      "equal_days": 2185,
+      "gap": 0.0,
+      "joins": 1.0064073226544623,
+      "log_size": 17.71522889172837,
+      "marked": 6502,
+      "mature": 2344,
+      "overlap": 6502
+    },
+    "seed0": {
+      "count": 6502,
+      "equal_days": 950,
+      "gap": 0.8073226544622426,
+      "joins": 1.779862700228833,
+      "log_size": 17.713291822131318,
+      "marked": 1895,
+      "mature": 807,
+      "overlap": 1798
+    },
+    "seed198": {
+      "count": 6502,
+      "equal_days": 936,
+      "gap": 0.8434782608695652,
+      "joins": 1.8123569794050343,
+      "log_size": 17.71647088058277,
+      "marked": 1713,
+      "mature": 700,
+      "overlap": 1616
+    },
+    "seed99": {
+      "count": 6502,
+      "equal_days": 918,
+      "gap": 0.8576659038901602,
+      "joins": 1.8320366132723112,
+      "log_size": 17.71494045673552,
+      "marked": 1480,
+      "mature": 710,
+      "overlap": 1377
+    }
+  },
+  "weights": "a7989bda9147ac0e99034cad628a84052a48e38c6f7af1d8a858c8ea168c1bfd"
+}
