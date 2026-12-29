@@ -151,8 +151,15 @@ def recover(kind):
     # If already repaired, re-play the same raw validation cases idempotently.
     j = gaps(kind)
     if index.exists():
-        j = sorted(set(j) | set(pd.read_csv(index).row))
-    pd.DataFrame(dict(row=j)).to_csv(index, index=False)
+        stored = pd.read_csv(index, parse_dates=False)
+        if {"symbol", "date"}.issubset(stored):
+            stored["date"] = pd.to_datetime(stored.date)
+            matched = z.reset_index(names="row").merge(
+                stored[["symbol", "date"]], on=["symbol", "date"], validate="one_to_one"
+            )
+            j = sorted(set(j) | set(matched.row))
+    # Row numbers change when a calendar date is appended for an exit.
+    z.iloc[j][["symbol", "date"]].to_csv(index, index=False)
     print("gaps", kind, len(j), flush=True)
     jobs = [
         (kind, (z.loc[i, "date"].strftime("%Y-%m-%d"), z.loc[i, "pair"]), True)

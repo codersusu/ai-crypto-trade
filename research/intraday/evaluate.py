@@ -7,7 +7,7 @@ import pandas as pd
 
 from archive import CACHE, TABLE
 from panel import CAL, D
-from replay import Account, SCENARIOS, signal
+from replay import Account, OUTAGES, SCENARIOS, signal
 from signals import HORIZONS, LATE, ML_START
 from accounting import reconstruct, check
 
@@ -164,6 +164,76 @@ def years(d):
     return out
 
 
+def recovery(a, rule, period, h, ep, z):
+    """Trace lots held for a simulated all-day outage, including assets dropped from rank."""
+    records = []
+    minute = z.minute.to_numpy(dtype=int)
+    ids = a.info[z.row.to_numpy(dtype=int), 1]
+    actions = z.action.to_numpy(dtype=int)
+    for date in OUTAGES:
+        start = CAL.get_loc(date) * 1440
+        resume = start + 1440
+        # The client cannot trade during an outage. Funding and compulsory
+        # settlements are exchange events and continue regardless.
+        assert not np.any((minute >= start) & (minute < resume) & (actions <= 2))
+        if ep.empty:
+            continue
+        affected = ep[(ep.start < start) & (ep.end >= start)]
+        for lot in affected.itertuples():
+            subset = z[
+                (ids == lot.symbol_id) & (minute >= lot.start) & (minute <= lot.end)
+            ]
+            assert subset.action.eq(1).sum() == 1
+            exits = subset[subset.action == 2]
+            assert not lot.terminal and len(exits) == lot.exit_fills
+            fees = subset.cost.sum()
+            close_usdt = (exits.signed_qty.abs() * exits.execution).sum()
+            net = np.sign(lot.qty) * (close_usdt - lot.entry_usdt) + lot.fund - fees
+            assert np.isclose(net, lot.net, rtol=0, atol=2e-7)
+            assert np.isclose(exits.signed_qty.sum(), -lot.qty, rtol=0, atol=1e-8)
+            previous = exits[exits.minute < start]
+            after = exits[exits.minute >= resume]
+            assert len(after) and lot.end >= resume
+            after_rows = after.row.to_numpy(dtype=int)
+            assert (
+                a.info[after_rows, 0] == after.minute.to_numpy(dtype=int) // 1440
+            ).all()
+            assert (a.z.symbol.values[after_rows] == lot.symbol).all()
+            reopened = int(after.minute.iloc[0])
+            assert reopened >= lot.start + h
+            receipts = subset[subset.action.eq(3)]
+            suspended = receipts[
+                (receipts.minute >= start) & (receipts.minute < resume)
+            ]
+            records.append(
+                dict(
+                    rule=rule,
+                    period=period,
+                    outage=date,
+                    symbol=lot.symbol,
+                    opened=CAL[0] + pd.Timedelta(minutes=int(lot.start)),
+                    planned=CAL[0] + pd.Timedelta(minutes=int(lot.start + h)),
+                    resumed=CAL[0] + pd.Timedelta(minutes=reopened),
+                    last_exit=CAL[0] + pd.Timedelta(minutes=int(lot.end)),
+                    delay_mins=int(lot.end - lot.start - h),
+                    ranked_on_exit=bool(a.z["rank"].iloc[after_rows[0]] >= 0),
+                    qty=lot.qty,
+                    already_closed=previous.signed_qty.abs().sum(),
+                    resumed_qty=after.signed_qty.abs().sum(),
+                    exit_fills=len(after),
+                    entry_usdt=lot.entry_usdt,
+                    exit_usdt=close_usdt,
+                    friction=fees,
+                    outage_settlements=len(suspended),
+                    outage_fund=suspended.flow.sum(),
+                    settlements=len(receipts),
+                    fund=lot.fund,
+                    net=lot.net,
+                )
+            )
+    return records
+
+
 def evaluate(a, name):
     then = time.monotonic()
     primary = signal(name)
@@ -174,6 +244,7 @@ def evaluate(a, name):
     base_paths = []
     annual = []
     events = []
+    resumptions = []
     for period, (first, stop) in periods(name).items():
         for label, case in SCENARIOS.items():
             if period == "validation" and label not in ("base", "joint"):
@@ -187,6 +258,8 @@ def evaluate(a, name):
                     a, primary, h, first, stop, case, d, z, check_stress=True
                 )
                 info.update(episode_summary(ep))
+                if case.outage:
+                    resumptions.extend(recovery(a, name, period, h, ep, z))
                 audits.append(dict(**key, **stat))
                 if label == "base":
                     if len(ep):
@@ -235,6 +308,7 @@ def evaluate(a, name):
     for key, frames in {
         "scenarios": pd.DataFrame(cases),
         "audits": pd.DataFrame(audits),
+        "resumption": pd.DataFrame(resumptions),
         "restarts": pd.DataFrame(resets),
         "daily": pd.concat(base_paths, ignore_index=True),
         "years": pd.DataFrame(annual),
@@ -273,7 +347,15 @@ def write_csv(a, label, compressed=False):
 
 
 def collate(names):
-    for k in ["years", "scenarios", "audits", "restarts", "daily", "trades"]:
+    for k in [
+        "resumption",
+        "years",
+        "scenarios",
+        "audits",
+        "restarts",
+        "daily",
+        "trades",
+    ]:
         a = combine(k, names)
         write_csv(a, k, k in ["daily", "trades"])
         if k == "audits":

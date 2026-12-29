@@ -1,0 +1,9 @@
+source,sample,observations,eligible,median_observed,median_matches,checked
+archive,flagged,2801,475,1708,1261,28
+archive,all,77760,75434,76667,76220,74987
+hourly,flagged,2801,564,1735,1310,140
+api,flagged,2801,2559,2706,2350,2203
+api,all,77760,76632,76971,76428,76089
+api_zip,flagged,2801,2594,2741,2385,2238
+api_zip,all,77760,77553,77700,77144,76997
+minute_crosscheck,flagged,2801,2711,2771,2346,2286

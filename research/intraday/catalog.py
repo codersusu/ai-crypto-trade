@@ -76,6 +76,11 @@ def discover(jobs):
         for x in info["symbols"]
         if x["symbol"].endswith("USDT")
     }
+    onboard = {
+        x["symbol"]: pd.to_datetime(x["onboardDate"], unit="ms")
+        for x in info["symbols"]
+        if x.get("onboardDate")
+    }
     known = {pair(s) for s in np.load(FROZEN)["symbol"]}
     symbols = sorted(addresses | known | set(types))
     records = []
@@ -90,6 +95,7 @@ def discover(jobs):
                     frozen=int(sym in known),
                     directory=int(sym in addresses),
                     current_type=types.get(sym, ""),
+                    snapshot_onboard_utc=onboard.get(sym, ""),
                     months=months,
                 )
             )

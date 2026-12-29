@@ -8,13 +8,12 @@ import subprocess
 import numpy as np
 import pandas as pd
 
-from archive import CACHE, HERE
+from archive import CACHE, HERE, OUTAGES
 from panel import CAL, D, N, calendar, panel
 from signals import HORIZONS
 from notices import eligible, exchange_times
 
 SRC = HERE / "replay.cpp"
-OUTAGES = ["2021-05-19", "2022-05-12", "2022-11-09", "2024-08-05", "2025-10-10"]
 P = ct.c_void_p
 Integer = ct.c_int
 R = ct.c_double

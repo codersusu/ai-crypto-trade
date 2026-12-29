@@ -10,8 +10,8 @@ import argparse
 import numpy as np
 import pandas as pd
 
-from archive import CACHE, SOURCE, TABLE, universe, pair, keys
-from catalog import fetch
+from archive import CACHE, SOURCE, TABLE, ROOT, universe, pair, keys
+from catalog import fetch, contracts, FROZEN
 from daily_check import api, matches, rolling
 from evaluate import OUT, periods, measure, write_csv
 from membership import DAYS, candidates, funding_keys, settlement_days, read_log, GZ
@@ -76,6 +76,86 @@ def evidence():
     return cols, base, x
 
 
+def identity_check(cross, cols, base):
+    """Explain apparent boundary crossings, never change the lagged universe.
+
+    The raw address check is retained. A fresh clock is supported here only
+    for an old and new identity, two matching public onboarding dates, a
+    positive-volume restart and an uninterrupted stretch of zero turnover.
+    """
+    snapshot = contracts().set_index("symbol")
+    old = pd.read_csv(
+        ROOT / "results/round7/listing_checks.csv",
+        usecols=["symbol", "onboard"],
+        keep_default_na=False,
+    ).set_index("symbol")
+    with np.load(FROZEN) as f:
+        names = set(f["symbol"])
+    candidates = cross[cross.in_old_data.eq(1) & cross.settlement_days.eq(7)].copy()
+    output = []
+    for symbol, g in candidates.groupby("pair"):
+        name = symbol.removesuffix("USDT")
+        row = snapshot.loc[symbol]
+        time = pd.to_datetime(row.snapshot_onboard_utc, errors="coerce")
+        other = (
+            pd.to_datetime(old.loc[name, "onboard"], errors="coerce")
+            if name in old.index
+            else pd.NaT
+        )
+        multiple = name in names and name + "@" in names
+        unique = g.drop_duplicates("signal")
+        prior = pd.NaT
+        zeros = 0
+        restarts = False
+        if pd.notna(time) and time.normalize() in DAYS:
+            q = base[:, cols.get_loc(symbol), 0]
+            idx = DAYS.get_loc(time.normalize())
+            before = np.flatnonzero(q[:idx] > 0)
+            if len(before):
+                j = before[-1]
+                prior = DAYS[j]
+                zeros = int(np.sum(q[j + 1 : idx] == 0))
+                restarts = bool(q[idx] > 0 and zeros > 0 and zeros == idx - j - 1)
+        ages = (
+            (unique.signal - time.normalize()).dt.days + 1
+            if pd.notna(time)
+            else pd.Series(index=unique.index, dtype=float)
+        )
+        verified = bool(pd.notna(time) and time == other and multiple and restarts)
+        explained = (ages.ge(1) & ages.lt(90)) & verified
+        explained_dates = set(unique.signal[explained])
+        for method, group in g.groupby("method"):
+            take = group.signal.isin(explained_dates)
+            age = (
+                (group.signal - time.normalize()).dt.days + 1
+                if pd.notna(time)
+                else pd.Series(index=group.index, dtype=float)
+            )
+            output.append(
+                dict(
+                    pair=symbol,
+                    method=method,
+                    first_day=group.execution.min(),
+                    last_day=group.execution.max(),
+                    possible=len(group),
+                    last_positive_before=prior,
+                    zero_days=zeros,
+                    previous_onboard=other,
+                    public_onboard=time,
+                    distinct_identities=multiple,
+                    restart_observed=restarts,
+                    min_days_since_listing=age.min(),
+                    max_days_since_listing=age.max(),
+                    under_90_verified=int(take.sum()),
+                    unexplained=int((~take).sum()),
+                )
+            )
+            candidates.loc[group.index, "young_identity"] = take.to_numpy()
+    write_csv(pd.DataFrame(output), "rank_identity")
+    assert candidates.young_identity.notna().all()
+    return candidates.loc[~candidates.young_identity.astype(bool)]
+
+
 def compare():
     cols, base, corrected = evidence()
     a = universe()
@@ -99,7 +179,7 @@ def compare():
     fetch("fund", extra, "rank_funding", 4)
     f = read_log("rank_funding", extra)
     f.to_csv(SOURCE / "rank_funding.csv", index=False)
-    funding = settlement_days(req)
+    funding = settlement_days(req, "rank")
     sample = pd.concat(views, ignore_index=True)
     for group in (sample, cross):
         i, j = DAYS.get_indexer(group.signal), funding.columns.get_indexer(group.pair)
@@ -121,6 +201,11 @@ def compare():
         sample[["method", "execution"]]
     ).isin(pd.MultiIndex.from_frame(other[["method", "execution"]]))
     sample["entire_day"] = sample.exclusive_ok & ~sample.challenged
+    unresolved = identity_check(cross, cols, base)
+    unverified = pd.MultiIndex.from_frame(sample[["method", "execution"]]).isin(
+        pd.MultiIndex.from_frame(unresolved[["method", "execution"]])
+    )
+    sample["identity_adjusted"] = sample.exclusive_ok & ~unverified
     fx = sample[~sample.confirmed]
     summary = (
         sample.groupby(["method", "year"])
@@ -134,11 +219,17 @@ def compare():
             days_confirmed=("exclusive_ok", "sum"),
             challenger_days=("challenged", "sum"),
             days_same_boundary=("entire_day", "sum"),
+            days_after_identity_check=("identity_adjusted", "sum"),
             worst_difference_bp=("full_abs_error", "max"),
         )
         .reset_index()
     )
-    for k in ["days_confirmed", "challenger_days", "days_same_boundary"]:
+    for k in [
+        "days_confirmed",
+        "challenger_days",
+        "days_same_boundary",
+        "days_after_identity_check",
+    ]:
         assert (summary[k] % 36 == 0).all()
         summary[k] //= 36
     write_csv(summary, "rank_trace")

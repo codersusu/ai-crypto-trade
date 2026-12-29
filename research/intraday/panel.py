@@ -11,7 +11,7 @@ import zipfile
 import numpy as np
 import pandas as pd
 
-from archive import CACHE, START, END, universe, pair, location
+from archive import CACHE, START, END, universe, pair, location, OUTAGES
 
 N = 36
 CAL = pd.date_range(START, END, freq="D", inclusive="left")
@@ -46,8 +46,14 @@ MO, MH, ML, MC = range(4)
 def calendar():
     a = universe(N)
     base = a[["execution", "symbol"]].rename(columns={"execution": "date"})
+    # An order held during a 24h outage needs an exit day even if it is
+    # no longer in the rankings. Apply to the entire pre-outage population,
+    # independent of realized trades and the availability of later prices.
+    delayed = base[(base.date + pd.Timedelta(days=1)).isin(pd.DatetimeIndex(OUTAGES))]
+    resume = delayed.assign(date=delayed.date + pd.Timedelta(days=2))
     z = pd.concat(
         [base.assign(date=base.date + pd.Timedelta(days=i)) for i in [0, -1, -2, 1]]
+        + [resume]
     )
     z = (
         z[z.date < END]
@@ -70,6 +76,11 @@ def calendar():
         assert np.all(z.day.values[r - lag] + lag == z.day.values[r])
     assert np.all(z.day.values[r[:-N] + 1] == z.day.values[r[:-N]] + 1)
     assert np.all(z.id.values[r[:-N] + 1] == z.id.values[r[:-N]])
+    before = CAL.get_indexer(pd.DatetimeIndex(OUTAGES) - pd.Timedelta(days=1))
+    assert min(before) >= 0
+    overnight = r.reshape(D, N)[before].ravel()
+    assert np.all(z.id.values[overnight + 2] == z.id.values[overnight])
+    assert np.all(z.day.values[overnight + 2] == z.day.values[overnight] + 2)
     return z, r.reshape(D, N)
 
 

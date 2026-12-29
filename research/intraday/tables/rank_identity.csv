@@ -1,0 +1,5 @@
+pair,method,first_day,last_day,possible,last_positive_before,zero_days,previous_onboard,public_onboard,distinct_identities,restart_observed,min_days_since_listing,max_days_since_listing,under_90_verified,unexplained
+LITUSDT,api_zip,2026-01-12,2026-02-01,21,2025-01-31,325,2025-12-23 17:30:00,2025-12-23 17:30:00,True,True,19,39,21,0
+LITUSDT,prints,2026-01-12,2026-02-01,21,2025-01-31,325,2025-12-23 17:30:00,2025-12-23 17:30:00,True,True,19,39,21,0
+PUMPUSDT,api_zip,2025-07-27,2025-10-08,74,2025-06-13,26,2025-07-10 07:30:00,2025-07-10 07:30:00,True,True,16,89,74,0
+PUMPUSDT,prints,2025-07-27,2025-10-08,74,2025-06-13,26,2025-07-10 07:30:00,2025-07-10 07:30:00,True,True,16,89,74,0

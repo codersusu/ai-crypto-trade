@@ -25,6 +25,7 @@ ROOT = HERE.parents[1]
 ADMIT = ROOT / "results/round9/admissions.csv.gz"
 START, END = "2021-01-01", "2026-12-01"  # half open
 URL = "https://data.binance.vision/data/futures/um/"
+OUTAGES = ["2021-05-19", "2022-05-12", "2022-11-09", "2024-08-05", "2025-10-10"]
 TYPES = {
     "m1": "klines/1m",
     "d1": "klines/1d",
@@ -79,6 +80,10 @@ def keys(kind, n=36):
     for delta in [0, -2, 1]:
         t = a.execution + pd.Timedelta(days=delta)
         periods.update(zip(t.dt.strftime("%Y-%m"), syms))
+    # Exit coverage on the first day after each scheduled outage.
+    delayed = (a.execution + pd.Timedelta(days=1)).isin(pd.DatetimeIndex(OUTAGES))
+    resume = a.execution[delayed] + pd.Timedelta(days=2)
+    periods.update(zip(resume.dt.strftime("%Y-%m"), syms[delayed]))
     return sorted(item for item in periods if item[0] < END[:7])
 
 

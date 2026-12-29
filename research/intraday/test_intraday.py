@@ -9,14 +9,16 @@ from news import matches
 from replay import Account, Scenario, compile_ledger
 
 
-def tiny():
-    # 36 assets with one warm-up, one decision and one exit day each.
+def tiny(days=2, extra=0):
+    # One warm-up day plus a small calendar. Extra assets can replace leavers.
     a = Account.__new__(Account)
     a.lib = compile_ledger()
-    n = N * 3
-    a.info = np.array([(d, k) for k in range(N) for d in (-1, 0, 1)], dtype="i4")
+    n = (N + extra) * (days + 1)
+    a.info = np.array(
+        [(d, k) for k in range(N + extra) for d in range(-1, days)], dtype="i4"
+    )
     a.ranks = np.array(
-        [[3 * k + d + 1 for k in range(N)] for d in range(2)], dtype="i4"
+        [[(days + 1) * k + d + 1 for k in range(N)] for d in range(days)], dtype="i4"
     )
     a.rules = np.tile([0.1, 25.0, 1e6], (n, 1))
     a.static = a.rules.copy()
@@ -26,7 +28,7 @@ def tiny():
     a.five = np.full((n, 288, 8), 10.0)
     a.fund = np.full((n, 24, 2), np.nan)
     a.direct = None
-    s = np.zeros((192, N), dtype="i1")
+    s = np.zeros((96 * days, N), dtype="i1")
     return a, s
 
 
@@ -90,6 +92,48 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(list(d.open_end), [1, 0])
         x, _ = a.run(s, 60, stop=2, case=Scenario(funding=2))
         self.assertAlmostEqual(d.nav.iloc[-1] - x.nav.iloc[-1], 0.5)
+
+    def test_outage_without_reranking_and_with_funding(self):
+        import pandas as pd
+        from unittest.mock import patch
+        from panel import CAL
+        from accounting import reconstruct
+        from evaluate import recovery
+
+        a, s = tiny(days=3, extra=1)
+        # A long entered before midnight drops out of both subsequent rankings.
+        a.ranks[1:, 0] = [4 * N + 2, 4 * N + 3]
+        a.z = pd.DataFrame({"symbol": ["a" + str(x) for x in a.info[:, 1]], "rank": -1})
+        a.z.loc[a.ranks.ravel(), "rank"] = np.tile(np.arange(1, N + 1), 3)
+        s[95, 0] = 1
+        s[96, 1] = 1
+        a.fund[2, [0, 8, 16], 0] = 0.001
+        a.fund[3, 0, 0] = 0.002
+        # The first minute back caps the first two fills at 2 units each.
+        a.tape[3, 0, 3] = 2000
+        a.tape[3, 0, :2] = [9, 9.5]
+        a.tape[3, 1, :2] = [9.5, 10]
+        case = Scenario(outage=True)
+        with (
+            patch("replay.CAL", CAL[:3]),
+            patch("replay.OUTAGES", ["2021-01-02"]),
+            patch("evaluate.OUTAGES", ["2021-01-02"]),
+        ):
+            d, z = a.run(s, 60, stop=3, case=case, log=True)
+            self.assertEqual(
+                list(z.minute), [1427, 1440, 1920, 2400, 2880, 2880, 2881, 2882]
+            )
+            self.assertEqual(list(z.signed_qty), [5, 0, 0, 0, 0, -2, -2, -1])
+            self.assertAlmostEqual(d.nav.iloc[-1], 1000 - 3 - 0.25 - 0.0012 * 97)
+            self.assertEqual(d.forced.sum(), 0)
+            ep, _ = reconstruct(a, s, 60, 0, 3, case, d, z)
+            (rec,) = recovery(a, "TEST", "whole", 60, ep, z)
+            self.assertFalse(rec["ranked_on_exit"])
+            self.assertEqual(rec["exit_fills"], 3)
+            self.assertEqual(rec["outage_settlements"], 3)
+            self.assertAlmostEqual(rec["outage_fund"], -0.15)
+            self.assertAlmostEqual(rec["fund"], -0.25)
+            self.assertAlmostEqual(rec["net"], d.nav.iloc[-1] - 1000)
 
     def test_reject_and_latency(self):
         a, s = tiny()
@@ -586,6 +630,47 @@ class OrderAuditTests(unittest.TestCase):
 
 
 class MembershipTests(unittest.TestCase):
+    def test_settlement_days_never_choose_between_rates(self):
+        from unittest.mock import patch
+        from pathlib import Path
+        from membership import presence
+        from panel import funding
+
+        # A stock perpetual can have two distinct settlements in one hour.
+        # The audit needs only a boolean flag for the entire UTC day.
+        body = (
+            b"calc_time,funding_interval_hours,last_funding_rate\n"
+            b"1780531200001,1,0\n"
+            b"1780531200007,1,-0.001168\n"
+            b"1780531200007,1,-0.001168\n"
+        )
+        rows = []
+        days = presence(body, "XUSDT", "2026-06", rows)
+        self.assertEqual(len(days), 30)
+        self.assertEqual(list(np.flatnonzero(days)), [3])
+        self.assertEqual(
+            (rows[0]["rows"], rows[0]["distinct_ms"], rows[0]["distinct_rates"]),
+            (2, 2, 2),
+        )
+        with (
+            patch("panel.location", return_value=(Path(__file__), None)),
+            patch("panel.csvzip", return_value=body),
+        ):
+            with self.assertRaises(AssertionError):
+                funding("XUSDT", "2026-06")
+
+    def test_settlement_day_rejects_bad_record(self):
+        from membership import presence
+
+        for data in (
+            b"1780531200001,1,nan\n",
+            b"1780531200001,1,-1.02\n",
+            b"1780531800001,1,0\n",
+            b"1780531200001000,1,0\n",
+        ):
+            with self.assertRaises(AssertionError):
+                presence(data, "XUSDT", "2026-06", [])
+
     def test_only_past_availability(self):
         import pandas as pd
         from membership import valid_days

@@ -182,10 +182,13 @@ def eligible(sig, hold, restrictions=None):
 
 
 def scan():
-    """Ex-post coverage audit only, including the day after a name falls out."""
+    """Audit other exits too, including the first day after a simulated outage."""
+    from archive import OUTAGES
+
     z, r = calendar()
     tape = panel("minute")
-    use = np.unique(np.r_[r.ravel(), r[:-1].ravel() + 1])
+    prior = CAL.get_indexer(pd.DatetimeIndex(OUTAGES) - pd.Timedelta(days=1))
+    use = np.unique(np.r_[r.ravel(), r[:-1].ravel() + 1, r[prior].ravel() + 2])
     out = []
     for section in np.array_split(use, 100):
         v = tape[section, :, 3] > 0

@@ -7,13 +7,14 @@ not prove a continuous listing or historical futures eligibility.
 """
 
 import argparse
+import io
 from hashlib import sha256
 import numpy as np
 import pandas as pd
 
 from archive import CACHE, SOURCE, TABLE, END, keys, pair, universe, location
 from catalog import contracts, fetch, extras
-from panel import raw_bars, funding
+from panel import raw_bars, csvzip
 from settlements import load_direct
 
 DAYS = pd.date_range("2020-10-01", END, inclusive="left")
@@ -77,12 +78,67 @@ def funding_keys(a):
     return sorted(needed)
 
 
-def settlement_days(items):
+def presence(data, symbol, month, exceptions):
+    """Count days only. Never collapse two different payments into one rate.
+
+    Some out-of-universe equity products publish multiple records in a
+    single hour. This audit asks whether there was a settlement on each
+    calendar day. It has no price or rate output used by a trading ledger.
+    """
+    dt = pd.Period(month, "M")
+    raw = pd.read_csv(
+        io.BytesIO(data), header=None, skiprows=int(not data[:1].isdigit())
+    )
+    records = raw.drop_duplicates().sort_values(0)
+    stamp = records[0].to_numpy(dtype="int64")
+    rel = stamp - dt.start_time.value // 1000000
+    hour = rel // 3600000
+    rate = records[2].to_numpy(dtype=float)
+    assert (
+        (rel >= 0) & (hour < dt.days_in_month * 24) & (rel % 3600000 < 60000)
+    ).all(), (symbol, month)
+    assert np.isfinite(rate).all() and (np.abs(rate) < 1).all()
+    counts = np.bincount(hour, minlength=dt.days_in_month * 24)
+    for k in np.flatnonzero(counts > 1):
+        times = stamp[hour == k]
+        rates = rate[hour == k]
+        exceptions.append(
+            dict(
+                pair=symbol,
+                utc_hour=dt.start_time + pd.Timedelta(hours=int(k)),
+                rows=len(times),
+                distinct_ms=len(set(times)),
+                distinct_rates=len(set(rates)),
+                first_ms=int(times.min()),
+                last_ms=int(times.max()),
+            )
+        )
+    return counts.reshape(-1, 24).sum(axis=1) > 0
+
+
+def settlement_days(items, audit=None):
     ok = pd.DataFrame(False, index=DAYS, columns=sorted({s for m, s in items}))
+    collisions = []
     for m, s in items:
-        z = np.isfinite(funding(s, m)[:, :, 0]).any(1)
+        path, _ = location("fund", m, s)
+        if not path.exists():
+            continue
+        z = presence(csvzip(path), s, m, collisions)
         k = DAYS.get_loc(pd.Timestamp(m))
         ok.iloc[k : k + len(z), ok.columns.get_loc(s)] = z
+    if audit:
+        fields = [
+            "pair",
+            "utc_hour",
+            "rows",
+            "distinct_ms",
+            "distinct_rates",
+            "first_ms",
+            "last_ms",
+        ]
+        pd.DataFrame(collisions, columns=fields).to_csv(
+            TABLE / (audit + "_collisions.csv"), index=False
+        )
     # Public API can retain rows no longer available as monthly archives.
     f = load_direct()
     f["date"] = pd.to_datetime(f.ts, unit="ms").dt.normalize()
@@ -153,7 +209,7 @@ def run(full, jobs):
     more = sorted(set(req) - set(keys("fund")))
     fetch("fund", more, "membership_funding", jobs)
     funds = read_log("membership_funding", more)
-    proof = settlement_days(req)
+    proof = settlement_days(req, "membership" if full else None)
     for frame in [a, other] if full else [a]:
         frame["settlement_days"] = proof.values[
             DAYS.get_indexer(frame.signal), proof.columns.get_indexer(frame.pair)
