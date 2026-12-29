@@ -69,6 +69,53 @@ class PremiumTest(unittest.TestCase):
         self.assertEqual(z.recognized.max(), 1)
         self.assertTrue(z[z.group == "major"].recognized.eq(0).all())
 
+    def test_minute_end_alignment(self):
+        from premium_compare import minute_rows, at_deadline
+
+        bars = [
+            (FIRST - 60000 * i, "0.004" if i in (11, 6, 1) else "0.001")
+            for i in range(14, -1, -1)
+        ]
+        row = minute_rows(dict(self.row, bars=bars))
+        self.assertEqual(len(row["bars"]), 4)
+        self.assertEqual(row["bars"][0], (FIRST - 3 * BLOCK, "0.004"))
+        r = compare(row, self.ref, self.sync)
+        self.assertEqual((r["live_rule"], r["recognized"], r["revisions"]), (-1, 1, 3))
+        self.assertEqual(at_deadline([r], 10000, 500)["recognized_switch"], 1)
+
+    def test_minute_next_marker_must_exist(self):
+        from premium_compare import minute_rows, at_deadline
+
+        bars = [(FIRST - 60000 * i, "-0.005") for i in (11, 6, 1, -1)]
+        r = compare(minute_rows(dict(self.row, bars=bars)), self.ref, self.sync)
+        x = at_deadline([r], 10000, 100)
+        self.assertEqual(x["recognized_switch"], 0)
+        self.assertEqual(x["visible_switch"], 1)
+        self.assertEqual(x["recognized"], 0)
+
+    def test_thresholds_consistent(self):
+        import numpy as np
+        from premium_minutes import classify, MISSING
+
+        x = np.array([[0.003] * 3, [-0.003] * 3, [0.00299] * 3, [0.01, np.nan, 0.01]])
+        self.assertEqual(classify(x).tolist(), [-1, 1, 0, MISSING])
+
+    def test_same_minute_conflicting_labels_removed(self):
+        from premium_minutes import parse
+        from io import BytesIO
+        from zipfile import ZipFile
+
+        stream = BytesIO()
+        with ZipFile(stream, "w") as src:
+            src.writestr(
+                "a.csv",
+                "0,0,.01,0,.001,0,59999\n0,0,.01,0,.002,0,59999\n60000,0,.01,0,.002,0,119999\n",
+            )
+        x, info = parse(stream, "1970-01-01")
+        self.assertNotEqual(x[0], x[0])
+        self.assertEqual(x[1], 0.002)
+        self.assertEqual((info["available"], info["invalid"]), (1, 2))
+
 
 if __name__ == "__main__":
     unittest.main()
