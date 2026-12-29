@@ -2778,9 +2778,33 @@ def rank_seconds():
         near(r["cagr"], (val(r, "final") / 1000) ** (365 / (end - first)) - 1, k)
         require(0 <= val(r, "stress") < 1 and val(r, "peak_ratio") >= 0, k)
     COUNT["paths"] += len(data)
+    ordered = rank_ledger("rank_second", data, names, calendars, 0.05, 0.40)
+    match = unique("rank_second_matches", "period lag baseline other")
+    require(len(match) == 40, "rank pairs")
+    for (period, lag, a, b), r in match.items():
+        left = ordered[(a, lag, period, "net")]
+        right = ordered[(b, lag, period, "net")]
+        shared = left.keys() & right.keys()
+        near(r["same"], len(shared), period)
+        near(r["left"], len(left) - len(shared), period)
+        near(r["right"], len(right) - len(shared), period)
+        for suffix, orders in [("a", left), ("b", right)]:
+            near(
+                r["common_" + suffix],
+                sum(val(orders[k], "pnl") for k in shared),
+                period,
+            )
+            near(
+                r["extra_" + suffix],
+                sum(val(orders[k], "pnl") for k in orders.keys() - shared),
+                period,
+            )
+
+
+def rank_ledger(label, data, names, calendars, fraction, cap):
     paths = {k for k in data if k[-1] == "net"}
     ordered = defaultdict(dict)
-    for q in rows("rank_second_orders"):
+    for q in rows(label + "_orders"):
         k = key(q, names)
         event = num(q, "event")
         require(k in paths and event not in ordered[k] and 0 <= event < 9146, k)
@@ -2801,7 +2825,7 @@ def rank_seconds():
             and request * step * val(q, "ref") >= val(q, "minimum") - 1e-6
             and request * step <= val(q, "before") * 0.001 + 1e-6
             and request * step * val(q, "ref") <= val(q, "budget") + 1e-6
-            and val(q, "budget") <= 0.05 * val(q, "prior_nav") + 1e-6,
+            and val(q, "budget") <= fraction * val(q, "prior_nav") + 1e-6,
             (k, event),
         )
         near(qty, step * num(q, "units"), k)
@@ -2821,7 +2845,7 @@ def rank_seconds():
         ordered[k][event] = q
     require(ordered.keys() == paths, "net orders")
     seen = set()
-    for k, g in groupby(rows("rank_second_daily"), key=lambda r: key(r, names)):
+    for k, g in groupby(rows(label + "_daily"), key=lambda r: key(r, names)):
         require(k in paths and k not in seen, k)
         seen.add(k)
         meta = data[k]
@@ -2830,6 +2854,27 @@ def rank_seconds():
         require([num(y, "day") for y in days] == list(range(first, end)), k)
         deals = list(ordered[k].values())
         near(len(deals), meta["entered"], k)
+        near(sum(num(q, "residual") > 0 for q in deals), meta["unresolved"], k)
+        for t, rows_at_t in groupby(deals, key=lambda q: q["entry"]):
+            batch = list(rows_at_t)
+            require(
+                sum(val(q, "budget") for q in batch)
+                <= cap * val(batch[0], "prior_nav") + 1e-5,
+                (k, t),
+            )
+        if label == "rank_budget":
+            near(
+                sum(
+                    num(q, "requested") * val(q, "step") * val(q, "ref") for q in deals
+                ),
+                meta["request_value"],
+                k,
+            )
+            near(
+                sum(val(q, "qty") * val(q, "ref") for q in deals),
+                meta["allocation_value"],
+                k,
+            )
         for col in ("pnl", "fees", "impact", "gross", "funding"):
             near(sum(val(q, col) for q in deals), meta[col], k)
         near(sum(num(q, "settlements") for q in deals), meta["settled"], k)
@@ -2880,28 +2925,61 @@ def rank_seconds():
         near(max(val(q, "stress") for q in days), meta["stress"], k)
         near(max(val(q, "ratio") for q in days), meta["peak_ratio"], k)
         COUNT["days"] += len(days)
-        COUNT["rank_second_entries"] += len(deals)
+        COUNT[label + "_entries"] += len(deals)
     require(seen == paths, "rank daily paths")
-    match = unique("rank_second_matches", "period lag baseline other")
-    require(len(match) == 40, "rank pairs")
-    for (period, lag, a, b), r in match.items():
-        left = ordered[(a, lag, period, "net")]
-        right = ordered[(b, lag, period, "net")]
-        shared = left.keys() & right.keys()
-        near(r["same"], len(shared), period)
-        near(r["left"], len(left) - len(shared), period)
-        near(r["right"], len(right) - len(shared), period)
-        for suffix, orders in [("a", left), ("b", right)]:
-            near(
-                r["common_" + suffix],
-                sum(val(orders[k], "pnl") for k in shared),
-                period,
-            )
-            near(
-                r["extra_" + suffix],
-                sum(val(orders[k], "pnl") for k in orders.keys() - shared),
-                period,
-            )
+    return ordered
+
+
+def rank_budget():
+    names = "feed lag period scenario"
+    ref = unique("rank_second_performance", names)
+    data = unique("rank_budget_performance", names)
+    cal = {"whole": (0, 2160), "late": (1461, 2160)}
+    require(
+        len(data) == 90
+        and data.keys()
+        == {k for k in ref if k[2] in cal and k[3] in ("net", "stress", "adverse")},
+        "capital tests",
+    )
+    for k, r in data.items():
+        low = ref[k]
+        for x, y in (
+            ("final", "final"),
+            ("turnover", "turnover"),
+            ("stress", "stress"),
+            ("ratio", "peak_ratio"),
+            ("short", "partial"),
+            ("unresolved", "unresolved"),
+            ("outside_top5", "outside_top5"),
+        ):
+            near(r["prior_" + x], low[y], k)
+        near(r["signals"], low["signals"], k)
+        near(r["days"], low["days"], k)
+        near(r["single"], 0.25, k)
+        near(r["cap"], 0.75, k)
+        near(r["replicated"], num(low, "entered") if k[3] == "net" else 0, k)
+        near(
+            r["signals"],
+            total(
+                r,
+                "restricted busy capped no_quote no_grid too_small no_print thin entered",
+            ),
+            k,
+        )
+        near(r["funding"], total(r, "charges receipts"), k)
+        near(r["fees"], val(r, "turnover") * 0.0005, k)
+        near(r["pnl"], total(r, "gross funding") - total(r, "fees impact"), k)
+        near(r["final"], 1000 + val(r, "pnl"), k)
+        near(r["cagr"], (val(r, "final") / 1000) ** (365 / num(r, "days")) - 1, k)
+        require(
+            0 < val(r, "allocation_value") <= val(r, "request_value") + 1e-7
+            and (num(r, "unresolved") > 0) == (num(r, "max_extra") >= 300)
+            and num(r, "flags")
+            == int(val(r, "peak_ratio") > 1 or num(r, "unresolved") > 0),
+            k,
+        )
+    rank_ledger("rank_budget", data, names, cal, 0.25, 0.75)
+    COUNT["paths"] += len(data)
 
 
 def rank_challenges():
@@ -3914,6 +3992,8 @@ def main():
             rank_seconds()
         if include("rank_checks"):
             rank_challenges()
+        if include("rank_budget_performance"):
+            rank_budget()
         if include("rank_month"):
             monthly_locate()
         if include("rank_agg_month"):
