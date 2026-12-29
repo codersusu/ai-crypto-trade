@@ -82,7 +82,7 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div class="stamp">AI TRADE LAB　/　INTRADAY　/　02</div>
 <h1>日内交易的盈利空间</h1>
 <p>从 1,000 USDT 出发，拆开每笔交易的价格收益、佣金、成交差与资金费。切换同一条规则的成本和延迟，看看剩下多少。</p>
-<nav aria-label="报告目录"><a href="#accounts">01　策略回放</a><a href="#venues">02　低费场所</a><a href="#queue">03　挂单与追价</a><a href="#people">04　真实成交</a><a href="#original">05　前轮复核</a></nav>
+<nav aria-label="报告目录"><a href="#accounts">01　策略回放</a><a href="#venues">02　低费场所</a><a href="#queue">03　挂单与追价</a><a href="#people">04　真实成交</a><a href="#original">05　前轮复核</a><a href="#latency">06　实测时差</a></nav>
 </div></header>
 <noscript>本地互动需要 JavaScript。全部数字也收录在同目录的 CSV 表中。</noscript>
 <main class="wrap">
@@ -150,6 +150,24 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 </div><div id="ogrid" class="scroll" tabindex="0" role="region" aria-label="首轮费用敏感度"></div>
 <div class="caption">不利价用于压力评估。均价依赖整分钟成交，仅用于拆解价格假设。各行最高收益可能来自不同策略。</div></div>
 </section>
+<section id="latency">
+<h2><span>06</span>行情早到，成交会更好吗</h2>
+<p>2026 年 12 月 29 日 UTC，同一台云主机对 11 个币安 USDT 永续合约的观察。选择等待时间，查看哪些分钟线在决策时已收到，哪些可以用已到达的聚合成交补算。时间按交易所时钟的中心估计校正。</p>
+<div class="box" id="latencyPanel">
+<div class="controls"><label>分钟结束后等待<select id="untilMs"></select></label></div>
+<div class="scroll" id="earlyTable" role="region" tabindex="0" aria-label="分钟线可见时点"></div>
+<div class="caption">09:15 至 21:00。分母为事后查询有成交的分钟数。混合模式优先采用已到达的官方终结消息，没收到时才用聚合成交重建。九项核对涵盖开高低收、数量、金额、成交数、主动买量和主动买金额。</div>
+<div class="controls">
+<label>信号<select id="timingRule"><option value="flow">主动成交额方向</option><option value="trend">分钟涨跌方向</option></select></label>
+<label>信号可用时点<select id="timingWhen"></select></label>
+<label>下单传输假设<select id="timingLag"><option value="100">100 毫秒</option><option value="500">500 毫秒</option></select></label>
+<label>前五档可用量<select id="timingDepth"><option value="0.5">一半</option><option value="1">全部</option></select></label>
+</div>
+<div id="timingTable" class="scroll" role="region" tabindex="0" aria-label="同时点订单的速度差异"></div>
+<div class="caption">12:00 起每分钟独立试算，名义 150 USDT，持有 15 分钟。避开资金结算，按当时的对手报价和每边 5 bp 佣金计算。净收益列为可定价交易的单笔平均值。方向分歧以两种方案均发出信号为分母。最后两列只比较与 2 秒方案方向相同且都可定价的交易，正值表示改善。60、120 秒直接沿用 2 秒时的信号。事件会重叠，无法将单笔均值相加视作账户收益。这一天只说明该观察点当时的情况。</div>
+</div>
+</section>
+
 </main>
 <footer><div class="wrap"><p>离线结果浏览器　·　数据来自本次研究的汇总表　·　无实时交易、账户或网络连接</p>
 <p>联网时可查阅 GitHub 上的 <a id="notes" href="https://github.com/codersusu/ai-trade-lab/tree/intraday-research/research/intraday/community">研究结论与复现实验</a>　<a href="https://github.com/codersusu/ai-trade-lab/blob/intraday-research/research/intraday/community/PLAN.md">事前登记</a>　<a href="https://github.com/codersusu/ai-trade-lab/blob/intraday-research/research/intraday/community/sources/references.csv">来源登记</a></p>
@@ -306,6 +324,33 @@ function original(){
  const z=D.legacy.filter(a=>a.delay===v("delay")&&a.reference===v("reference")&&a.floor===v("floor")).sort((a,b)=>+a.bps-+b.bps);
  $("ogrid").innerHTML=rows(["单边 bp","盈利账户","年化中位数","最高年化","期末中位数 USDT"],z.map(a=>row([a.bps,a.positive+" / 14",signed(a.median,pct),signed(a.max,pct),num(a.final_median)])))
 }
+function livePanel(){
+ if(!D.latency.bars.length){$("latencyPanel").textContent="尚未结束现场采样。";return}
+ const rate=(n,d)=>d?pct(n/d,1):"—";
+ const bp=(n,d)=>d?signed(n/d):"—";
+ const count=(n,d)=>num(n,0)+" / "+num(d,0);
+ const coin=s=>"<b>"+s.slice(0,-4)+"</b>";
+ const labels={"100":"100 毫秒","250":"250 毫秒","500":"500 毫秒","1000":"1 秒","2000":"2 秒","5000":"5 秒"};
+ const policy={early:"0.5 秒混合",two:"2 秒混合（基准）",native:"官方终结消息到达",minute:"60 秒",twomin:"120 秒"};
+ options("untilMs",labels,"2000");
+ options("timingWhen",policy,"early");
+ function early(){
+  const data=D.latency.bars.filter(r=>r.ms===v("untilMs"));
+  $("earlyTable").innerHTML=rows(["合约","有量分钟","官方已到","补算分钟","仅用聚合成交的收盘吻合","混合收盘吻合","混合九项吻合"],data.map(a=>row([
+   coin(a.symbol),num(a.active,0),rate(a.native,a.active),num(a.added,0),rate(a.close_exact,a.active),rate(a.mixed_close,a.active),rate(a.mixed_exact,a.active)
+  ])))
+ }
+ function book(){
+  const data=D.latency.costs.filter(r=>r.policy===v("timingWhen")&&r.method===v("timingRule")&&r.depth===v("timingDepth")&&r.outbound===v("timingLag"));
+  $("timingTable").innerHTML=rows(["合约","可定价 / 试单","净收益 bp","方向分歧","同向配对","入场节省 bp","净收益差 bp"],data.map(a=>row([
+   coin(a.symbol),count(a.priced,a.wanted),bp(a.sum_net,a.priced),rate(a.changed,a.dual_decision),num(a.same,0),bp(a.entry_saved,a.same),bp(a.sum_difference,a.same)
+  ])))
+ }
+ changes(["untilMs"],early);early();
+ changes(["timingRule","timingWhen","timingLag","timingDepth"],book);book();
+}
+livePanel();
+
 $("preview").hidden=!D.preview;
 if(D.accounts.length){
  options("period",Object.fromEntries(Object.entries(D.periods).filter(([k])=>D.accounts.some(a=>a.period===k))),"late");

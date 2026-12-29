@@ -233,6 +233,33 @@ def observed(preview):
     return out
 
 
+def latency(preview):
+    if preview and not (T / "timing_live.csv.gz").exists():
+        return dict(bars=[], costs=[])
+    early = []
+    costs = []
+    fields = "active native added all_exact close_exact mixed_exact mixed_close"
+    for r in read("early_bars"):
+        if r["clock"] == "central":
+            early.append(
+                dict(symbol=r["symbol"], ms=r["wait_ms"], **convert(r, fields))
+            )
+    fields = "eligible wanted priced same both dual_decision changed positive sum_net sum_stress entry_saved sum_difference"
+    for r in read("timing_live"):
+        costs.append(
+            dict(
+                symbol=r["symbol"],
+                policy=r["policy"],
+                method=r["signal"],
+                outbound=r["outbound_ms"],
+                depth=r["depth"],
+                **convert(r, fields),
+            )
+        )
+    assert len(early) == 66 and len(costs) == 440
+    return dict(bars=early, costs=costs)
+
+
 def render(preview=False):
     bundle = dict(
         rules=RULES,
@@ -244,6 +271,7 @@ def render(preview=False):
         venues=venue(),
         queues=maker(),
         observed=observed(preview),
+        latency=latency(preview),
         legacy=other(),
         preview=preview,
     )
