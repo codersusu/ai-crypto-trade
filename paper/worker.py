@@ -13,7 +13,7 @@ from . import BOOKS, DAY, HOUR, VERSION
 from .db import Store, connect
 from .engine import SETTLE_LAG, Engine, account_cards, held, initial, requested
 from .ledger import Incomplete
-from .market import Public, active, daily, seed
+from .market import MarkStream, Public, active, daily, seed
 from .monitor import cohort, liquidity, report, risk_checks, sample_depth
 from .notify import deliver, heartbeat_url, ping, telegram
 
@@ -47,7 +47,7 @@ async def health(reader, writer):
         writer.close()
 
 
-def heartbeat(db, engine, marks, mode, now, counts, audit, pinged):
+def heartbeat(db, engine, marks, mode, now, counts, audit, pinged, stream=None):
     s = engine.state
     z = engine.market
     valid = set(marks) >= (held(s) | requested(s) | {"BTCUSDT"})
@@ -80,6 +80,7 @@ def heartbeat(db, engine, marks, mode, now, counts, audit, pinged):
         watchdog=bool(heartbeat_url()),
         pinged=pinged,
         shadow="public",
+        stream=stream,
         books={k: {"code": c, "title": l, "cap": cap} for k, (c, l, cap) in BOOKS.items()},
     )
     with db.atomic():
@@ -121,6 +122,8 @@ class Runner:
         self.mode = "starting"
         self.rules = {}
         self.prices = {}
+        self.stream = MarkStream()
+        self.ws_missing = None
         self.synced = 0.0
         self.pinged = 0
         self.progress = False
@@ -160,18 +163,68 @@ class Runner:
             now = self.api.now()
             if now - self.engine.state["created"] > 90 or self.ready.is_set():
                 self.issue("feed", not self.good, "公开行情或时钟检查", "orange")
+            valuation, status = self.stream.merge(self.prices, self.symbols(), now)
+            if status["expected"] != status["recent"]:
+                self.ws_missing = self.ws_missing or now
+                if now - self.ws_missing >= 60:
+                    self.issue("stream", True, "秒级标记价流覆盖不足，使用 REST 补充", "orange")
+            else:
+                self.ws_missing = None
+                self.issue("stream", False, "秒级标记价流覆盖", "orange")
             self.progress = heartbeat(
                 self.db,
                 self.engine,
-                self.prices,
+                valuation,
                 self.mode,
                 now,
                 self.count,
                 self.engine.state["checked"] or self.audit,
                 self.pinged,
+                status,
             )
             HEALTH.update(beat=time.monotonic(), mode="leader")
             await asyncio.sleep(10)
+
+    def symbols(self):
+        s = self.engine.state
+        return held(s) | requested(s) | {"BTCUSDT"}
+
+    async def streaming(self):
+        await self.ready.wait()
+        await self.stream.watch(self.symbols, self.api.now)
+
+    async def fast_risk(self):
+        # New marks can trigger an alert between regular snapshots. Do not book fills
+        # or change position sizes using these observations.
+        await self.ready.wait()
+        previous = {}
+        while True:
+            now = self.api.now()
+            keys = self.symbols()
+            s = self.engine.state
+            prices, _ = self.stream.merge(self.prices, keys, now)
+            if all(k in prices and -5 <= now - prices[k]["ts"] <= 30 for k in keys):
+                for name, b in s["books"].items():
+                    shorts = {k for k, u in b["qty"].items() if u < 0}
+                    shorts.update(
+                        o["symbol"]
+                        for o in s["pending"].get(name, [])
+                        if o["side"] == "add" and o["delta"] < 0
+                    )
+                    shocks = []
+                    for k in shorts:
+                        ref = s["closed"].get(k) or s["work"].get("opens", {}).get(k)
+                        threshold = 1.15 if previous.get(name) else 1.20
+                        if ref and prices[k]["price"] >= threshold * ref:
+                            shocks.append(k)
+                    active_ = bool(shocks)
+                    if previous.get(name) != active_:
+                        note = f"{BOOKS[name][0]} · 空头相对最近整点或开盘上涨 20%"
+                        if shocks:
+                            note += " · " + ", ".join(sorted(shocks)[:4])
+                        self.issue("fast-short-" + name, active_, note)
+                        previous[name] = active_
+            await asyncio.sleep(1)
 
     async def accounting(self):
         await self.ready.wait()
@@ -255,7 +308,14 @@ class Runner:
 
     async def run(self):
         async with asyncio.TaskGroup() as group:
-            for fn in (self.ticker, self.accounting, self.diagnostics, self.messaging):
+            for fn in (
+                self.ticker,
+                self.accounting,
+                self.diagnostics,
+                self.messaging,
+                self.streaming,
+                self.fast_risk,
+            ):
                 group.create_task(fn())
 
 

@@ -160,6 +160,7 @@ class Public:
             base_url=REST, timeout=12, follow_redirects=False, limits=httpx.Limits(max_connections=12)
         )
         self.pool = asyncio.Semaphore(10)
+        self.priority = asyncio.Semaphore(2)
         self.lock = asyncio.Lock()
         self.after = 0.0
         self.blocked = 0.0
@@ -179,7 +180,9 @@ class Public:
         weight = {"premiumIndex": 10, "depth": 2, "fundingRate": 8}.get(name, 1)
         status = "timeout"
         for attempt in range(3):
-            async with self.pool:
+            # Preserve live mark/clock checks during hundreds of daily bar requests.
+            pool = self.priority if name in ("time", "exchangeInfo", "premiumIndex") else self.pool
+            async with pool:
                 async with self.lock:
                     if self.blocked > time.monotonic():
                         raise Incomplete("Upstream cooldown")
@@ -321,16 +324,28 @@ async def refresh(api, st, rules, end):
     if end >= daily(api.now()) or end % DAY or end - start > 6 * DAY:
         raise Incomplete("Invalid daily backfill range")
     if end < start:
-        return
+        return []
+    archive = []
     universe = {
         k: r
         for k, r in rules.items()
-        if r["status"] == "TRADING" and r["id"] // 1000 < end + DAY and r["end"] > start
+        if r["status"] in ("TRADING", "SETTLING", "DELIVERED", "CLOSE", "CLOSED")
+        and r["id"] // 1000 < end + DAY
+        and daily(r["end"]) > start
     }
+
+    # A truncated exchange catalog must not silently erase the screening history.
+    prior_symbols = set(st["market"])
+    if prior_symbols and len(prior_symbols & universe.keys()) < 0.97 * len(prior_symbols):
+        raise Incomplete("Contract catalog coverage below threshold")
 
     async def daily_rows(k):
         a = max(start, daily(universe[k]["id"] // 1000))
-        data = await api.bars(k, a, (end - a) // DAY + 1, DAY)
+        # A delisting after the cutoff cannot remove a fully observed earlier day.
+        stop = min(end + DAY, daily(universe[k]["end"]))
+        if stop <= a:
+            return {}
+        data = await api.bars(k, a, (stop - a) // DAY, DAY)
         return {a + j * DAY: row for j, row in enumerate(data)}
 
     bars = await api.many(universe, daily_rows)
@@ -351,3 +366,78 @@ async def refresh(api, st, rules, end):
         if not rows or "BTCUSDT" not in rows or paid < 0.97 * len(rows):
             raise Incomplete("Daily funding coverage below threshold")
         advance(st, t, rows)
+        archive.append((t, rows))
+    return archive
+
+
+class MarkStream:
+    """Optional one-second position marks. No execution decision consumes this feed."""
+
+    def __init__(self):
+        self.values = {}
+        self.connects = 0
+
+    @staticmethod
+    def path(keys):
+        from urllib.parse import quote
+
+        streams = "/".join(quote(k.lower(), safe="") + "@markPrice@1s" for k in sorted(keys))
+        return "wss://fstream.binance.com/market/stream?streams=" + streams
+
+    def ingest(self, message, keys, now):
+        data = message["data"]
+        symbol = data["s"]
+        ts = data["E"] / 1000
+        if data.get("e") != "markPriceUpdate" or symbol not in keys or not -3 <= now - ts <= 5:
+            return False
+        if self.values.get(symbol, {}).get("ts", 0) >= ts:
+            return False
+        self.values[symbol] = dict(ts=ts, price=positive(data["p"]), next=int(data["T"]) // 1000)
+        return True
+
+    def merge(self, rest, keys, now):
+        observed = {k: v for k, v in self.values.items() if k in keys and -3 <= now - v["ts"] <= 5}
+        prices = dict(rest)
+        for k, r in observed.items():
+            if r["ts"] > rest.get(k, {}).get("ts", 0):
+                prices[k] = r
+        return prices, {"expected": len(keys), "recent": len(observed), "connections": self.connects}
+
+    async def watch(self, wanted, clock):
+        from websockets.asyncio.client import connect as socket
+        from websockets.exceptions import WebSocketException
+
+        backoff = 2.0
+        while True:
+            keys = wanted()
+            try:
+                async with socket(
+                    self.path(keys),
+                    open_timeout=9,
+                    close_timeout=2,
+                    max_size=262144,
+                    ping_interval=20,
+                    ping_timeout=15,
+                ) as ws:
+                    self.connects += 1
+                    self.values = {}
+                    last = clock()
+                    while keys == wanted():
+                        raw = await asyncio.wait_for(ws.recv(), timeout=9)
+                        if self.ingest(json.loads(raw), keys, clock()):
+                            last = clock()
+                            backoff = 2.0
+                        if clock() - last > 12:
+                            raise Incomplete("Stale public stream")
+            except (
+                WebSocketException,
+                OSError,
+                TimeoutError,
+                Incomplete,
+                KeyError,
+                ValueError,
+                TypeError,
+            ):
+                # Degraded mode is exposed by the UI and independently polled REST takes over.
+                await asyncio.sleep(backoff)
+                backoff = min(120.0, 2 * backoff)

@@ -275,3 +275,52 @@ def test_railway_secret_separation(monkeypatch):
     for k, obj in zip((WEB, WORKER, DB), (web, worker, db), strict=True):
         # The platform uses merge-only upserts. Existing optional secrets are never rewritten.
         assert obj | config(k, obj, "https://demo.invalid") == obj
+
+
+def test_public_stream_monotone_and_stale_rest_fallback():
+    from paper.market import MarkStream
+
+    keys = {"BTCUSDT", K}
+    ws = MarkStream()
+    rest = {
+        K: dict(price=10.0, ts=100.0, next=3600),
+        "BTCUSDT": dict(price=50000.0, ts=100.0, next=3600),
+    }
+    msg = dict(data=dict(s=K, E=101000, T=3600000, e="markPriceUpdate", p="12"))
+    assert not ws.ingest(msg, {"BTCUSDT"}, 101)
+    assert ws.ingest(msg, keys, 101)
+    assert not ws.ingest(msg, keys, 102)
+    new, report = ws.merge(rest, keys, 102)
+    assert new[K]["price"] == 12 and rest[K]["price"] == 10
+    assert report["recent"] == 1 and report["expected"] == 2
+    assert ws.merge(rest, keys, 107)[0] == rest
+    old = dict(data={**msg["data"], "E": 81000})
+    assert not ws.ingest(old, keys, 102)
+    assert ws.path(keys).startswith("wss://fstream.binance.com/market/stream?streams=")
+
+
+def test_historical_close_retained_after_retirement():
+    from paper.market import refresh
+
+    class Adapter:
+        many = Public.many
+
+        def now(self):
+            return 3 * DAY + 20
+
+        async def bars(self, k, t, n, width):
+            assert n == 1 and width == DAY and t == 2 * DAY
+            return [dict(close=1.0, quote=1e7, buy=5.1e6)]
+
+        async def rates(self, start, end, allowed):
+            return {(k, start): dict(t=start, rate=0.0) for k in allowed}
+
+    s = blank()
+    s.update(asof=DAY, bound=True)
+    rules = {K: {**RULE, "end": 3 * DAY, "status": "SETTLING"}, "BTCUSDT": RULE}
+    pins = asyncio.run(refresh(Adapter(), s, rules, 2 * DAY))
+    assert K in pins[0][1] and s["market"][K]["n"] == 1
+    tiny = blank()
+    tiny.update(asof=DAY, bound=True, market={"A": {}, "B": {}})
+    with pytest.raises(Incomplete, match="catalog coverage"):
+        asyncio.run(refresh(Adapter(), tiny, rules, 2 * DAY))

@@ -264,6 +264,35 @@ function ordersPage(){
  ${panel("独立盘口估算",`<div class="rows">${kv("已观察快照",fmt(stats.seen,0))}${kv("可见深度覆盖下的可执行比例",pct(stats.depth,1))}${kv("相对小时均价的中位成本",fmt(stats.vs)+" bp")}</div>`+
  sub("用公开十档盘口，在窗口内分四次估算主动吃单。缺失采样计入分母，无法确定排队或真实成交。该估算不改变主账净值。"))}</div>`;
 }
+function attribution(){
+ const days=data.daily.slice(-n);
+ if(!days.length)return panel("实际账户归因",empty("首个完整 UTC 日结束后，分账户展示价格、资金费与交易成本。"));
+ const buckets={};
+ for(const k of names){
+   const initial=days[0].payload[k].nav-days[0].payload[k].change;
+   const parts={price:0,funding:0,fee:0,net:0};
+   for(const day of days){
+     const x=day.payload[k];
+     parts.price+=x.price;parts.funding+=x.funding;parts.fee-=x.fees+x.terminal;parts.net+=x.change;
+   }
+   for(const key of Object.keys(parts))parts[key]=share(parts[key],initial);
+   buckets[k]=parts;
+ }
+ const specs=[
+   ["C_base",null,"订单流基准"],["F_base",null,"小币多空"],
+   ["E_base","C_base","留任"],["C_guard","C_base","受限加仓"],
+   ["E_long150","E_base","多头放大"],["CF_guard","C_guard","混合小币"]
+ ];
+ const rows=specs.map(([a,b,label])=>tr([
+   idLabel(a)+(b?" − "+idLabel(b):""),label,...["price","funding","fee","net"].map(k=>{
+     const x=buckets[a][k],y=b?buckets[b][k]:0;
+     const v=valid(x)&&valid(y)?x-y:null;
+     return '<span class="'+color(v)+'">'+pct(v,2,true)+'</span>';
+   })]));
+ return panel("实际账户归因",table(["账户或差值","观察项","价格","资金费","成本","净收益"],rows)+
+   sub("各项按本账户区间起始净值归一化。差值行比较两账收益率，成本包含终止惩罚。CF 与 C+ 还存在净额和限仓差异。未满窗口时只展示已有完整日。"),
+   badge(days.length+" / "+n+" 个 UTC 日",days.length===n?"soft":"amber"));
+}
 function alphaPage(){
  const key=`${group}/${h}/${n}`;
  const s=data.alpha?.series?.[key]||{days:0,valid:0,ready:false};
@@ -299,7 +328,7 @@ function alphaPage(){
  <li><b>疑似拥挤</b> 入场前强弱差高于历史 P90，同时入场后低于 P10。先查时延和流动性。</li>
  <li><b>复核</b> 以 1 日收益为告警口径。30 日双弱先排查，90 日两次连续月末双弱再提示人工复核。</li>
  </ol>`)}
- </div>${panel("最近成熟样本",table(["入场日","成熟日","覆盖","IC","入场前差","入场后差"],history.slice(-14).reverse().map(r=>
+ </div>${attribution()}${panel("最近成熟样本",table(["入场日","成熟日","覆盖","IC","入场前差","入场后差"],history.slice(-14).reverse().map(r=>
  tr([time(r.origin,"date"),time(r.day,"date"),r.paired+" / "+r.total,fmt(r.ic,4),pct(r.early,2,true),pct(r.spread,2,true)])),
  "当前持有期尚无已成熟的样本"))}`;
 }
@@ -309,7 +338,7 @@ function logs(){
  const alertsOpen=data.alerts.filter(z=>!z.closed).length;
  return `<div class="split">${panel("数据与进程",`<div class="rows">
  ${kv("模拟进程",esc(phase[s.phase]||s.phase))}${kv("最近心跳",time(data.health.heartbeat))}
- ${kv("公开标记价",time(s.observed))}${kv("最近完整日线",time(s.complete,"date"))}
+ ${kv("公开标记价",time(s.observed))}${kv("秒级流覆盖",s.stream?s.stream.recent+" / "+s.stream.expected+(s.stream.recent<s.stream.expected?" · REST 补充":""):"—")}${kv("最近完整日线",time(s.complete,"date"))}
  ${kv("已处理整点",time(s.last))}${kv("账本重建",`${s.journal} 条事件`)}
  ${kv("全量对账时间",time(s.checked))}${kv("试运行起点",time(s.start))}</div>`)}
  ${panel("通知与保护",`<div class="rows">${kv("Telegram",s.telegram?data.delivery?.last_sent?badge("已送达","soft"):badge("待首个回执","amber"):badge("未配置","amber"))}

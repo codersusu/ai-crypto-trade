@@ -302,8 +302,10 @@ class Engine:
                 end = min(end, daily(self.state["next"]) - DAY)
             while self.market["asof"] < end:
                 st = deepcopy(self.market)
-                await refresh(self.api, st, rules, min(end, st["asof"] + 7 * DAY))
+                rows = await refresh(self.api, st, rules, min(end, st["asof"] + 7 * DAY))
                 with self.db.atomic():
+                    for ts, pins in rows:
+                        self.db.add("market", ts, pins, now=self.api.now())
                     self.db.save(self.state, st)
                 self.market = st
         if not self.state["start"]:
