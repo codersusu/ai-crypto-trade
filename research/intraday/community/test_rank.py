@@ -104,6 +104,26 @@ class RankAccountTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             fill(self.a, self.e, 50, 50, START, "net")
 
+    def test_margin_groups_same_short_before_two_largest(self):
+        from rank_margin import concentration, levels
+
+        b = np.array([1, 1, 1, 1, 2])
+        sym = np.array([5, 2, 2, 3, 7])
+        q = np.array([70, 30, 50, 45, 0])
+        x, y, total, owner, same = concentration(b, sym, q, 3)
+        self.assertEqual(
+            (x[1], y[1], total[1], owner[1], same[1]), (80, 70, 195, 2, True)
+        )
+        self.assertEqual(concentration(b, sym, q * 0, 3)[2].sum(), 0)
+        head, gap, cases = levels(
+            np.full(3, 1000.0), np.array([0, 200, 0]), x, y, total
+        )
+        self.assertAlmostEqual(head[1], 990)
+        self.assertAlmostEqual(gap[1], 990 / (1.05 * 80))
+        self.assertAlmostEqual(cases["two"][1], 990 - 5.25 * 150)
+        self.assertAlmostEqual(cases["all"][1], 990 - 2.1 * 195)
+        self.assertTrue(np.isinf(gap[0]))
+
     def test_rank_budget_stays_inside_total(self):
         group = [self.e._replace(symbol=s, event=k) for k, s in enumerate("ABCD")]
         orders, count = batch(self.a, group, [], START, "net", allocation=(0.25, 0.75))

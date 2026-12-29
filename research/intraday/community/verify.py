@@ -2930,6 +2930,59 @@ def rank_ledger(label, data, names, calendars, fraction, cap):
     return ordered
 
 
+def rank_margin():
+    data = unique("rank_margin", "feed lag period fraction")
+    refs = {
+        f: unique(label + "_performance", "feed lag period scenario")
+        for f, label in (("5", "rank_second"), ("25", "rank_budget"))
+    }
+    require(len(data) == 60, "squeeze conditions")
+    seen = set()
+    for k, g in groupby(
+        rows("rank_margin_days"), key=lambda x: key(x, "feed lag period fraction")
+    ):
+        require(k in data and k not in seen, k)
+        seen.add(k)
+        r = data[k]
+        ref = refs[k[-1]][k[:3] + ("net",)]
+        near(r["peak"], ref["stress"], k)
+        days = list(g)
+        span = {"whole": range(2160), "late": range(1461, 2160)}[k[2]]
+        require([num(q, "day") for q in days] == list(span), k)
+        near(len(days), r["days"], k)
+        near(r["short_blocks"], sum(num(q, "has_short") for q in days), k)
+        near(r["merged"], sum(num(q, "merged") for q in days), k)
+        for q in days:
+            require(
+                0 <= num(q, "merged") <= num(q, "has_short") <= 288
+                and (num(q, "has_short") > 0) == bool(q["shock"]),
+                k,
+            )
+            require(
+                all(
+                    val(q, label) <= val(q, "normal") + 1e-8
+                    for label in ("one", "two", "all")
+                ),
+                k,
+            )
+        for label in ("normal", "two", "all", "one"):
+            near(r[label + "_min"], min(val(q, label) for q in days), k)
+            near(r[label + "_days"], sum(val(q, label) <= 0 for q in days), k)
+        require(
+            0 < val(r, "bar_low") <= val(r, "bar_high")
+            and 0 < val(r, "largest") <= val(r, "total_short") <= val(r, "exposure")
+            and num(r, "block") // 288 == num(r, "day"),
+            k,
+        )
+        near(r["margin"], val(r, "equity") - 0.05 * val(r, "exposure"), k)
+        near(r["shock"], val(r, "margin") / (1.05 * val(r, "largest")), k)
+        near(r["shock"], min(val(q, "shock") for q in days if q["shock"]), k)
+        near(r["shock"], days[num(r, "day") - span.start]["shock"], k)
+        require((val(r, "shock") <= 11.31) == (num(r, "one_days") > 0), k)
+    require(seen == data.keys(), "rank pressure timelines")
+    COUNT["rank_stress_checks"] += len(data)
+
+
 def rank_budget():
     names = "feed lag period scenario"
     ref = unique("rank_second_performance", names)
@@ -3994,6 +4047,8 @@ def main():
             rank_challenges()
         if include("rank_budget_performance"):
             rank_budget()
+        if include("rank_margin"):
+            rank_margin()
         if include("rank_month"):
             monthly_locate()
         if include("rank_agg_month"):
