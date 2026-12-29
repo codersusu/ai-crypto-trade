@@ -1,0 +1,12 @@
+symbol,url,rows,sha256
+BTCUSDT,https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=1m&startTime=1798535640000&endTime=1798577939999&limit=1500,705,14abb6a154338241acc632c5defb67b8a41ffb847c68179c00b5b348397ebf07
+ETHUSDT,https://fapi.binance.com/fapi/v1/klines?symbol=ETHUSDT&interval=1m&startTime=1798535640000&endTime=1798577939999&limit=1500,705,4137234ad1618bf2a1368e17fb98aca334fb9f243e0fbe76e37ebcc316f6b67c
+ZECUSDT,https://fapi.binance.com/fapi/v1/klines?symbol=ZECUSDT&interval=1m&startTime=1798535640000&endTime=1798577939999&limit=1500,705,d97a9b8b708d3e44ffc2b2c336d7676538fb9e00b6af37195c35aa9fd5c70065
+SOLUSDT,https://fapi.binance.com/fapi/v1/klines?symbol=SOLUSDT&interval=1m&startTime=1798535640000&endTime=1798577939999&limit=1500,705,9dddcab33f9bd26402f9ea0b95f787c8b76b6bb5edebdd0de5ab2b749b978120
+HYPEUSDT,https://fapi.binance.com/fapi/v1/klines?symbol=HYPEUSDT&interval=1m&startTime=1798535640000&endTime=1798577939999&limit=1500,705,d36621881635485ccd6e121ba48f46037379db95f027c604eb29650f6bb45ed5
+DOGEUSDT,https://fapi.binance.com/fapi/v1/klines?symbol=DOGEUSDT&interval=1m&startTime=1798535640000&endTime=1798577939999&limit=1500,705,e2e136bcae72e6612f958d70d4ad5d31040317e1f1ae8fc52ad4b933f94fcc9a
+UNIUSDT,https://fapi.binance.com/fapi/v1/klines?symbol=UNIUSDT&interval=1m&startTime=1798535640000&endTime=1798577939999&limit=1500,705,a6cf2dfa46a6725979b6fb310a70b1db1e6e2f3101662f4f1f17e8dceef0e1a6
+WLDUSDT,https://fapi.binance.com/fapi/v1/klines?symbol=WLDUSDT&interval=1m&startTime=1798535640000&endTime=1798577939999&limit=1500,705,4237d49c11d2acaaf404f6564357a554ea5a0c01d93fb6e449bf203788de9876
+TAOUSDT,https://fapi.binance.com/fapi/v1/klines?symbol=TAOUSDT&interval=1m&startTime=1798535640000&endTime=1798577939999&limit=1500,705,2a28065ec8990c8f75c2473a91096cf9da074fc74ee59c0ee5763447ae621d3f
+LITUSDT,https://fapi.binance.com/fapi/v1/klines?symbol=LITUSDT&interval=1m&startTime=1798535640000&endTime=1798577939999&limit=1500,705,c460c5ff0b658650a825f878e68aade3e1fdf60217a7a8fa9dfe42084f222283
+QNTUSDT,https://fapi.binance.com/fapi/v1/klines?symbol=QNTUSDT&interval=1m&startTime=1798535640000&endTime=1798577939999&limit=1500,705,6b444875c676445e6520620b4eece83bb3e91cec07be2442142837dfdc102574

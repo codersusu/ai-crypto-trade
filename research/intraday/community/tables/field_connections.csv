@@ -1,0 +1,14 @@
+time,stream,detail,count,connection
+1798535365815,trades,connected,0,1
+1798535365817,events,connected,0,1
+1798535365825,book,connected,0,1
+1798539011252,book,ConnectionClosedError,272025,1
+1798539013568,book,connected,0,2
+1798547620755,trades,ConnectionClosedError,553080,1
+1798547622690,trades,connected,0,2
+1798554683283,trades,ConnectionClosedError,360127,2
+1798554686556,trades,connected,0,3
+1798557725165,trades,ConnectionClosedError,436761,3
+1798557728493,trades,connected,0,4
+1798560974194,trades,ConnectionClosedError,398758,4
+1798560976423,trades,connected,0,5
