@@ -104,9 +104,14 @@ def save(item):
     return r
 
 
-def main(probe=False):
+def main(probe=False, anchor_until=None):
     OUT.mkdir(exist_ok=True, parents=True)
     data = registry()
+    if anchor_until is not None:
+        assert anchor_until.day == 1
+        limit = anchor_until.isoformat()
+        assert limit in set(data.day)
+        data = data.loc[(data.provider != "td") | (data.day <= limit)]
     out = []
     for i, x in enumerate(data.itertuples(), 1):
         start = time.monotonic()
@@ -131,4 +136,10 @@ def main(probe=False):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--probe", action="store_true")
-    main(cli.parse_args().probe)
+    cli.add_argument(
+        "--anchor-until",
+        type=date.fromisoformat,
+        help="Last primary-asset first day, inclusive",
+    )
+    args = cli.parse_args()
+    main(args.probe, args.anchor_until)

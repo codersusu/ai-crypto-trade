@@ -14,7 +14,7 @@ import pandas as pd
 
 from arrival_data import MARKS, load, registry, name
 from quotes import CACHE, D0, DELAYS, arrays, epoch_ms, stem, sha
-from public_data import T, SRC, spec
+from public_data import T, SRC, spec, acquire
 from bars import single
 from live_timing import signal
 from market import csv
@@ -192,6 +192,17 @@ def one(info, keys, settle, marks):
     dg = sha(archive)
     assert archive.with_suffix(".CHECKSUM").read_text().split()[0] == dg
     x = single("m1", s, str(d)[:7])[0][:1440]
+    override = None
+    if not np.isfinite(x[:, 3]).any():
+        assert d == date(2022, 4, 1) and s in ("FTMUSDT", "ONEUSDT")
+        item = acquire("m1", s, str(d))
+        x, stats = single("m1", s, str(d))
+        assert (
+            stats["records"] == 1440
+            and stats["missing"] == stats["duplicates"] == stats["invalid"] == 0
+        )
+        override = dict(**item, monthly_hash=dg, valid=int(np.isfinite(x[:, 3]).sum()))
+        dg = item["sha256"]
     assert d.day == 1 and np.isfinite(x[:, 3]).any()
     ref = stem(info.provider, d, s).with_suffix(".zst")
     assert sha(ref) == info.snapshot
@@ -219,7 +230,7 @@ def one(info, keys, settle, marks):
             z, evaluated[kind, "official", delay], evaluated[kind, label, 2000]
         )
         records.append(dict(**tag, rule=kind, clock=label, ms=delay, **fields))
-    return integrity, records
+    return integrity, records, override
 
 
 def pooled(frame):
@@ -231,15 +242,16 @@ def pooled(frame):
 def aggregate(orders):
     # Resample common month-first dates. Keep intraday overlap and all three
     # historical ranks together within each resampled date.
-    rng = np.random.default_rng(202612291548)
-    n = orders.day.nunique()
-    weights = rng.multinomial(n, [1 / n] * n, 5000).astype("f8")
+    matrices = {}
     fields = ["group", "rule", "clock", "ms"]
     out = []
     for key, g in pooled(orders).groupby(fields, sort=True):
         x = g.drop(columns=fields + ["symbol"]).groupby("day").sum()
-        if len(x) != n:
-            continue
+        n = len(x)
+        if n not in matrices:
+            rng = np.random.default_rng(202612291548)
+            matrices[n] = rng.multinomial(n, [1 / n] * n, 5000).astype("f8")
+        weights = matrices[n]
         row = dict(zip(fields, key, strict=True), days=n, **x.sum().to_dict())
 
         def ratio(k, num, den):
@@ -279,13 +291,23 @@ def main(probe=0):
         )
     else:
         sources = pd.read_csv(SRC / "arrivals.csv.gz")
-        assert len(sources) == 355
+        raw = registry()
+        peers = raw[raw.provider == "rank"]
+        anchors = sources[sources.provider == "td"]
+        assert len(anchors) > 0
+        cutoff = anchors.day.max()
+        use = pd.concat([peers, raw[(raw.provider == "td") & (raw.day <= cutoff)]])
+        assert len(sources) == len(use)
+        assert set(zip(sources.day, sources.symbol)) == set(zip(use.day, use.symbol))
+        assert len(sources) == 213 + 2 * anchors.day.nunique()
     keys = table()
     rates = panel("fund")
     marks = panel("mark")
-    accuracy, orders = [], []
+    accuracy, orders, patches = [], [], []
     for i, r in enumerate(sources.itertuples(), 1):
-        a, b = one(r, keys, rates, marks)
+        a, b, patch = one(r, keys, rates, marks)
+        if patch is not None:
+            patches.append(patch)
         accuracy.extend(a)
         orders.extend(b)
         if i % 20 == 0 or i == len(sources):
@@ -293,14 +315,22 @@ def main(probe=0):
     quality = pd.DataFrame(accuracy)
     paths = pd.DataFrame(orders)
     result = aggregate(paths)
-    counts = (
-        pooled(quality.drop(columns=["day", "symbol", "kline"]))
-        .groupby(["group", "ms"], as_index=False)
-        .sum(numeric_only=True)
-    )
+    counts = counts_by_group(quality)
     if not probe:
-        assert len(quality) == 355 * len(MARKS) and len(paths) == 355 * 24
+        assert (
+            len(quality) == len(sources) * len(MARKS)
+            and len(paths) == len(sources) * 24
+        )
         assert len(counts) == 54 and len(result) == 144
+        ok = paths.day <= cutoff
+        assert ok.sum() == anchors.day.nunique() * 5 * 24
+        common = aggregate(paths[ok])
+        acc = counts_by_group(quality[quality.day <= cutoff])
+        assert len(acc) == 54 and len(common) == 144
+        assert len(patches) == 2
+        csv(pd.DataFrame(patches), SRC / "arrival_patch.csv")
+        csv(common, T / "arrival_balanced.csv")
+        csv(acc, T / "arrival_balanced_accuracy.csv")
     dest = CACHE / "preview" if probe else T
     dest.mkdir(exist_ok=True, parents=True)
     for k, data in (
@@ -310,6 +340,14 @@ def main(probe=0):
         ("paired.csv", result),
     ):
         csv(data, dest / ("arrival_" + k))
+
+
+def counts_by_group(quality):
+    return (
+        pooled(quality.drop(columns=["day", "symbol", "kline"]))
+        .groupby(["group", "ms"], as_index=False)
+        .sum(numeric_only=True)
+    )
 
 
 if __name__ == "__main__":

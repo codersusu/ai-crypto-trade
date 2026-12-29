@@ -1699,7 +1699,12 @@ def byforce_check(mode):
 def receipt_check():
     raw = unique("maker_flows", "day symbol", "sources")
     rec = unique("arrivals", "day symbol", "sources")
-    require(len(rec) == 355 and raw.keys() == rec.keys(), "historical clocks")
+    require(len(raw) == 355 and len(rec) in (327, 355), "historical clock sample")
+    cutoff = max(k[0] for k, r in rec.items() if r["provider"] == "td")
+    expected = {k for k, q in raw.items() if q["provider"] == "rank" or k[0] <= cutoff}
+    require(expected == set(rec), "historical clocks, inclusive major cutoff")
+    common_days = len({k[0] for k in expected if k[0] <= cutoff})
+    require(common_days in (57, 71), "historical clock balanced days")
     for k, r in rec.items():
         for f in ("sha256", "snapshot", "records", "outside", "reversed", "invalid"):
             require(r[f] == raw[k][f], (k, f))
@@ -1707,12 +1712,24 @@ def receipt_check():
         require(num(r, "records") >= num(r, "over500") >= num(r, "over2000") >= 0, k)
         for f in ("scanner", "arrivals"):
             require(re.fullmatch(r"[a-f0-9]{64}", r[f]), k)
+    patches = unique("arrival_patch", "tag symbol", "sources")
+    require(
+        set(patches) == {("2022-04-01", s) for s in ("FTMUSDT", "ONEUSDT")},
+        "kline overrides",
+    )
+    for k, r in patches.items():
+        require(num(r, "valid") == 1440 and num(r, "bytes") > 0, k)
+        require(re.fullmatch(r"[a-f0-9]{64}", r["monthly_hash"]), k)
     checks = unique("arrival_bars", "day symbol ms")
     combined = unique("arrival_accuracy", "group ms")
-    require(len(checks) == 355 * 9 and len(combined) == 54, "received bars")
+    require(len(checks) == len(rec) * 9 and len(combined) == 54, "received bars")
     sums = {}
     for k, r in checks.items():
         require(k[:2] in rec and re.fullmatch(r"[a-f0-9]{64}", r["kline"]), k)
+        if k[:2] in patches:
+            require(
+                r["kline"] == patches[k[:2]]["sha256"] and num(r, "known") == 1439, k
+            )
         require(
             1439
             >= num(r, "known")
@@ -1742,7 +1759,7 @@ def receipt_check():
     tags = "rule clock ms"
     orders = unique("arrival_orders", "day symbol " + tags)
     pooled = unique("arrival_paired", "group " + tags)
-    require(len(orders) == 355 * 24 and len(pooled) == 144, "received event count")
+    require(len(orders) == len(rec) * 24 and len(pooled) == 144, "received event count")
     for k, r in orders.items():
         require(
             k[:2] in rec
@@ -1763,14 +1780,64 @@ def receipt_check():
             near(other["paired"], both + num(r, comparator + "_lost"), k)
             near(r["paired"], both + num(r, comparator + "_added"), k)
             near(r[comparator + "_gap"], val(r, "net") - val(other, "net"), k)
-    for k, r in pooled.items():
-        require(num(r, "days") == 71 and num(r, "paired") > 0, k)
-        near(val(r, "net") / val(r, "paired"), r["net_bp"], k)
-        near(r["net"], total(r, "price funding") - val(r, "fee"), k, 0.0001)
-        if num(r, "two_same"):
-            near(val(r, "two_difference") / val(r, "two_same"), r["same_diff_bp"], k)
-        if r["clock"] == "official":
-            near(r["official_gap"], 0, k)
+    common = unique("arrival_balanced", "group " + tags)
+    check_accuracy = unique("arrival_balanced_accuracy", "group ms")
+    require(
+        common.keys() == pooled.keys() and combined.keys() == check_accuracy.keys(),
+        "common clocks",
+    )
+    ref = defaultdict(Counter)
+    details = defaultdict(Counter)
+    for k, r in checks.items():
+        if k[0] > cutoff:
+            continue
+        for g in (
+            (r["group"], "alts") if r["group"].startswith("rank_") else (r["group"],)
+        ):
+            y = g, r["ms"]
+            ref[y].update(
+                {s: num(r, s) for s in combined[y] if s not in ("ms", "group")}
+            )
+    for k, r in ref.items():
+        for f, value in r.items():
+            near(value, check_accuracy[k][f], k)
+    for k, r in orders.items():
+        for g in (
+            (r["group"], "alts") if r["group"].startswith("rank_") else (r["group"],)
+        ):
+            for paired_only in (False, True):
+                if paired_only and k[0] > cutoff:
+                    continue
+                q = (g,) + k[2:] + (paired_only,)
+                details[q].update(
+                    {
+                        s: val(r, s)
+                        for s in (
+                            "signals",
+                            "paired",
+                            "net",
+                            "funding",
+                            "fee",
+                            "two_same",
+                            "two_difference",
+                            "official_gap",
+                        )
+                    }
+                )
+    for is_common, table in ((False, pooled), (True, common)):
+        for k, r in table.items():
+            n = common_days if is_common or k[0] in ("BTC", "ETH") else 71
+            require(num(r, "days") == n and num(r, "paired") > 0, k)
+            for f, m in details[k + (is_common,)].items():
+                near(m, r[f], k, 0.0001)
+            near(val(r, "net") / val(r, "paired"), r["net_bp"], k)
+            near(r["net"], total(r, "price funding") - val(r, "fee"), k, 0.0001)
+            if num(r, "two_same"):
+                near(
+                    val(r, "two_difference") / val(r, "two_same"), r["same_diff_bp"], k
+                )
+            if r["clock"] == "official":
+                near(r["official_gap"], 0, k)
     COUNT["receipt_days"] += len(rec)
 
 
@@ -2153,6 +2220,69 @@ def target_check():
     COUNT["economic_bounds"] += len(x)
 
 
+def bybit_days():
+    files = unique("bybit_trades", "asset day", "sources")
+    tape = unique("orb_bybit_precision", "asset day")
+    windows = unique("orb_boundaries", "asset day")
+    require(
+        files.keys() == tape.keys() == windows.keys() and len(tape) == 794, "tape dates"
+    )
+    require(Counter(k[0] for k in files) == Counter(BTC=418, ETH=376), "positive days")
+    totals = Counter()
+    for k, r in tape.items():
+        w = windows[k]
+        f = files[k]
+        for j in ("sha256", "digest", "parser"):
+            require(re.fullmatch(r"[a-f0-9]{64}", f[j]), k)
+        require(num(f, "rows") >= num(f, "occupied") > 0 and num(f, "bytes") > 0, k)
+        require(num(f, "rpi") <= num(f, "rows") and num(f, "reverse") == 0, k)
+        near(w["minutes"], 1440, k)
+        near(r["both"], 1440, k)
+        near(w["first"], 1440 - num(r, "open"), k)
+        near(w["minutes"], total(w, "first previous neither") - num(w, "both"), k)
+        for a in ("inclusive_high", "inclusive_low", "inclusive_close", "previous"):
+            near(w[a], 1440, k)
+        near(w["v5"], total(w, "common v5_only"), k)
+        near(w["actual"], total(w, "common actual_only"), k)
+        require(num(w, "stop_diff") <= num(w, "common") and num(w, "v5") > 0, k)
+        totals[k[0]] += num(w, "v5")
+    primary = unique("orb_snapshot", "asset venue period")
+    pairs = unique("orb_overlap", "asset period left right")
+    require(len(primary) == len(pairs) == 36, "orb summary")
+    for k, v in totals.items():
+        near(primary[k, "Bybit", "whole"]["signals"], v, k)
+    for k, r in pairs.items():
+        asset, period, left, right = k
+        for side, venue in (("left", left), ("right", right)):
+            q = primary[asset, venue, period]
+            near(r["signals_" + side], q["signals"], k)
+            if period == "whole":
+                near(r["fills_" + side], q["trades"], k)
+            require(
+                num(r, "shared_fill")
+                <= num(r, "fills_" + side)
+                <= num(r, "signals_" + side),
+                k,
+            )
+        require(
+            num(r, "shared_fill") <= num(r, "shared_signal") <= num(r, "union_signal"),
+            k,
+        )
+        near(
+            total(r, "shared_signal union_signal"),
+            total(r, "signals_left signals_right"),
+            k,
+        )
+        require(-1 <= val(r, "corr") <= 1 and 0 <= val(r, "win_agreement") <= 1, k)
+    bands = unique("orb_uncertainty", "asset venue period against block")
+    for k, r in bands.items():
+        require(val(r, "lower") <= val(r, "upper") and 0 <= val(r, "p_joint") <= 1, k)
+        if k[3] == "cash":
+            near(r["estimate"], primary[k[:3]]["total"], k)
+    COUNT["ny_tape_days"] += len(tape)
+    COUNT["ny_calendar_tests"] += len(bands)
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -2222,6 +2352,7 @@ def standard_groups():
                     near(row["out_time"], 0, k)
     if include("orb_performance"):
         account("orb", "asset venue window period")
+        bybit_days()
     if include("promo_performance"):
         data = account("promo", "asset rule period", "calendar", count=1760)
         summaries = unique("promo_snapshot", "asset rule period")

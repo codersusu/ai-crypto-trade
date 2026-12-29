@@ -141,6 +141,12 @@ def fetch(url, folder, checksum=True, known=None, timeout=140):
             if isinstance(e, urllib.error.HTTPError) and e.code == 429:
                 wait = rate_delay(e.headers.get("Retry-After"), n, time.time())
                 if wait > 900:
+                    print(
+                        "rate limited, stopping for at least",
+                        wait,
+                        "seconds",
+                        flush=True,
+                    )
                     raise
                 print("rate limited, retry in seconds", wait, flush=True)
             time.sleep(wait)
