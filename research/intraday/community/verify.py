@@ -2672,6 +2672,342 @@ def rank_daily():
         COUNT["rank_sensitivity"] += len(choices)
 
 
+def rank_seconds():
+    """Rebuild the second-level account without market data or numerical packages."""
+    src = {}
+    for label in ("rank_seconds", "rank_prints"):
+        px = unique(label, "identity date", "sources")
+        require(len(px) == 617, label)
+        for k, r in px.items():
+            require(
+                r["status"] == "ok" and re.fullmatch("[0-9a-f]{64}", r["sha256"]), k
+            )
+            require(
+                num(r, "rows") > 0
+                and num(r, "bytes") > 0
+                and total(r, "dupes reverse id_back") == 0
+                and r["symbol"] == k[0].rstrip("@") + "USDT",
+                k,
+            )
+            n = num(r, "seconds")
+            require(n == src.setdefault(k, n), k)
+        require(len(src) == len(px), label)
+    seen = set()
+    for r in rows("rank_second_seconds"):
+        k = (
+            r["symbol"],
+            date.fromordinal(date(2021, 1, 1).toordinal() + num(r, "day")).isoformat(),
+        )
+        require(
+            k not in seen
+            and num(r, "seconds")
+            == src[k]
+            == total(r, "both aggregate_only raw_only neither"),
+            k,
+        )
+        require(0 <= num(r, "above_1bp") <= num(r, "different") <= num(r, "both"), k)
+        seen.add(k)
+    require(seen == src.keys(), "rank coverage")
+    names = "feed lag period scenario"
+    data = unique("rank_second_performance", names)
+    calendars = {
+        "whole": (0, 2160),
+        "late": (1461, 2160),
+        "validation": (1095, 1461),
+        "early": (0, 1095),
+    }
+    feeds = ("raw", "aggregate", "aggressor")
+    scenes = ("net", "fee_only", "frictionless", "stress", "adverse")
+    delays = ("2", "10", "62", "122", "420")
+    require(
+        set(data)
+        == {
+            (f, d, p, s)
+            for f in feeds
+            for d in delays
+            for p in calendars
+            for s in scenes
+        },
+        "rank second accounts",
+    )
+    gap = defaultdict(list)
+    for r in rows("rank_second_unresolved"):
+        k = key(r, names)
+        require(
+            k in data
+            and num(r, "residual") > 0
+            and num(r, "done") - num(r, "entry") >= 14700,
+            k,
+        )
+        gap[k].append(r)
+    for k, r in data.items():
+        first, end = calendars[k[2]]
+        near(r["days"], end - first, k)
+        near(
+            r["signals"],
+            total(
+                r,
+                "restricted busy capped no_quote no_grid too_small no_print thin entered",
+            ),
+            k,
+        )
+        require(
+            0 < num(r, "peak_slots") <= 8
+            and 0 <= num(r, "proxies") <= num(r, "settled"),
+            k,
+        )
+        require((num(r, "unresolved") > 0) == (num(r, "max_extra") >= 300), k)
+        near(len(gap[k]), r["unresolved"], k)
+        near(sum(val(q, "pnl") for q in gap[k]), r["unresolved_pnl"], k)
+        near(
+            sum(num(q, "residual") * val(q, "step") * val(q, "px") for q in gap[k]),
+            r["residue_value"],
+            k,
+        )
+        near(r["funding"], total(r, "charges receipts"), k)
+        near(
+            r["fees"],
+            val(r, "turnover") * (0 if k[-1] == "frictionless" else 0.0005),
+            k,
+        )
+        near(r["pnl"], total(r, "gross funding") - total(r, "fees impact"), k)
+        near(r["pnl"], total(r, "no_funding_fixed funding"), k)
+        near(r["final"], 1000 + val(r, "pnl"), k)
+        near(r["break_even_fee"], total(r, "pnl fees") * 1e4 / val(r, "turnover"), k)
+        near(r["net_per_side"], val(r, "pnl") * 1e4 / val(r, "turnover"), k)
+        near(r["cagr"], (val(r, "final") / 1000) ** (365 / (end - first)) - 1, k)
+        require(0 <= val(r, "stress") < 1 and val(r, "peak_ratio") >= 0, k)
+    COUNT["paths"] += len(data)
+    paths = {k for k in data if k[-1] == "net"}
+    ordered = defaultdict(dict)
+    for q in rows("rank_second_orders"):
+        k = key(q, names)
+        event = num(q, "event")
+        require(k in paths and event not in ordered[k] and 0 <= event < 9146, k)
+        require(num(q, "rank") in (6, 18, 36) and num(q, "side") in (-1, 1), k)
+        t, u = num(q, "entry"), num(q, "done")
+        d = num(q, "day")
+        start, end = calendars[k[2]]
+        require(
+            start <= d == t // 86400 <= u // 86400 < end
+            and t % 900 == int(k[1])
+            and 14400 <= u - t
+            and (num(q, "residual") > 0) == (u - t >= 14700),
+            (k, event),
+        )
+        qty, step, request = val(q, "qty"), val(q, "step"), num(q, "requested")
+        require(
+            0 < num(q, "units") <= request
+            and request * step * val(q, "ref") >= val(q, "minimum") - 1e-6
+            and request * step <= val(q, "before") * 0.001 + 1e-6
+            and request * step * val(q, "ref") <= val(q, "budget") + 1e-6
+            and val(q, "budget") <= 0.05 * val(q, "prior_nav") + 1e-6,
+            (k, event),
+        )
+        near(qty, step * num(q, "units"), k)
+        side = num(q, "side")
+        near(q["opening"], val(q, "px") * (1 + side * 0.0003), k)
+        near(q["closing"], val(q, "out") * (1 - side * 0.0003), k)
+        near(q["gross"], (val(q, "out") - val(q, "px")) * side * qty, k)
+        near(q["fees"], 0.0005 * qty * total(q, "opening closing"), k)
+        near(q["funding"], total(q, "charges receipts"), k)
+        near(
+            q["pnl"],
+            (val(q, "closing") - val(q, "opening")) * side * qty
+            + val(q, "funding")
+            - val(q, "fees"),
+            k,
+        )
+        ordered[k][event] = q
+    require(ordered.keys() == paths, "net orders")
+    seen = set()
+    for k, g in groupby(rows("rank_second_daily"), key=lambda r: key(r, names)):
+        require(k in paths and k not in seen, k)
+        seen.add(k)
+        meta = data[k]
+        first, end = calendars[k[2]]
+        days = list(g)
+        require([num(y, "day") for y in days] == list(range(first, end)), k)
+        deals = list(ordered[k].values())
+        near(len(deals), meta["entered"], k)
+        for col in ("pnl", "fees", "impact", "gross", "funding"):
+            near(sum(val(q, col) for q in deals), meta[col], k)
+        near(sum(num(q, "settlements") for q in deals), meta["settled"], k)
+        near(sum(num(q, "proxies") for q in deals), meta["proxies"], k)
+        near(
+            sum(num(q, "units") < num(q, "requested") for q in deals),
+            meta["partial"],
+            k,
+        )
+        near(sum(val(q, "pnl") > 0 for q in deals), meta["profitable"], k)
+        near(sum(sorted(val(q, "pnl") for q in deals)[:-5]), meta["outside_top5"], k)
+        near(
+            sum(sorted(val(q, "change") for q in days)[:-5]),
+            meta["outside_top5_days"],
+            k,
+        )
+        realized = Counter()
+        overnight = Counter()
+        opened = Counter()
+        previous = []
+        peak = 0
+        for q in deals:
+            t, d = num(q, "entry"), num(q, "day")
+            previous = [v for v in previous if num(v, "done") >= t]
+            require(
+                q["symbol"] not in [v["symbol"] for v in previous]
+                and sum(v["side"] == q["side"] for v in previous) < 4,
+                (k, q["event"]),
+            )
+            previous.append(q)
+            peak = max(peak, len(previous))
+            opened[d] += 1
+            realized[num(q, "done") // 86400] += val(q, "pnl")
+            overnight[d] += val(q, "overnight")
+            near(q["prior_nav"], 1000 if d == first else days[d - first - 1]["nav"], k)
+        near(peak, meta["peak_slots"], k)
+        cash = last = 1000.0
+        for day in days:
+            d = num(day, "day")
+            near(day["entries"], opened[d], k)
+            near(day["realized"], realized[d], k)
+            cash += realized[d]
+            near(day["nav"], cash + overnight[d], k)
+            near(day["change"], val(day, "nav") - last, k)
+            last = val(day, "nav")
+            require(val(day, "low") - 1e-6 <= last <= val(day, "high") + 1e-6, k)
+        near(last, meta["final"], k)
+        near(max(val(q, "stress") for q in days), meta["stress"], k)
+        near(max(val(q, "ratio") for q in days), meta["peak_ratio"], k)
+        COUNT["days"] += len(days)
+        COUNT["rank_second_entries"] += len(deals)
+    require(seen == paths, "rank daily paths")
+    match = unique("rank_second_matches", "period lag baseline other")
+    require(len(match) == 40, "rank pairs")
+    for (period, lag, a, b), r in match.items():
+        left = ordered[(a, lag, period, "net")]
+        right = ordered[(b, lag, period, "net")]
+        shared = left.keys() & right.keys()
+        near(r["same"], len(shared), period)
+        near(r["left"], len(left) - len(shared), period)
+        near(r["right"], len(right) - len(shared), period)
+        for suffix, orders in [("a", left), ("b", right)]:
+            near(
+                r["common_" + suffix],
+                sum(val(orders[k], "pnl") for k in shared),
+                period,
+            )
+            near(
+                r["extra_" + suffix],
+                sum(val(orders[k], "pnl") for k in orders.keys() - shared),
+                period,
+            )
+
+
+def premium_time():
+    """Reconstruct scheduled poll availability and interval-clock checks."""
+    raw = list(rows("premium_sync"))
+    probes = {}
+    for i, r in enumerate(raw):
+        winner = min(
+            range(max(0, i - 6), i + 1),
+            key=lambda j: num(raw[j], "recv") - num(raw[j], "sent"),
+        )
+        p = raw[winner]
+        require(num(r, "pick") == winner, "calibration")
+        near(
+            r["offset"], num(p, "server") - 0.5 * total(p, "sent recv"), "clock offset"
+        )
+        near(r["uncertainty"], (num(p, "recv") - num(p, "sent")) * 0.5, "delay width")
+        probes[num(r, "recv")] = r
+    require(0 < len(probes) <= 30, "clock count")
+    source = list(rows("premium_history", "sources"))
+    require(
+        len(source) == 5
+        and all(
+            num(r, "bytes") > 0
+            and num(r, "bars") >= 31
+            and re.fullmatch("[0-9a-f]{64}", r["sha256"])
+            for r in source
+        ),
+        "premium final comparison",
+    )
+    samples = unique("premium_requests", "boundary symbol offset")
+    start = (date(2026, 12, 29) - date(1970, 1, 1)).days * 86400000 + (
+        17 * 60 + 45
+    ) * 60000
+    symbols = ["HYPEUSDT", "WLDUSDT", "QNTUSDT", "BTCUSDT", "ETHUSDT"]
+    times = list(range(start, start + 28 * 300000, 300000))
+    records = defaultdict(list)
+    for k, r in samples.items():
+        t, s, offset = num(r, "boundary"), r["symbol"], num(r, "offset")
+        require(
+            t in times and s in symbols and offset in (100, 1000, 8000, 60000, 118000),
+            k,
+        )
+        probe = max(u for u in probes if u <= num(r, "sent"))
+        near(num(r, "calibrated") - probe, 0, k)
+        near(r["uncertainty"], probes[probe]["uncertainty"], k)
+        near(r["correction"], probes[probe]["offset"], k)
+        near(r["delay"], num(r, "recv") - t + val(r, "correction"), k)
+        require(
+            0 <= num(r, "recognized") <= num(r, "visible") == int(num(r, "seen") == 3)
+            and 0 <= num(r, "revisions") <= num(r, "seen") <= 3
+            and num(r, "recv") >= num(r, "sent") >= t + offset
+            and (r["status"] == "ok" or num(r, "seen") == 0),
+            k,
+        )
+        records[t, s].append(r)
+    totals = unique("premium_visibility", "group lag outbound")
+    for group, syms in (
+        ("ranks", symbols[:3]),
+        ("major", symbols[3:]),
+        ("all", symbols),
+    ):
+        for lag in (2000, 10000, 62000, 122000):
+            for out in (0, 100, 500):
+                cut = lag - out
+                key_ = (group, str(lag), str(out))
+                target = totals[key_]
+                counts = Counter()
+                for s in syms:
+                    for t in times:
+                        g = sorted(records[t, s], key=lambda r: num(r, "recv"))
+                        counts["n"] += 1
+                        counts["attempts"] += len(g)
+                        counts["errors"] += sum(r["status"] != "ok" for r in g)
+                        closed = [
+                            r
+                            for r in g
+                            if num(r, "recognized") and val(r, "delay") >= 0
+                        ]
+                        counts["first_n"] += bool(closed)
+                        counts["lower"] += any(
+                            total(r, "delay uncertainty") <= cut
+                            and val(r, "delay") >= val(r, "uncertainty")
+                            for r in closed
+                        )
+                        counts["upper"] += any(
+                            val(r, "delay") - val(r, "uncertainty") <= cut
+                            for r in closed
+                        )
+                        for name, revision in (
+                            ("visible", "visible_revised"),
+                            ("recognized", "revised"),
+                        ):
+                            v = [
+                                r
+                                for r in g
+                                if num(r, name) and 0 <= val(r, "delay") <= cut
+                            ]
+                            counts[name] += bool(v)
+                            counts[revision] += bool(v and num(v[-1], "revisions"))
+                for item, actual in counts.items():
+                    near(target[item], actual, (key_, item))
+    require(len(totals) == 36, "premium clock summaries")
+    COUNT["premium_polls"] += len(samples)
+
+
 def legacy_repeats():
     x = unique("legacy_clusters", "period group rule scope")
     rules = unique("legacy_arrival_rules", "group rule delay_ms")
@@ -2923,6 +3259,10 @@ def main():
             legacy_repeats()
         if include("rank_performance"):
             rank_daily()
+        if include("rank_second_performance"):
+            rank_seconds()
+        if include("premium_visibility"):
+            premium_time()
         if include("macro_performance"):
             macro_check()
         if include("paired_orders"):
