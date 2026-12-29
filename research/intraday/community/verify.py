@@ -1408,6 +1408,21 @@ def standard_groups():
         label = "cascade_" + symbol
         if include(label + "_performance"):
             account(label, "asset source rule hold period")
+    if include("chart_performance"):
+        chart = account("chart", "symbol tf capped period", count=120)
+        ledger = unique("chart_accounting", "symbol tf capped period scenario")
+        for coin in ("btc", "eth"):
+            base = unique(coin + "_extra_accounting", "rule period scenario")
+            for k, row in chart.items():
+                symbol, tf, cap, p, s = k
+                if symbol.startswith(coin.upper()) and (tf, cap) == ("15", "1"):
+                    require(
+                        ledger[k]["movement_hash"]
+                        == base["PIVOT_VW", p, s]["movement_hash"],
+                        k,
+                    )
+                if cap == "0":
+                    near(row["out_time"], 0, k)
     if include("orb_performance"):
         account("orb", "asset venue window period")
     if include("promo_performance"):

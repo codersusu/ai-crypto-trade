@@ -13,10 +13,11 @@ from market import load
 import cascade_replay
 import grid_replay
 import level_replay
+import pivot_charts
 import post_replay
 import repair_replay
 
-STEPS = ("cascade", "level", "post", "grid", "repair")
+STEPS = ("cascade", "chart", "level", "post", "grid", "repair")
 
 
 def signature(m):
@@ -42,6 +43,8 @@ def run(sym, steps):
     for name in steps:
         if name == "cascade":
             cascade_replay.evaluate(c, m, cascade_replay.read())
+        elif name == "chart":
+            pivot_charts.run(sym, market=m)
         elif name == "grid":
             grid_replay.replay(m, grid(m), "USDT", c, D1, False)
         elif name == "level":

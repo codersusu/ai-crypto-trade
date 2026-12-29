@@ -354,6 +354,7 @@ do
 done
 python3 uncertainty.py primary extended joint
 python3 old_usdt.py
+python3 pivot_charts.py BTCUSDT ETHUSDT combine
 python3 choice_replay.py history
 python3 choice_checks.py
 python3 repair_data.py
