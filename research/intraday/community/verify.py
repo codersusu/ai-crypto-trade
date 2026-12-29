@@ -2930,6 +2930,160 @@ def rank_ledger(label, data, names, calendars, fraction, cap):
     return ordered
 
 
+def rank_family():
+    """Verify every path index, cut, growth rate, band transformation and family tally."""
+    from itertools import combinations
+
+    grouped = {}
+    original = list(rows("rank_triplets"))
+    ref = list(combinations(range(3, 37), 3))
+    require(len(ref) == len(original) == 5984, "rank benchmark dimensions")
+    distribution = unique("rank_family_distribution", "portfolios window fraction")
+    ledger = (ROOT.parent / "replay.cpp").read_bytes()
+    marker = b"double budget=min(.05*prev,.40*prev-used);"
+    require(
+        ledger.count(marker) == 1 and len(distribution) == 18,
+        "frozen source expression",
+    )
+    for f in ("5", "25"):
+        source = (
+            ledger
+            if f == "5"
+            else ledger.replace(marker, b"double budget=min(.25*prev,.75*prev-used);")
+        )
+        h = hashlib.sha256(source).hexdigest()
+        group = list(rows("rank_family_" + f))
+        require(len(group) == len(ref), f)
+        for i, (r, t) in enumerate(zip(group, ref)):
+            require(
+                tuple(num(r, "rank" + str(k)) for k in (1, 2, 3)) == t
+                and (r["source"] == "True") == (t == (6, 18, 36)),
+                (f, i),
+            )
+            if f == "5":
+                for c in (
+                    "whole",
+                    "final",
+                    "stress",
+                    "entries",
+                    "days",
+                    "pre",
+                    "later",
+                ):
+                    near(r[c], original[i][c], (t, c))
+            near(r["final"], (val(r, "whole") + 1) * 1000, t)
+            near(r["final"], (val(r, "pre") + 1) * (val(r, "later") + 1) * 1000, t)
+            require(num(r, "residual") == 0 and val(r, "worst_margin") > 0, t)
+            grouped[f, "minute", 60, i] = (val(r, "whole"), val(r, "later"))
+        chosen = next(r for r in group if r["source"] == "True")
+        cohort = sorted(group, key=lambda r: val(r, "pre"), reverse=True)
+        require(val(cohort[598], "pre") > val(cohort[599], "pre"), "no split tie")
+        for p, s in (
+            ("all", group),
+            ("pre_top_tenth", cohort[:599]),
+            ("pre_other", cohort[599:]),
+        ):
+            for span in ("pre", "later", "whole"):
+                k = (p, span, f)
+                r = distribution[k]
+                values = sorted(val(q, span) for q in s)
+                base = val(chosen, span)
+                require(len(values) == num(r, "groups") and r["ledger_sha256"] == h, k)
+                near(sum(y > 0 for y in values), r["positive"], k)
+                near(r["benchmark"], base, k)
+                near(sum(y > base for y in values), r["above"], k)
+                near(math.fsum(values) / len(values), r["mean"], k)
+                for q, col in (
+                    (0.05, "p05"),
+                    (0.25, "p25"),
+                    (0.5, "median"),
+                    (0.75, "p75"),
+                    (0.95, "p95"),
+                ):
+                    sidx = (len(values) - 1) * q
+                    near(
+                        r[col],
+                        values[int(sidx)] * (1 - sidx % 1)
+                        + values[math.ceil(sidx)] * (sidx % 1),
+                        k,
+                    )
+    for f, name in (("5", "rank_second"), ("25", "rank_budget")):
+        d = defaultdict(dict)
+        for r in rows(name + "_daily"):
+            if (
+                r["period"] == "whole"
+                and r["scenario"] == "net"
+                and num(r, "day") in (1460, 2159)
+            ):
+                d[r["feed"], num(r, "lag")][num(r, "day")] = val(r, "nav")
+        require(len(d) == 15, f)
+        for (src, lag), values in d.items():
+            grouped[f, src, lag, -1] = (
+                values[2159] / 1000 - 1,
+                values[2159] / values[1460] - 1,
+            )
+    panels = unique("rank_family_tests", "period block")
+    require(len(grouped) == 11998 and len(panels) == 4, "overlapping strategies")
+    order = {}
+    visited = set()
+    for k, g in groupby(
+        rows("rank_family_bands"), key=lambda r: key(r, "period block")
+    ):
+        require(k not in visited, k)
+        visited.add(k)
+        stats = panels[k]
+        length = 2160 if k[0] == "whole" else 699
+        require(
+            num(stats, "family_size") == num(stats, "testable") == 11998
+            and num(stats, "replications") == 5000
+            and num(stats, "scale") == 365
+            and num(stats, "days") == length,
+            k,
+        )
+        seen = set()
+        c = Counter()
+        for i, r in enumerate(g):
+            ident = r["fraction"], r["source"], num(r, "lag"), num(r, "triplet")
+            require(
+                num(r, "path") == i
+                and order.setdefault(i, ident) == ident
+                and ident not in seen,
+                (k, i),
+            )
+            seen.add(ident)
+            mean = math.log1p(grouped[ident][int(k[0] == "later")]) * 365 / length
+            near(r["estimate"], math.expm1(mean), ident)
+            sd = val(r, "log_sd")
+            require(
+                sd > 0
+                and 0 < num(r, "nonflat_days") <= length
+                and 0 < val(r, "p_individual") <= val(r, "p_joint") <= 1
+                and val(r, "lower") < val(r, "upper"),
+                (k, i),
+            )
+            near(
+                r["simultaneous_lower"],
+                math.expm1(mean - val(stats, "critical95") * sd),
+                ident,
+            )
+            near(
+                r["simultaneous_upper"],
+                math.expm1(mean + val(stats, "upper_critical95") * sd),
+                ident,
+            )
+            c["positive"] += mean > 0
+            c["single_positive"] += val(r, "p_individual") < 0.05
+            c["adjusted_positive"] += val(r, "p_joint") < 0.05
+            c["lower_positive"] += val(r, "simultaneous_lower") > 0
+            c["lower_target"] += val(r, "simultaneous_lower") >= 0.5
+            c["upper_target"] += val(r, "simultaneous_upper") >= 0.5
+        require(seen == grouped.keys(), k)
+        for name, v in c.items():
+            near(stats[name], v, (name, k))
+    require(visited == panels.keys(), "family periods")
+    COUNT["rank_family_tests"] += len(visited) * len(grouped)
+
+
 def rank_margin():
     data = unique("rank_margin", "feed lag period fraction")
     refs = {
@@ -4049,6 +4203,8 @@ def main():
             rank_budget()
         if include("rank_margin"):
             rank_margin()
+        if include("rank_family_bands"):
+            rank_family()
         if include("rank_month"):
             monthly_locate()
         if include("rank_agg_month"):
