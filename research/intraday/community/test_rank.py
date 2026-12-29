@@ -104,6 +104,18 @@ class RankAccountTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             fill(self.a, self.e, 50, 50, START, "net")
 
+    def test_rank_budget_stays_inside_total(self):
+        group = [self.e._replace(symbol=s, event=k) for k, s in enumerate("ABCD")]
+        orders, count = batch(self.a, group, [], START, "net", allocation=(0.25, 0.75))
+        self.assertEqual(len(orders), 3)
+        self.assertEqual([x["budget"] for x in orders], [250] * 3)
+        self.assertEqual(count["capped"], 1)
+        self.assertEqual(sum(r["qty"] * r["ref"] for r in orders), 750)
+        orders, count = batch(self.a, group, [], START, "net", allocation=(0.25, 0.58))
+        self.assertEqual([x["budget"] for x in orders], [250, 250, 80])
+        with self.assertRaises(AssertionError):
+            batch(self.a, group, [], START, "net", allocation=(0.25, 1.1))
+
     def test_submission_precedes_capacity(self):
         group = [self.e._replace(symbol=s, event=k) for k, s in enumerate("ABCDE")]
         group[0] = group[0]._replace(tick=np.zeros(4))

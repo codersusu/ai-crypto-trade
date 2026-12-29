@@ -873,6 +873,7 @@ python3 rank_data.py
 python3 rank_data.py --raw
 python3 rank_quotes.py
 python3 rank_replay.py
+python3 rank_budget.py
 python3 rank_checks.py
 python3 rank_month.py
 python3 rank_month.py --aggregate

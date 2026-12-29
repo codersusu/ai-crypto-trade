@@ -13,7 +13,7 @@ from market import csv
 from public_data import T, CACHE
 from rank_data import Account, candidates, DELAYS, HOLD, SEC, targets, read
 from rank_days import PERIODS
-from rank_execution import FEEDS, START, book, schedule, tape
+from rank_execution import ALLOCATION, FEEDS, START, book, schedule, tape
 
 
 def envelope(a, x, balance, start, end):
@@ -73,8 +73,8 @@ def envelope(a, x, balance, start, end):
     return daily
 
 
-def evaluate(a, events, feed, lag, period, start, end, scene):
-    x, balance, status, peak = book(a, events, start, end, scene)
+def evaluate(a, events, feed, lag, period, start, end, scene, *, allocation=ALLOCATION):
+    x, balance, status, peak = book(a, events, start, end, scene, allocation=allocation)
     assert len(x)
     days = envelope(a, x, balance, start, end)
     net = balance[-1] - START

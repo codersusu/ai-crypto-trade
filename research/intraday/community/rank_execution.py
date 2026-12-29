@@ -20,6 +20,7 @@ from rank_data import SEC, HOLD, RETRY, N, targets, read
 
 FEEDS = ("aggregate", "raw", "aggressor")
 START = 1000.0
+ALLOCATION = (0.05, 0.40)
 PRICING = {**SCENES, "quote": (5, 1)}
 STATUS = (
     "restricted",
@@ -337,8 +338,10 @@ def reserve(a, active, t):
     return held, counts, used
 
 
-def batch(a, group, active, nav, scene):
+def batch(a, group, active, nav, scene, *, allocation=ALLOCATION):
     """Freeze simultaneous submissions. A same-second exit still occupies a slot."""
+    weight, cap = allocation
+    assert 0 < weight <= cap <= 1
     held, counts, used = reserve(a, active, group[0].entry)
     attempts, reasons = [], Counter()
     for e in group:
@@ -348,7 +351,7 @@ def batch(a, group, active, nav, scene):
         if e.symbol in held:
             reasons["busy"] += 1
             continue
-        budget = min(0.05 * nav, 0.40 * nav - used)
+        budget = min(weight * nav, cap * nav - used)
         if counts[e.side] >= 4 or budget < 1e-8:
             reasons["capped"] += 1
             continue
@@ -370,7 +373,7 @@ def batch(a, group, active, nav, scene):
     return new, reasons
 
 
-def book(a, events, start, end, scene):
+def book(a, events, start, end, scene, *, allocation=ALLOCATION):
     """No leverage. Day d sizing uses the marked close of d-1 only."""
     first = start * SEC
     last = end * SEC - 5 * 3600
@@ -387,7 +390,9 @@ def book(a, events, start, end, scene):
                 j += 1
             cash += sum(p["pnl"] for p in active if p["done"] < t)
             active = [p for p in active if p["done"] >= t]
-            new, summary = batch(a, events[i:j], active, prev, scene)
+            new, summary = batch(
+                a, events[i:j], active, prev, scene, allocation=allocation
+            )
             positions.extend(new)
             active.extend(new)
             counts.update(summary)
