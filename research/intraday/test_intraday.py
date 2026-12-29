@@ -108,7 +108,7 @@ class LedgerTests(unittest.TestCase):
         s[95, 0] = 1
         s[96, 1] = 1
         a.fund[2, [0, 8, 16], 0] = 0.001
-        a.fund[3, 0, 0] = 0.002
+        a.fund[3, 0] = [0.002, 4]
         # The first minute back caps the first two fills at 2 units each.
         a.tape[3, 0, 3] = 2000
         a.tape[3, 0, :2] = [9, 9.5]
@@ -126,10 +126,16 @@ class LedgerTests(unittest.TestCase):
             self.assertEqual(list(z.signed_qty), [5, 0, 0, 0, 0, -2, -2, -1])
             self.assertAlmostEqual(d.nav.iloc[-1], 1000 - 3 - 0.25 - 0.0012 * 97)
             self.assertEqual(d.forced.sum(), 0)
-            ep, _ = reconstruct(a, s, 60, 0, 3, case, d, z)
+            ep, stats = reconstruct(a, s, 60, 0, 3, case, d, z)
+            self.assertEqual(stats["same_minute"], 1)
+            self.assertEqual(stats["positive_ms"], 1)
+            self.assertAlmostEqual(stats["abs_overlap_usdt"], 0.04)
             (rec,) = recovery(a, "TEST", "whole", 60, ep, z)
             self.assertFalse(rec["ranked_on_exit"])
             self.assertEqual(rec["exit_fills"], 3)
+            self.assertEqual(rec["first_close_qty"], 2)
+            self.assertEqual(rec["first_volume"], 2000)
+            self.assertAlmostEqual(rec["last_px"], 10)
             self.assertEqual(rec["outage_settlements"], 3)
             self.assertAlmostEqual(rec["outage_fund"], -0.15)
             self.assertAlmostEqual(rec["fund"], -0.25)

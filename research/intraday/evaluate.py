@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from archive import CACHE, TABLE
-from panel import CAL, D
+from panel import CAL, D, VOLUME
 from replay import Account, OUTAGES, SCENARIOS, signal
 from signals import HORIZONS, LATE, ML_START
 from accounting import reconstruct, check
@@ -201,6 +201,8 @@ def recovery(a, rule, period, h, ep, z):
             assert (a.z.symbol.values[after_rows] == lot.symbol).all()
             reopened = int(after.minute.iloc[0])
             assert reopened >= lot.start + h
+            slot = int(after_rows[0]) * 1440 + reopened % 1440
+            before, now = a.tape.reshape(-1, 4)[slot - 1 : slot + 1, VOLUME]
             receipts = subset[subset.action.eq(3)]
             suspended = receipts[
                 (receipts.minute >= start) & (receipts.minute < resume)
@@ -221,6 +223,13 @@ def recovery(a, rule, period, h, ep, z):
                     already_closed=previous.signed_qty.abs().sum(),
                     resumed_qty=after.signed_qty.abs().sum(),
                     exit_fills=len(after),
+                    step=after.step.iloc[0],
+                    previous_volume=before,
+                    first_volume=now,
+                    first_close_qty=abs(after.signed_qty.iloc[0]),
+                    first_px=after.execution.iloc[0],
+                    last_close_qty=abs(after.signed_qty.iloc[-1]),
+                    last_px=after.execution.iloc[-1],
                     entry_usdt=lot.entry_usdt,
                     exit_usdt=close_usdt,
                     friction=fees,

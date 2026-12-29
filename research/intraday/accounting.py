@@ -22,7 +22,14 @@ def reconstruct(a, sig, hold, first, stop, case, d, z, check_stress=True, detail
     if not len(z):
         check(d.nav, 1000, "cash account")
         return pd.DataFrame(), dict(
-            records=0, nav_diff=0, orders=0, funding=0, stress_diff=0
+            records=0,
+            nav_diff=0,
+            orders=0,
+            funding=0,
+            stress_diff=0,
+            same_minute=0,
+            positive_ms=0,
+            abs_overlap_usdt=0,
         )
     # A unique serial number is assigned to each entry. A symbol cannot have
     # more than one live lot. This groups all partial exits with their parent.
@@ -169,6 +176,21 @@ def reconstruct(a, sig, hold, first, stop, case, d, z, check_stress=True, detail
     if case.funding == 2:
         flow = np.minimum(flow, 0)
     check(f.flow.values[settle], flow, "settlement")
+    # Funding is posted before a fill in the same minute. Intraminute
+    # ordering is not observable. Bound the direct effect on these fixed
+    # quantities by reversing only the cash flow on the part closed.
+    same_minute = settle & (next_record == m) & (nxt_code == 2)
+    offsets = a.fund[r[same_minute], u[same_minute] // 60, 1]
+    absolute = 0.0
+    if same_minute.any():
+        next_quantity = (
+            f.groupby("episode", sort=False)
+            .signed_qty.shift(-1)
+            .to_numpy()[same_minute]
+        )
+        portion = -next_quantity / opened[same_minute]
+        assert ((portion > 0) & (portion <= 1 + 1e-8)).all()
+        absolute = np.abs(f.flow.values[same_minute] * portion).sum()
     # Synthetic cash is a bookkeeping convention for a linear future.
     # Inventory marked at each day-end completes the actual equity.
     move = -delta * px - fees + f.flow.to_numpy()
@@ -253,6 +275,9 @@ def reconstruct(a, sig, hold, first, stop, case, d, z, check_stress=True, detail
         orders=int(orders.sum()),
         funding=int(settle.sum()),
         stress_diff=stress,
+        same_minute=int(same_minute.sum()),
+        positive_ms=int(np.sum(offsets > 0)),
+        abs_overlap_usdt=float(absolute),
     )
 
 
