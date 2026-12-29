@@ -238,6 +238,31 @@ function account(){
  sub(`USDT · 最大空头 ${coin(risk.leader)||"—"}。负数表示该压力情景出现缺口。仅为保守估算，无法推断真实强平价。`))}
  </div>${panel("单币累计贡献",table(["合约","价格及交易成本","资金费","净贡献"],pnl.map(([k,v,f])=>tr([coin(k),cash(v-f),cash(f),cash(v)])),"尚无成交，暂无单币归因"),"USDT")}`;
 }
+function bookProbe(p){
+ if(!p?.count)return panel("按最小单拆分",empty("有调仓指令后，在日报中显示公开盘口与成交样本。"));
+ const ms=x=>valid(x)?fmt(x,0)+" ms":"—";
+ const show=(a,flag)=>flag?pct(a,1):"—";
+ return `<div class="split">
+ ${panel("主动吃单估算",`<div class="rows">
+ ${kv("可核对 / 计划子单",fmt(p.seen,0)+" / "+fmt(p.count,0))}
+ ${kv("调整后仍低于门槛",fmt(p.min_reject,0)+" 笔")}
+ ${kv("可见十档成交占比",show(p.ratio,p.seen))}
+ ${kv("相对到达中价 P50 / P95",fmt(p.p50)+" / "+fmt(p.p95)+" bp")}
+ ${kv("报价时延 P95",ms(p.age))}
+ ${kv("观察间隔 P95",ms(p.latency))}
+ ${kv("费用假设 2 / 5 / 10 bp",["2","5","10"].map(r=>fmt(p.costs[r],3)).join(" / "))}
+ </div>`+sub("先按最小名义额和步长拆成 1–4 笔。到达时看中价，约 500 ms 后按对手盘估算。费用一行含价差和冲击，单位 USDT。"))}
+ ${panel("被动挂单估算",`<div class="rows">
+ ${kv("有连续成交证据",fmt(p.passive_seen,0)+" 笔")}
+ ${kv("可核对名义额占比",pct(p.passive_coverage,1))}
+ ${kv("消化前方可见队列后",show(p.lower,p.passive_seen))}
+ ${kv("假设排在队首",show(p.upper,p.passive_seen))}
+ ${kv("30 秒未完成 / 挂单过小",fmt(p.timeout,0)+" / "+fmt(p.passive_min,0))}
+ ${kv("首笔等待 P95",ms(p.first))}
+ ${kv("完成等待 P95",ms(p.complete))}
+ </div>`+sub("以同侧最优价观察 30 秒，首笔和完成用有相应成交的样本。缺数计入计划分母。真实排队位置未知，两种估算均不入账。"))}
+ </div>`;
+}
 function ordersPage(){
  const batches=extra?.orders||[],tx=extra?.tx||[],day=data.report,stats=day?.execution[book]||{};
  const fillRows=[];
@@ -269,8 +294,8 @@ function ordersPage(){
  ${panel("成交与结算",tbl+sub(activeTab==="cash"?"最近 120 笔。现金变动包含开平仓名义本金，损益归因见持仓页。":"UTC 时间。正数量买入，负数量卖出。整点到达后最多等待 180 秒确认先前数据，超时跳过。"),bookTab)}
  <div class="split">${panel("冻结模型",`<div class="rows">${kv("意向名义金额",fmt(stats.desired)+" USDT")}${kv("提交名义金额",fmt(stats.quote)+" USDT")}${kv("已成交名义金额",fmt(stats.notional)+" USDT")}${kv("未成交意向",fmt(stats.skipped,0)+" 笔")}</div>`+
  sub("按开盘参考价统计。01 时减仓、02 时加仓。在整小时结束后按该小时成交均价与容量结算，每侧计入 12–24 个基点的综合摩擦。"))}
- ${panel("独立盘口估算",`<div class="rows">${kv("已观察快照",fmt(stats.seen,0))}${kv("可见深度覆盖下的可执行比例",pct(stats.depth,1))}${kv("相对小时均价的中位成本",fmt(stats.vs)+" bp")}</div>`+
- sub("用公开十档盘口，在窗口内分四次估算主动吃单。缺失采样计入分母，无法确定排队或真实成交。该估算不改变主账净值。"))}</div>`;
+ ${panel("四等份盘口参考",`<div class="rows">${kv("已观察快照",fmt(stats.seen,0))}${kv("可见深度覆盖下的可执行比例",pct(stats.depth,1))}${kv("相对小时均价的中位成本",fmt(stats.vs)+" bp")}</div>`+
+ sub("用公开十档盘口，在窗口内分四次估算主动吃单。缺失采样计入分母，无法确定排队或真实成交。此处未逐份取整。该估算不改变主账净值。"))}</div>${bookProbe(stats.probe)}`;
 }
 function attribution(){
  const days=data.daily.slice(-n);

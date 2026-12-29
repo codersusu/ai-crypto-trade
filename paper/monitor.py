@@ -7,6 +7,7 @@ from statistics import median
 from . import BOOKS, DAY, HOUR, UTC, daystr
 from .alpha import HORIZONS, mature, summarize
 from .engine import DEPTH_AT
+from .execution import diagnostics
 from .ledger import Incomplete
 from .market import active, hourly
 
@@ -216,6 +217,9 @@ def report(db, day, state, now):
     rows = db.recent("daily", day - 7 * DAY, day - DAY)
     y = rows[-1][2] if rows and rows[-1][0] == day - DAY else {}
     exe = execution(db, day)
+    observed = diagnostics(db, day)
+    for key in BOOKS:
+        exe[key]["probe"] = observed[key]
     window = db.recent("summary", day + HOUR, day + 2 * HOUR)
     ok = len(window) == 2 and all(r["committed"] for _, _, r in window)
     alpha = db.view("alpha")
@@ -251,6 +255,18 @@ def report(db, day, state, now):
     with db.atomic():
         db.add("report", day, dict(execution=exe, complete=ok, summary=text), now=now)
         db.notify(f"daily-{day}", "\n".join(text), now)
+        poor = [
+            BOOKS[name][0]
+            for name, v in observed.items()
+            if v["count"] and min(v["coverage"], v["passive_coverage"]) < 0.90
+        ]
+        db.issue(
+            "probe-coverage",
+            bool(poor),
+            "拆单盘口或成交证据覆盖不足 90%" + (" · " + " / ".join(poor) if poor else ""),
+            now,
+            "orange",
+        )
         for name, e in exe.items():
             db.issue(
                 "execution-" + name,

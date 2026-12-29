@@ -158,6 +158,7 @@ def settings(name, region):
                         "worker",
                         "market",
                         "strategy",
+                        "execution",
                         "ledger",
                         "alpha",
                         "engine",

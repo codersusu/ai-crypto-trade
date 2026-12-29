@@ -12,6 +12,7 @@ import psycopg
 from . import BOOKS, DAY, HOUR, VERSION
 from .db import Store, connect
 from .engine import SETTLE_LAG, Engine, account_cards, held, initial, requested
+from .execution import SOCKET_ERRORS, probe
 from .ledger import Incomplete
 from .market import MarkStream, Public, active, daily, seed
 from .monitor import cohort, liquidity, report, risk_checks, sample_depth
@@ -296,6 +297,17 @@ class Runner:
                     self.issue("exit-data", True, "无法估算最近减仓容量", "orange")
             await asyncio.sleep(15)
 
+    async def execution_checks(self):
+        await self.ready.wait()
+        while True:
+            if self.good:
+                try:
+                    await probe(self.db, self.api, self.engine.state)
+                except SOCKET_ERRORS as ex:
+                    # Missing evidence remains in the denominator of the daily report.
+                    log_error("order-book probe", ex)
+            await asyncio.sleep(2)
+
     async def messaging(self):
         last = 0
         async with httpx.AsyncClient(timeout=8, follow_redirects=False) as http:
@@ -314,6 +326,7 @@ class Runner:
                 self.ticker,
                 self.accounting,
                 self.diagnostics,
+                self.execution_checks,
                 self.messaging,
                 self.streaming,
                 self.fast_risk,

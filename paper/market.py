@@ -177,7 +177,11 @@ class Public:
     async def get(self, name, **params):
         if name not in PATHS:
             raise ValueError("Non-public endpoint")
-        weight = {"premiumIndex": 10, "depth": 2, "fundingRate": 8}.get(name, 1)
+        weight = {
+            "premiumIndex": 10,
+            "depth": 5 if params.get("limit", 10) > 50 else 2,
+            "fundingRate": 8,
+        }.get(name, 1)
         status = "timeout"
         for attempt in range(3):
             # Preserve live mark/clock checks during hundreds of daily bar requests.
@@ -296,8 +300,10 @@ class Public:
 
         return await self.many(symbols, fetch)
 
-    async def depth(self, k):
-        a = await self.get("depth", symbol=k, limit=10)
+    async def depth(self, k, levels=10):
+        if levels not in (10, 100):
+            raise ValueError("Unsupported depth")
+        a = await self.get("depth", symbol=k, limit=levels)
         now = self.now()
         if not -2 <= now - a["T"] / 1000 <= 8:
             raise Incomplete("Stale depth")

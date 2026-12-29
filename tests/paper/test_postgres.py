@@ -319,3 +319,53 @@ def test_outbox_respects_chat_backoff_and_expiration(runner):
         db.delivery(first[0], True, start + 70, 0)
     assert [r[2] for r in db.pending(start + 71)] == ["告警", "已恢复"]
     assert db.pending(start + 2 * DAY + 5) == []
+
+
+def test_lot_probe_duplicates_do_not_inflate_report(runner, monkeypatch):
+    from paper.execution import Capture, probe
+
+    e = runner
+    d = e.api.start
+    for i in [0, 1, 2]:
+        assert tick(e, i)
+    calls = []
+
+    async def sample(self, at):
+        calls.append(at)
+        result = {}
+        for k in self.books:
+            p = e.api.px[k]
+
+            def sample_at(ts, p=p):
+                return dict(
+                    bids=[[p * 0.999, 1e9]],
+                    asks=[[p * 1.001, 1e9]],
+                    seq=9,
+                    exchange=ts - 100,
+                    received=ts,
+                    anchor=8,
+                    gaps=0,
+                    observed=ts,
+                )
+
+            result[k] = dict(arrival=sample_at(at), active=sample_at(at + 500), trades=[])
+        return result
+
+    monkeypatch.setattr(Capture, "observe", sample)
+    for lag in (240, 960, 1860, 2760):
+        e.api.clock = d + 2 * HOUR + lag - 20
+        asyncio.run(probe(e.db, e.api, e.state))
+        asyncio.run(probe(e.db, e.api, e.state))
+    assert len(calls) == len(set(calls)) == 4
+    assert len(e.db.recent("probe_inputs")) == 4
+    assert tick(e, 3, 601)
+    report(e.db, d, e.state, e.api.now())
+    result = e.db.recent("report")[0][2]["execution"]
+    for row in result.values():
+        p = row["probe"]
+        assert p["count"] == p["seen"] and p["seen"] >= row["submitted"]
+        assert p["coverage"] == pytest.approx(1)
+        assert p["ratio"] == pytest.approx(1)
+        assert p["lower"] == 0 and p["timeout"] == p["passive_seen"] - p["passive_min"]
+        assert p["p95"] == pytest.approx(10)
+    assert e.db.verify(e.state) == e.state["checked"]
