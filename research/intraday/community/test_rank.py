@@ -18,6 +18,7 @@ from rank_execution import (
     START,
 )
 from rank_replay import envelope, overlap
+from rank_proxy import replace_empty
 from rank_execution import displayed_exit
 from rank_checks import convert, obstruction, FLASH
 
@@ -215,6 +216,36 @@ class RankAccountTest(unittest.TestCase):
             (r["touched"], r["touched_pnl"], r["new_pnl"], r["flash_change"]),
             (2, -5, 3, -6),
         )
+
+    def test_gap_proxy_reprices_only_the_missing_fraction(self):
+        quote = np.array([1.0, 2.0, 9.0, 8.0, 11.0, 6.0])
+        e = self.e._replace(tick=quote, retry=np.tile(quote, (300, 1)))
+        b = convert(e, 0.5)
+        b.retry[0] = [9, 9, 9, 1]
+        b.retry[1:] = 0.0
+        p = replace_empty(b, self.e)
+        row, _ = fill(self.a, p, 30, 50, 1000, "quote")
+        self.assertAlmostEqual(row["opening"], 11 * 1.0001)
+        self.assertAlmostEqual(row["closing"], (9 * 0.9999 + 24 * 0.9997) / 3)
+        self.assertAlmostEqual(row["trade_exit_weight"], 8)
+        self.assertEqual(row["trade_entry"], 0)
+        self.assertEqual(row["residual"], 0)
+        self.assertAlmostEqual(
+            row["fees"], 0.0005 * 3 * (row["opening"] + row["closing"])
+        )
+
+    def test_trade_substitute_cannot_reuse_depth_rules(self):
+        quote = np.zeros(6)
+        b = convert(self.e._replace(tick=quote, retry=np.tile(quote, (300, 1))), 0.5)
+        self.e.retry[:, 3] = 1200.0
+        p = replace_empty(b, self.e)
+        row, _ = fill(self.a, p, 30, 50, 1000, "quote")
+        self.assertEqual(row["trade_entry"], 1)
+        self.assertEqual(row["exit_fills"], 3)
+        self.assertAlmostEqual(row["opening"], 10 * 1.0003)
+        self.assertAlmostEqual(row["closing"], 12 * 0.9997)
+        self.assertAlmostEqual(row["trade_exit_weight"], 12)
+        self.assertEqual(row["done"], self.e.entry + HOLD + 2)
 
     def test_pairing_preserves_unshared_cash(self):
         row, _ = fill(self.a, self.e, 50, 50, START, "net")

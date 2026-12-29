@@ -80,7 +80,7 @@ def download():
     csv(pd.DataFrame(records), SRC / "rank_quotes.csv.gz")
 
 
-def grid(x):
+def grid(x, replacements=None):
     """Samples are for execution only. No quote is used in the signal or sizing."""
     receipt = pd.read_csv(SRC / "rank_quotes.csv.gz", keep_default_na=False).set_index(
         ["identity", "day"]
@@ -95,6 +95,9 @@ def grid(x):
             assert audit.derived == sha(p) and audit.parser == sha(
                 ROOT / "bookscan.cpp"
             )
+            if replacements and (s, date) in replacements:
+                p, digest = replacements[(s, date)]
+                assert sha(p) == digest
             a, _ = arrays(p)
             slots = np.searchsorted(DELAYS, (idx % 60) * 1000)
             assert np.array_equal(DELAYS[slots], (idx % 60) * 1000)

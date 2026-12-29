@@ -3094,6 +3094,87 @@ def monthly_locate():
     COUNT["rank_monthly_comparisons"] += len(seen)
 
 
+def quote_holes():
+    px = unique("rank_quote_month", "symbol day", "sources")
+    require(
+        len(px) == 3 and {k[0] for k in px} == {"CFX", "ADA", "NEAR"}, "quote month"
+    )
+    for k, r in px.items():
+        require(re.fullmatch("[0-9a-f]{64}", r["sha256"]) and num(r, "bytes") > 0, k)
+        near(r["seconds"], 86400, k)
+        near(r["daily_fresh"], total(r, "both lost"), k)
+        near(r["monthly_fresh"], total(r, "both restored"), k)
+    windows = unique("rank_gap_observations", "symbol date lag")
+    require(len(windows) == 15, "gap clocks")
+    for k, r in windows.items():
+        require(
+            k[:2] in px
+            and val(r, "daily_age") > 5
+            and num(r, "clock") % 900 == num(r, "lag"),
+            k,
+        )
+        require(
+            val(r, "raw_volume") >= val(r, "aggressor_volume") >= 0
+            and val(r, "minute_volume") >= 0,
+            k,
+        )
+    base = unique("rank_checks", "feed lag period scenario mask")
+    summaries = unique("rank_gap_performance", "feed lag")
+    require(len(summaries) == 25, "gap scenarios")
+    groups = defaultdict(list)
+    for r in rows("rank_gap_orders"):
+        k = key(r, "feed lag")
+        require(k in summaries and r["scenario"] == "quote", k)
+        groups[k].append(r)
+        side = num(r, "side")
+        adjustment = 0.0001 + 0.0002 * num(r, "trade_entry")
+        near(val(r, "opening"), val(r, "px") * (1 + side * adjustment), k)
+        weight = val(r, "trade_exit_weight")
+        near(
+            r["closing"],
+            val(r, "out") * (1 - side * 0.0001) - side * 0.0002 * weight,
+            k,
+        )
+        near(r["fees"], total(r, "opening closing") * val(r, "qty") * 0.0005, k)
+        near(
+            r["pnl"],
+            (val(r, "closing") - val(r, "opening")) * val(r, "qty") * side
+            + val(r, "funding")
+            - val(r, "fees"),
+            k,
+        )
+        if k[0] in ("daily", "monthly"):
+            require(not weight and num(r, "trade_entry") == 0, k)
+    require(groups.keys() == summaries.keys(), "supplement ledgers")
+    for (feed, lag), r in summaries.items():
+        k = (feed, lag)
+        x = groups[k]
+        near(len(x), r["entered"], k)
+        near(r["pnl"], sum(val(q, "pnl") for q in x), k)
+        near(r["final"], 1000 + val(r, "pnl"), k)
+        near(
+            r["final_less_unresolved"],
+            1000 + sum(val(q, "pnl") for q in x if num(q, "residual") == 0),
+            k,
+        )
+        near(r["proxy_entries"], sum(num(q, "trade_entry") for q in x), k)
+        near(r["proxy_exits"], sum(val(q, "trade_exit_weight") > 0 for q in x), k)
+        near(
+            r["proxy_pnl"],
+            sum(
+                val(q, "pnl")
+                for q in x
+                if num(q, "trade_entry") or val(q, "trade_exit_weight") > 0
+            ),
+            k,
+        )
+        if feed == "daily":
+            y = base["half", lag, "book", "quote", ""]
+            for col in ("final", "entered", "unresolved", "fees", "stress"):
+                near(r[col], y[col], k)
+    COUNT["paths"] += len(summaries)
+
+
 def premium_time():
     """Reconstruct scheduled poll availability and interval-clock checks."""
     raw = list(rows("premium_sync"))
@@ -3463,6 +3544,8 @@ def main():
             rank_challenges()
         if include("rank_month"):
             monthly_locate()
+        if include("rank_gap_performance"):
+            quote_holes()
         if include("premium_visibility"):
             premium_time()
         if include("macro_performance"):

@@ -50,6 +50,8 @@ class Event(NamedTuple):
     tick: np.ndarray
     retry: np.ndarray
     displayed: bool = False
+    trade_entry: bool = False
+    trade_retry: np.ndarray | None = None
 
 
 def tape(x, raw):
@@ -194,15 +196,20 @@ def carry_parts(a, e, units, due, fills):
     return charge, earned, before, events, proxies
 
 
-def displayed_exit(retry, units, step):
+def displayed_exit(retry, units, step, trade_retry=None):
     """Use only the current level or increases while its price is unchanged."""
     last_price = last_qty = 0.0
     left, value, fills = units, 0.0, []
     for j, (px, _, _, qty) in enumerate(retry):
         if not px > 0:
             continue
-        extra = max(0.0, qty - last_qty) if px == last_price else qty
-        last_price, last_qty = px, qty
+        if trade_retry is not None and trade_retry[j]:
+            extra = (
+                qty  # Separate trades in successive seconds are not a resting quote.
+            )
+        else:
+            extra = max(0.0, qty - last_qty) if px == last_price else qty
+            last_price, last_qty = px, qty
         n = min(left, floor(extra / step + 1e-10))
         if n > 0:
             left -= n
@@ -226,7 +233,9 @@ def fill(a, e, requested, budget, nav, scene):
         return None, "thin"
     side, due = e.side, e.entry + HOLD
     if e.displayed:
-        pending, out, bad_out, fills = displayed_exit(e.retry, units, e.step)
+        pending, out, bad_out, fills = displayed_exit(
+            e.retry, units, e.step, e.trade_retry
+        )
     else:
         pending, out, bad_out, fills = exits(units, e.step, side, e.retry)
     if pending:
@@ -241,6 +250,21 @@ def fill(a, e, requested, budget, nav, scene):
     close = bad_out if scene == "adverse" else out
     opening = base * (1 + side * slip / 10000)
     closing = close * (1 - side * slip / 10000)
+    trade_weight = 0.0
+    if e.trade_entry or e.trade_retry is not None:
+        assert e.displayed and scene == "quote"
+        if e.trade_entry:
+            opening = base * (1 + side * 0.0003)
+        if e.trade_retry is not None:
+            trade_weight = (
+                sum(
+                    n * e.retry[j, 0]
+                    for j, n in fills
+                    if j < RETRY and e.trade_retry[j]
+                )
+                / units
+            )
+            closing -= side * 0.0002 * trade_weight
     qty = units * e.step
     commission = opening * qty * fee / 10000
     fees = commission + closing * qty * fee / 10000
@@ -290,6 +314,8 @@ def fill(a, e, requested, budget, nav, scene):
         proxies=proxies,
         pnl=pnl,
         exit_fills=len(fills),
+        trade_entry=int(e.trade_entry),
+        trade_exit_weight=trade_weight,
         residual=pending,
         overnight=overnight,
     ), "entered"
