@@ -550,6 +550,18 @@ USDC 连续期成交 602 笔，年化 +3.86%，压力回撤 7.21%。免附加滑
 
 截至本轮查阅，[Hydromancer](https://hydromancer.xyz/pricing) 七天试用后，显示的入门计划为每月 300 美元。[Dwellir](https://www.dwellir.com/docs/hyperliquid/pricing) gRPC 每月另加 299 美元及用量。[CoinGlass](https://docs.coinglass.com/reference/ws-getting-started.md) 的流式访问要求 [Standard 或以上](https://docs.coinglass.com/reference/plans-and-permissions.md)，月付 379 美元，年付折合每月 299 美元，尚未验证能还原同一口径的强平。这些是公开标价，不能证明所需覆盖和时延，也不能证明全网没有其他免费来源。这几种独立新购的方案都超过本策略测出的成本空间。未开通试用、付费或连接个人账户。
 
+### 换成可免费接收的全量强平消息
+
+[Bybit 的公开流](https://bybit-exchange.github.io/docs/v5/websocket/public/all-liquidation)名义每 500 毫秒推送该批全部强平。原始方向 Buy 表示多头被清算，其强平方向是卖。[Tardis 的处理代码](https://github.com/tardis-dev/tardis-node/blob/0f6a965b30cc17f5c9fcf44b24d56f250fb6ed9a/src/mappers/bybit.ts)已经做了这个转换。消息价格为破产价，只用来估算触发金额和拟下数量。用 2025 年 3 月至 2026 年 11 月 [21 个首日](sources/byforce_archives.csv)，原 Binance 快照实验的同一历史名单、同一函数，执行价格独立来自币安盘口。原快照在重合日期的 2,100 行结果全部核对一致。下表每笔按收到后 500 毫秒向上取整、盘口一半数量、双边各收 5 bp、15 分钟反转。
+
+|币种|Bybit 信号可定价 / 触发|Bybit 触发净 bp|币安快照触发净 bp|两源差额与按日重抽的 95% 区间|
+|---|---:|---:|---:|---:|
+|BTC|904 / 917|−12.55|−10.15|−2.39 [−4.83, 0.19]|
+|ETH|727 / 770|−12.40|−10.10|−2.30 [−6.27, 1.34]|
+|同期第 6、18、36 名|218 / 241|−11.87|−6.90|−4.97 [−14.72, 3.95]|
+
+[顺着强平交易](tables/byforce_history.csv)三组分别为 −7.51、−9.54、−7.43 bp。实际接收再加 100 毫秒、2 秒或 60 秒与使用全部一档量也没有盈利组。全市场档共 568,563 条。山寨币 63 个合约日中 6 个未观察到 Bybit 同名记录，不补换其他标的。[区间](tables/byforce_history_difference.csv)按日期配对重抽，具体强平事件不同，无法把差异归因于全量和抽样机制。未区分同名资产的合约更名空档，信号可重叠。
+
 ## 数据归属与边界
 
 - 公开行情与费率来自 Binance、Bybit、Bitfinex、Bitstamp、Coinbase 及 Tardis 等。[数据清单](sources/)列字段、时间范围或下载地址。现场观察使用公开行情连接，未提交订单、接入交易账户或读取私有持仓。代码与数据处理在独立日内目录，保持日频冻结配置不变。

@@ -1489,6 +1489,99 @@ def index_crosscheck():
     require(COUNT["indexed"] == 58, "rule names")
 
 
+def byforce_check(mode):
+    label = "byforce_" + mode
+    history = mode == "history"
+    providers = {"Binance", "Bybit"}
+    if history:
+        arc = unique("byforce_archives", "day", "sources")
+        require(
+            len(arc) == 21 and sum(num(v, "records") for v in arc.values()) == 568563,
+            label,
+        )
+        for k, r in arc.items():
+            d = date.fromisoformat(k[0])
+            require(
+                date(2025, 3, 1) <= d <= date(2026, 11, 1)
+                and d.day == 1
+                and num(r, "bytes") > 0,
+                k,
+            )
+            require(
+                re.fullmatch(r"[a-f0-9]{64}", r["digest"])
+                and total(r, "invalid outside") == 0,
+                k,
+            )
+        main = unique("snapshot_history_days", "day symbol depth rule delay")
+    else:
+        captures = list(rows("byforce_capture", "sources"))
+        require(captures and sum(num(r, "received") for r in captures) > 0, label)
+        for r in captures:
+            for field in ("health", "stream"):
+                require(re.fullmatch(r"[a-f0-9]{64}", r[field]), label)
+            near(r["duration_ms"], 14400000, label)
+        time = unique(label + "_latency", "provider symbol")
+        require(len(time) == 22, label)
+    coverage = unique(label + "_coverage", "provider day symbol")
+    n = 210 if history else 22
+    require(len(coverage) == n, label)
+    for k, r in coverage.items():
+        require(k[0] in providers and num(r, "observed") >= num(r, "large"), k)
+        near(r["large"], total(r, "clusters quiet_or_warm"), k)
+        near(r["clusters"], total(r, "signals boundary small"), k)
+        if not history:
+            near(r["observed"], time[k[0], k[2]]["observed"], k)
+    cols = "asset depth rule delay"
+    days = unique(label + "_days", "provider day symbol depth rule delay")
+    g = defaultdict(list)
+    require(len(days) == n * 20, label)
+    for k, r in days.items():
+        near(r["signals"], coverage[k[:3]]["signals"], k)
+        near(
+            r["signals"],
+            total(
+                r,
+                "boundary_rejected stale_entry thin_entry stale_exit thin_exit paired",
+            ),
+            k,
+        )
+        near(val(r, "sum_net"), val(r, "sum_gross") - val(r, "sum_fee"), k)
+        near(val(r, "sum_stress"), val(r, "sum_net") - val(r, "sum_fee") / 5, k)
+        require(num(r, "paired") >= max(num(r, "common"), num(r, "wins")), k)
+        if history and k[0] == "Binance":
+            a = main[k[1:]]
+            for f in ("signals", "paired", "sum_net", "sum_mid", "sum_ms"):
+                near(r[f], a[f], k)
+        g[key(r, "provider " + cols)].append(r)
+    sums = unique(label, "provider " + cols)
+    delta = unique(label + "_difference", cols)
+    require(set(sums) == set(g) and len(sums) == 2 * len(delta) == 120, label)
+    for k, r in sums.items():
+        for f in (
+            "signals",
+            "paired",
+            "sum_net",
+            "sum_mid",
+            "sum_gross",
+            "common",
+            "sum_delta",
+        ):
+            near(r[f], math.fsum(val(z, f) for z in g[k]), k)
+        q = delta[k[1:]]
+        count = num(r, "paired")
+        near(count, q[k[0].lower()], k)
+        if count:
+            near(r["net"], val(r, "sum_net") / count, k)
+            near(r["net"], q[k[0].lower() + "_net"], k)
+        else:
+            require(not r["net"], k)
+        if num(q, "bybit") and num(q, "binance"):
+            near(q["difference"], val(q, "bybit_net") - val(q, "binance_net"), k)
+        else:
+            require(not q["difference"], k)
+    COUNT["byforce_rows"] += len(days)
+
+
 def receipt_check():
     raw = unique("maker_flows", "day symbol", "sources")
     rec = unique("arrivals", "day symbol", "sources")
@@ -2090,6 +2183,9 @@ def main():
         intersections()
         if include("strategy_index"):
             index_crosscheck()
+        for where in ("history", "field"):
+            if include("byforce_" + where):
+                byforce_check(where)
         if include("arrival_paired"):
             receipt_check()
         if include("candidate_performance"):
