@@ -4391,6 +4391,60 @@ def premium_archive():
     COUNT["premium_1m_signals"] += len(x)
 
 
+def premium_error_check():
+    """Replay the latest available row before each fixed decision deadline."""
+    sources = defaultdict(list)
+    for label, kind in [
+        ("primary", "premium_requests"),
+        ("additional", "premium_extra_requests"),
+    ]:
+        for r in rows(kind):
+            sources[label, r.get("interval", "5")].append(r)
+    check = unique("premium_errors", "schedule interval clock group lag outbound")
+    require(len(check) == 112, "deadline error cases")
+    for k, q in check.items():
+        z = sources[k[:2]]
+        limit = num(q, "lag") - num(q, "outbound")
+        visible, closed, keys = {}, {}, set()
+        for r in sorted(z, key=lambda item: num(item, "recv")):
+            if k[2] == "quarter" and num(r, "boundary") % 900000:
+                continue
+            if k[3] == "ranks" and r["symbol"] in ("BTCUSDT", "ETHUSDT"):
+                continue
+            event = key(r, "symbol boundary")
+            keys.add(event)
+            if 0 <= val(r, "delay") <= limit:
+                if num(r, "visible"):
+                    visible[event] = r
+                if num(r, "recognized"):
+                    closed[event] = r
+        require(set(closed) <= set(visible) <= keys and len(keys) == num(q, "n"), k)
+        near(len(closed), q["confirmed"], k)
+        near(len(visible), q["visible"], k)
+        a = list(visible.values())
+        near(sum(num(r, "revisions") > 0 for r in a), q["revised"], k)
+        near(
+            sum(num(r, "revisions") > 0 for r in closed.values()),
+            q["revised_after_confirmation"],
+            k,
+        )
+        near(sum(num(r, "live_rule") != 0 for r in a), q["triggered"], k)
+        near(sum(num(r, "final_rule") != 0 for r in a), q["settled_signal"], k)
+        near(
+            sum(num(r, "live_rule") != num(r, "final_rule") for r in a), q["differs"], k
+        )
+        delta = sorted(abs(val(r, "average_delta_bp")) for r in a)
+        for field, cut in [("median_bp", 0.5), ("p95_bp", 0.95), ("max_bp", 1)]:
+            j = (len(delta) - 1) * cut
+            pos = int(j)
+            near(
+                q[field], delta[pos] + (delta[math.ceil(j)] - delta[pos]) * (j - pos), k
+            )
+        for cap in (1, 5):
+            near(q["over_" + str(cap)], sum(x > cap for x in delta), k)
+    COUNT["premium_error_cases"] += len(check)
+
+
 def premium_extra():
     probes = {num(p, "recv"): p for p in rows("premium_sync")}
     baseline = unique("premium_requests", "boundary symbol offset")
@@ -4765,6 +4819,8 @@ def main():
             premium_grid()
         if include("premium_extra"):
             premium_extra()
+        if include("premium_errors"):
+            premium_error_check()
         if include("macro_performance"):
             macro_check()
         if include("paired_orders"):

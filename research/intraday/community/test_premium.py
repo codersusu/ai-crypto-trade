@@ -62,6 +62,29 @@ class PremiumTest(unittest.TestCase):
         self.assertEqual(decision([a, b], 2000, 100)["revised"], 1)
         self.assertEqual(decision([a, b], 2000, 0)["revised"], 0)
 
+    def test_latest_preliminary_error_and_marker(self):
+        from premium_errors import visible_at_deadline
+
+        provisional = self.row["bars"][:-1]
+        provisional[2] = (FIRST - BLOCK, "0.010")
+        x = compare(dict(self.row, bars=provisional), self.ref, self.sync)
+        y = compare(
+            dict(self.row, offset=1000, sent=FIRST + 1000, recv=FIRST + 1890),
+            self.ref,
+            self.sync,
+        )
+        z = pd.DataFrame([y, x])
+        before = visible_at_deadline(z, 2000, 100)
+        self.assertEqual(
+            (before["visible"], before["confirmed"], before["differs"]), (1, 0, 1)
+        )
+        self.assertAlmostEqual(before["median_bp"], 30.0)
+        after = visible_at_deadline(z, 2000, 0)
+        self.assertEqual(
+            (after["revised"], after["confirmed"], after["differs"]), (0, 1, 0)
+        )
+        self.assertAlmostEqual(after["max_bp"], 0.0)
+
     def test_absence_remains_in_denominator(self):
         r = compare(self.row, self.ref, self.sync)
         z = measure([r])

@@ -1,0 +1,6 @@
+symbol,sent,recv,url,bytes,sha256,bars
+BTCUSDT,1798574670942,1798574671235,https://fapi.binance.com/fapi/v1/premiumIndexKlines?symbol=BTCUSDT&interval=5m&limit=34,3690,e6d671055438515c3717c965a24493cab5356565d23f2d6a4f31079787980e58,34
+ETHUSDT,1798574671235,1798574671419,https://fapi.binance.com/fapi/v1/premiumIndexKlines?symbol=ETHUSDT&interval=5m&limit=34,3698,8e15cf200ce6b2659f36066d640a654aa5f17c1f54f8427aaf24faaacee5edbc,34
+HYPEUSDT,1798574670001,1798574670354,https://fapi.binance.com/fapi/v1/premiumIndexKlines?symbol=HYPEUSDT&interval=5m&limit=34,3672,3aa72e0584f34ed7920e55c6e44fae74b848c78ee4a2ae30df8ecb9bec5f004f,34
+QNTUSDT,1798574670557,1798574670941,https://fapi.binance.com/fapi/v1/premiumIndexKlines?symbol=QNTUSDT&interval=5m&limit=34,3676,0231419a7ba2c5a6dc24df4431e4ce26ea78ad50a29d122daab7248b39684da5,34
+WLDUSDT,1798574670357,1798574670556,https://fapi.binance.com/fapi/v1/premiumIndexKlines?symbol=WLDUSDT&interval=5m&limit=34,3685,82b464a3ecf5e8e92e3b36547fcd9e27ee54217662dbad18cee6b1acaef9e7c5,34

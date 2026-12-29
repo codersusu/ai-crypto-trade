@@ -338,7 +338,7 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div class="caption">左侧变动数在各周期和原 5 分钟值均可用的时刻比较，符合条件且两边有数才计。右侧账户固定在刻钟后等 1 分钟，按整分钟均价模拟，每边 5 + 3 bp，持有四小时。提前读取仅改变信号，不让订单提前成交。</div>
 </div></div>
 <div id="premBlock" hidden>
-<p>下单前能收到已收线的溢价吗？2026 年 12 月 29 日 17:45 至 20:00 UTC，实际请求了 28 个五分钟边界的公开指数。</p>
+<p>下单前能收到已收线的溢价吗？2026 年 12 月 29 日 17:45 至 20:00 UTC，共观察 28 个五分钟边界。原计划等 2 秒时 140 个合约时点都能读到值，均不能确认收线。等 62 秒时全部确认。期间没有 30 bp 信号，只能判断数据可用性。</p>
 <div class="box">
 <div class="controls">
 <label>合约组<select id="premGroup"><option value="ranks">HYPE、WLD、QNT</option><option value="major">BTC、ETH</option><option value="all">五个合约合计</option></select></label>
