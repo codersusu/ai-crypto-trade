@@ -1960,6 +1960,49 @@ def clock_check():
     COUNT["clock_fits"] += len(fits)
 
 
+def target_check():
+    cols = "symbol rule budget period"
+    p = unique("stake_performance", cols + " scenario")
+    x = unique("target_bounds", cols + " block")
+    require(len(x) == 696, "target curves")
+    for k, r in x.items():
+        a = p[k[:-1] + ("standard",)]
+        require(k[-1] in ("30", "90", "180") and num(r, "reps") == 5000, k)
+        near(r["annual"], a["cagr"], k)
+        near(r["days"], a["days"], k)
+        near(r["family"], 116, k)
+        near(
+            r["joint_upper"],
+            math.expm1(
+                math.log1p(val(a, "cagr")) + val(r, "log_sd") * val(r, "critical95")
+            ),
+            k,
+        )
+        for f in ("need0", "need50", "need100", "annual_turnover"):
+            near(r[f], x[k[:-1] + ("30",)][f], k)
+        require(val(r, "need0") < val(r, "need50") < val(r, "need100"), k)
+    last = {}
+    rates = defaultdict(list)
+    for r in rows("stake_daily"):
+        k = key(r, cols)
+        ref = x[k + ("30",)]
+        i = 2160 - num(ref, "days") + len(rates[k])
+        near(r["day"], i, k)
+        prev = last.get(k, 1000.0)
+        last[k] = val(r, "nav")
+        rates[k].append((last[k] / prev, val(r, "turnover") / prev))
+    require(len(rates) == 232, "target scenarios")
+    for k, z in rates.items():
+        r = x[k + ("30",)]
+        near(r["days"], len(z), k)
+        near(r["annual_turnover"], math.fsum(t for _, t in z) * 365 / len(z), k)
+        for target in (0, 50, 100):
+            b = val(r, f"need{target}") / 10000
+            factor = math.fsum(math.log(y + t * b) for y, t in z) * 365 / len(z)
+            near(factor, math.log1p(target / 100), k, tol=2e-8)
+    COUNT["economic_bounds"] += len(x)
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -2178,6 +2221,8 @@ def main():
         if include("grid_performance"):
             grid_check()
         standard_groups()
+        if include("target_bounds"):
+            target_check()
         if include("pressure_performance"):
             pressure_check()
         intersections()
