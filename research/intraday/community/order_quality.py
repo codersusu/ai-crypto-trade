@@ -237,8 +237,11 @@ def scheduled(h, a, fund):
                     all_entry=np.repeat(trigger, len(DELAY)),
                     all_pairs=np.repeat(ok, len(DELAY)),
                     net=np.where(ok[:, None], pnl, np.nan).ravel(),
-                    relative_2s=np.where(
-                        ok[:, None], pnl - pnl[:, 2:3], np.nan
+                    relative_2s=np.subtract(
+                        pnl,
+                        pnl[:, 2:3],
+                        out=np.full_like(pnl, np.nan),
+                        where=ok[:, None],
                     ).ravel(),
                     entry_vs2s=np.where(trigger[:, None], drift, np.nan).ravel(),
                 )

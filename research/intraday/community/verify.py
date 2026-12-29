@@ -2283,6 +2283,425 @@ def bybit_days():
     COUNT["ny_calendar_tests"] += len(bands)
 
 
+def snapshot_check(mode):
+    label = "snapshot_" + mode
+    cover = unique(label + "_coverage", "day symbol")
+    n = 355 if mode == "history" else 11
+    require(len(cover) == n, label)
+    for k, r in cover.items():
+        require(num(r, "observed") >= num(r, "large"), k)
+        near(r["large"], total(r, "clusters quiet_or_warm"), k)
+        near(r["clusters"], total(r, "boundary small signals"), k)
+    tags = "asset rule depth delay"
+    group = unique(label, tags)
+    details = unique(label + "_days", "day symbol " + tags)
+    require(len(group) == 60 and len(details) == n * 20, label)
+    counts = "boundary_rejected stale_entry thin_entry stale_exit thin_exit paired"
+    totals = defaultdict(Counter)
+    for k, r in details.items():
+        near(r["signals"], cover[k[:2]]["signals"], k)
+        near(r["signals"], total(r, counts), k)
+        require(
+            num(r, "wins") <= num(r, "paired") and num(r, "common") <= num(r, "paired"),
+            k,
+        )
+        near(r["sum_net"], val(r, "sum_gross") - val(r, "sum_fee"), k)
+        near(r["sum_stress"], val(r, "sum_net") - val(r, "sum_fee") / 5, k)
+        if k[-1] == "500":
+            near(r["common"], r["paired"], k)
+            near(r["sum_delta"], 0, k)
+        for f in r:
+            if f not in ("symbol", "day", "slot") and f not in tags.split():
+                totals[k[2:]][f] += val(r, f)
+    require(totals.keys() == group.keys(), label)
+    for k, r in group.items():
+        for f, v in totals[k].items():
+            near(r[f], v, k, 0.0001)
+        for name in "net fee stress gross mid saved delta ms".split():
+            denom = (
+                "common"
+                if name in ("saved", "delta")
+                else ("signals" if name == "ms" else "paired")
+            )
+            if num(r, denom) > 0:
+                near(r[name], val(r, "sum_" + name) / num(r, denom), k)
+    COUNT["snapshot_days"] += len(cover)
+
+
+def quote_sources():
+    ref = "provider day symbol"
+    files = unique("book_archives", ref, "sources")
+    days = unique("book_days", ref)
+    require(files.keys() == days.keys() and len(days) == 995, "all book files")
+    require(
+        Counter(k[0] for k in files) == Counter(um=640, td=142, rank=213),
+        "book providers",
+    )
+    for k, r in days.items():
+        s = files[k]
+        for c in ("sha256", "parser", "derived"):
+            require(re.fullmatch(r"[a-f0-9]{64}", s[c]), k)
+        require(num(s, "bytes") > 0 and num(s, "messages") == num(r, "messages"), k)
+        n = num(r, "observed")
+        require(1440 == num(r, "grid") >= n >= num(r, "fresh1") >= 0, k)
+        require(
+            0 <= num(r, "small50") <= num(r, "small150") <= num(r, "small300") <= n, k
+        )
+        if n:
+            require(
+                0 <= val(r, "spread50") <= val(r, "spread95") <= val(r, "spread99"), k
+            )
+            require(0 <= val(r, "age95_s") <= 5, k)
+    overlaps = unique("book_overlap", "day symbol clock_ms")
+    require(len(overlaps) == 100, "paired book feeds")
+    for k, r in overlaps.items():
+        require(("td",) + k[:2] in files and ("um",) + k[:2] in files, k)
+        require(num(r, "over1") <= num(r, "price_diff") <= num(r, "both") <= 1440, k)
+        require(num(r, "size_diff") <= num(r, "both"), k)
+    cols = "signals admitted inside entered both common_entry common proxy"
+    costs = unique("legacy_arrival", "group depth max_age delay_ms")
+    require(len(costs) == 30, "legacy paired prices")
+    primary = {}
+    for k, r in costs.items():
+        require(
+            num(r, "signals")
+            >= num(r, "admitted")
+            >= num(r, "entered")
+            >= num(r, "both")
+            >= num(r, "common"),
+            k,
+        )
+        require(num(r, "entered") >= num(r, "common_entry") >= num(r, "common"), k)
+        require(
+            num(r, "inside") >= num(r, "both") or num(r, "inside") >= num(r, "common"),
+            k,
+        )
+        if int(k[-1]) == 2000 and r["diff_from_2s"]:
+            near(r["diff_from_2s"], 0, k)
+        if float(k[1]) == 1 and float(k[2]) == 5:
+            primary[k[0], k[3]] = r
+    for label in ("rules", "periods"):
+        totals = defaultdict(Counter)
+        for r in rows("legacy_arrival_" + label):
+            k = r["group"], r["delay_ms"]
+            for f in cols.split():
+                totals[k][f] += num(r, f)
+            if num(r, "common"):
+                totals[k]["pnl"] += val(r, "net_common") * num(r, "common")
+        require(totals.keys() == primary.keys(), label)
+        for k, r in totals.items():
+            for f in cols.split():
+                near(r[f], primary[k][f], k)
+            if r["common"]:
+                near(r["pnl"] / r["common"], primary[k]["net_common"], k)
+    for r in rows("legacy_queue"):
+        k = key(r, "group rule model")
+        require(
+            num(r, "attempts") >= num(r, "eligible") >= total(r, "fill rejected"), k
+        )
+        require(
+            num(r, "fill") >= num(r, "full") and num(r, "direct") >= num(r, "paired"), k
+        )
+    COUNT["book_archives"] += len(files)
+    COUNT["book_overlap"] += len(overlaps)
+
+
+def quote_orders():
+    keys = "symbol period population rule"
+    matched = unique("paired_orders", keys + " depth max_age")
+    for k, r in matched.items():
+        near(r["orders"], total(r, "eligible missing"), k)
+        require(
+            num(r, "eligible")
+            >= num(r, "present")
+            >= num(r, "entry_observed")
+            >= num(r, "complete"),
+            k,
+        )
+        require(num(r, "all_days") >= num(r, "fresh") >= num(r, "complete"), k)
+        require(
+            num(r, "legs")
+            >= num(r, "paired_legs")
+            >= total(r, "adverse_legs beneficial_legs"),
+            k,
+        )
+        if num(r, "complete"):
+            near(r["paired_quote"], total(r, "paired_base delta"), k)
+    posted = unique("paired_queue", keys + " model")
+    for k, r in posted.items():
+        require(
+            num(r, "orders") >= num(r, "eligible") >= total(r, "rejected filled"), k
+        )
+        require(
+            num(r, "filled") >= num(r, "complete")
+            and num(r, "direct") >= num(r, "paired"),
+            k,
+        )
+    timing = unique("paired_timing", keys + " minutes delay_ms")
+    for k, r in timing.items():
+        require(num(r, "orders") >= num(r, "all_entry") >= num(r, "all_pairs"), k)
+        require(num(r, "same_day") >= num(r, "all_pairs"), k)
+        if int(k[-1]) == 2000 and num(r, "all_pairs"):
+            near(r["relative_2s"], 0, k)
+            near(r["entry_vs2s"], 0, k)
+    for data, fields in (
+        (matched, "orders eligible complete paired_legs"),
+        (posted, "orders eligible filled paired"),
+        (timing, "orders all_entry all_pairs"),
+    ):
+        totals = defaultdict(Counter)
+        for k, r in data.items():
+            if k[3] != "ALL":
+                row = totals[k[:3] + ("ALL",) + k[4:]]
+                for f in fields.split():
+                    row[f] += num(r, f)
+        for k, r in totals.items():
+            for f, v in r.items():
+                near(v, data[k][f], k)
+    COUNT["paired_groups"] += len(matched) + len(timing) + len(posted)
+
+
+def grid_quotes():
+    cols = "asset venue source rule leg"
+    agg = unique("grid_quotes", cols)
+    days = unique("grid_quote_days", cols + " day")
+    totals = defaultdict(Counter)
+    for k, r in days.items():
+        near(r["observed"], total(r, "crossed inside at_best behind"), k)
+        require(num(r, "orders") >= num(r, "observed") and num(r, "days") == 1, k)
+        for (
+            f
+        ) in "orders observed days crossed inside at_best behind matched_60".split():
+            totals[k[:-1]][f] += num(r, f)
+    require(totals.keys() == agg.keys() and len(totals) > 0, "grid order prices")
+    for k, g in totals.items():
+        for f, v in g.items():
+            near(agg[k][f], v, k)
+    COUNT["grid_quotes"] += len(days)
+
+
+def macro_check():
+    from datetime import datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo
+
+    ny = ZoneInfo("America/New_York")
+    records = unique("macro_calendar", "kind day", "sources")
+    require(len(records) == 118, "press releases")
+    require(Counter(k[0] for k in records) == Counter(CPI=70, FOMC=48), "release types")
+    prior = None
+    for k, item in sorted(records.items()):
+        venue, stamp = k
+        local = datetime.fromisoformat(item["utc"]).astimezone(ny)
+        require(
+            item["local"] == local.isoformat() and stamp == local.date().isoformat(), k
+        )
+        require(local.strftime("%H:%M") == ("14:00" if venue == "FOMC" else "08:30"), k)
+        for tag in ("sha256", "index_sha256"):
+            require(re.fullmatch(r"[a-f0-9]{64}", item[tag]), k)
+        if venue == "FOMC":
+            rates = num(item, "lower_bp"), num(item, "upper_bp")
+            require(
+                rates[1] - rates[0] == 25
+                and item["unchanged"] == (str(prior == rates) if prior else ""),
+                k,
+            )
+            prior = rates
+    fields = "asset kind rule clock"
+    keys = fields + " hold period"
+    signals = unique("macro_signals", fields + " event_date")
+    require(len(signals) == 2338, "macro agenda")
+    active = defaultdict(set)
+    events = Counter()
+    for k, r in signals.items():
+        asset, kind, rule, clock, day = k
+        rec = records[kind, day]
+        t = datetime.fromisoformat(rec["local"]).astimezone(ny)
+        if clock == "prior":
+            t = t - timedelta(days=7)
+            require(rule != "FED_PAUSE", k)
+        m = int(
+            (
+                t.astimezone(timezone.utc) - datetime(2021, 1, 1, tzinfo=timezone.utc)
+            ).total_seconds()
+            // 60
+        )
+        near(m, r["anchor"], k)
+        watch = 15 if kind == "FOMC" else (60 if "HOUR" in rule else 1)
+        near(r["watch"], watch, k)
+        near(r["minute"], m + (60 if "WAIT" in rule else watch), k)
+        side = 0
+        if r["open"] and r["close"]:
+            px = val(r, "close") - val(r, "open")
+            side = int(px > 0) - int(px < 0)
+        if rule == "FED_PAUSE":
+            side = -int(side == 1 and rec["unchanged"] == "True")
+        elif rule == "FED_UP":
+            side = -int(side == 1)
+        elif rule.endswith("_FADE"):
+            side = -side
+        near(side, r["side"], k)
+        for period in ("whole", "after"):
+            if period == "after" and t.date() < (
+                date(2023, 6, 15) if kind == "FOMC" else date(2022, 11, 11)
+            ):
+                continue
+            tag = k[:-1] + (period,)
+            events[tag] += 1
+            if side:
+                active[tag].add((num(r, "minute"), side))
+    data = account("macro", keys, count=1596)
+    for k, r in data.items():
+        label = k[:4] + (k[5],)
+        near(r["signals"], len(active[label]), k)
+        near(r["events"], events[label], k)
+    trade = defaultdict(list)
+    for r in rows("macro_tickets"):
+        k = key(r, keys)
+        label = k[:4] + (k[5],)
+        minute = num(r, "minute")
+        require((minute, num(r, "side")) in active[label], k)
+        require(
+            num(r, "entry") == minute * 60 + 2
+            and num(r, "exit") >= num(r, "entry") + 60 * int(k[4]),
+            k,
+        )
+        trade[k].append(val(r, "after") - val(r, "before"))
+    for k, r in data.items():
+        if k[-1] == "standard":
+            p = sorted(trade[k[:-1]])
+            near(r["trades"], len(p), k)
+            near(1000 + math.fsum(p), r["final"], k)
+            near(math.fsum(p[:-1]), r["outside_best"], k)
+            near(math.fsum(p[:-5]), r["outside_top5"], k)
+    intervals = unique("macro_bands", "asset kind rule hold period against block")
+    require(len(intervals) == 480, "macro resamples")
+    for k, r in intervals.items():
+        asset, kind, rule, h, p, base, block = k
+        require(val(r, "lower") <= val(r, "upper"), k)
+        first = data[asset, kind, rule, "release", h, p, "standard"]
+        ctrl = 1000
+        if base == "prior":
+            compare = "FED_UP" if rule == "FED_PAUSE" else rule
+            ctrl = val(data[asset, kind, compare, "prior", h, p, "standard"], "final")
+        near(val(first, "final") / ctrl - 1, r["estimate"], k)
+    COUNT["macro_releases"] += len(records) - 1
+    COUNT["macro_tickets"] += sum(map(len, trade.values()))
+
+
+def rank_daily():
+    cols = "rule cohort scope period"
+    data = unique("rank_performance", cols + " scenario")
+    book = unique("rank_accounting", cols + " scenario")
+    require(len(data) == 864 and len(book) == 144, "rank ledgers")
+    require(
+        book.keys() == {k for k in data if k[-1] == "standard"}, "rank primary paths"
+    )
+    ranked = defaultdict(list)
+    for r in rows("rank_orders"):
+        k = key(r, cols + " scenario")
+        require(k in book and num(r, "end") >= num(r, "start"), k)
+        ranked[k].append(val(r, "net"))
+    for k, r in data.items():
+        signed_assets(r)
+        if k[2] == "all":
+            near(
+                r["intended"],
+                sum(
+                    num(data[k[:2] + (scope,) + k[3:]], "intended")
+                    for scope in ("first", "rest")
+                ),
+                k,
+            )
+        if k[3] == "whole":
+            near(
+                r["intended"],
+                sum(
+                    num(data[k[:3] + (p, k[4])], "intended")
+                    for p in ("early", "validation", "late")
+                ),
+                k,
+            )
+        if k[-1] == "standard":
+            pk = book[k]
+            near(pk["nav_diff"], 0, k)
+            near(pk["stress_diff"], 0, k)
+            orders = sorted(ranked[k])
+            near(len(orders), r["entries"], k)
+            near(math.fsum(orders) + 1000, r["final"], k)
+            near(math.fsum(orders[:-5]), r["outside_top5"], k)
+            near(math.fsum(orders[:-1]), r["outside_top1"], k)
+    daily("rank_daily", data, cols, "standard", lambda r: r["scenario"] == "standard")
+    COUNT["rank_orders"] += sum(map(len, ranked.values()))
+    if include("rank_triplets"):
+        from itertools import combinations
+
+        choices = unique("rank_triplets", "rank1 rank2 rank3")
+        require(
+            set(choices) == {tuple(map(str, x)) for x in combinations(range(3, 37), 3)},
+            "full combinations",
+        )
+        base = choices["6", "18", "36"]
+        near(
+            base["final"],
+            data["BASIS", "sample", "all", "whole", "standard"]["final"],
+            "book peer",
+        )
+        for k, r in choices.items():
+            near(r["whole"], val(r, "final") / 1000 - 1, k)
+            near(val(r, "final"), 1000 * (1 + val(r, "pre")) * (1 + val(r, "later")), k)
+            require((r["source"] == "True") == (r is base), k)
+        for q in rows("rank_distribution"):
+            near(q["groups"], total(q, "below at above"), "rank percentiles")
+            field = q["window"]
+            near(q["benchmark"], base[field], field)
+            if q["portfolios"] == "all":
+                near(q["groups"], len(choices), field)
+                near(
+                    q["positive"],
+                    sum(val(r, field) > 0 for r in choices.values()),
+                    field,
+                )
+        bounds = unique("rank_bands", "rule cohort period block")
+        require(len(bounds) == 96, "rank interval count")
+        for (rule, group, p, b), r in bounds.items():
+            near(
+                r["estimate"],
+                val(data[rule, group, "all", p, "standard"], "final") / 1000 - 1,
+                rule,
+            )
+        COUNT["rank_sensitivity"] += len(choices)
+
+
+def legacy_repeats():
+    x = unique("legacy_clusters", "period group rule scope")
+    rules = unique("legacy_arrival_rules", "group rule delay_ms")
+    for k, r in x.items():
+        near(r["entries"], total(r, "incomplete fills"), k)
+        require(
+            num(r, "signals") >= num(r, "entries")
+            and num(r, "fills") >= num(r, "dates"),
+            k,
+        )
+        if num(r, "fills"):
+            near(r["total_bp"], num(r, "fills") * val(r, "mean_bp"), k)
+            if num(r, "rest_n"):
+                near(
+                    r["total_bp"],
+                    num(r, "rest_n") * val(r, "rest_mean") + val(r, "max_day_bp"),
+                    k,
+                )
+        if k[0] == "whole":
+            ref = rules[k[1], k[2], "2000"]
+            near(r["signals"], ref["signals"], k)
+            if k[-1] in ("common", "own"):
+                near(r["fills"], ref["common" if k[-1] == "common" else "both"], k)
+                if num(r, "fills"):
+                    near(r["mean_bp"], ref["net_" + k[-1]], k)
+            else:
+                require(num(r, "fills") <= num(ref, "both"), k)
+    COUNT["legacy_clusters"] += len(x)
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -2499,6 +2918,20 @@ def main():
         venue()
         if include("maker_days"):
             queue()
+        if include("book_days"):
+            quote_sources()
+            legacy_repeats()
+        if include("rank_performance"):
+            rank_daily()
+        if include("macro_performance"):
+            macro_check()
+        if include("paired_orders"):
+            quote_orders()
+        if include("grid_quotes"):
+            grid_quotes()
+        for when in ("history", "field"):
+            if include("snapshot_" + when):
+                snapshot_check(when)
         if include("grid_performance"):
             grid_check()
         standard_groups()

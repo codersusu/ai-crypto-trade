@@ -166,6 +166,9 @@ def trip(tape, r, step, floor, d, s, group, rule, slot, side, book, age):
         fallback = (side * (backup - ep - funds) * 1.0e4 - FEE * ep - 12 * backup) / ep
     base = dict(
         day=d,
+        slot=int(slot),
+        side=int(side),
+        horizon=int(horizon),
         month=d.strftime("%Y-%m"),
         group=group,
         rule=rule,
@@ -294,6 +297,65 @@ def cost_table(frame, columns):
     return a
 
 
+def occupancy(minutes, entered, horizon):
+    """Reserve entry until the planned exit. Do not inspect exit quality."""
+    out = np.zeros(len(minutes), dtype=bool)
+    until = -1
+    assert np.all(np.diff(minutes) > 0)
+    for i, (minute, ok) in enumerate(zip(minutes, entered, strict=True)):
+        if ok and minute > until and minute + horizon < 1440:
+            out[i] = True
+            until = minute + horizon
+    return out
+
+
+def concentration(primary):
+    x = primary[primary.delay_ms == 2000].copy()
+    x = x.sort_values(["day", "symbol", "rule", "slot"]).reset_index(drop=True)
+    mask = np.zeros(len(x), dtype=bool)
+    for (_, _, rule), f in x.groupby(["day", "symbol", "rule"], sort=False):
+        mask[f.index] = occupancy(
+            15 * f.slot.to_numpy(), f.entered.to_numpy(), HORIZONS[rule]
+        )
+    out = []
+    for period, g in [("whole", x), *x.groupby("period")]:
+        for (group, rule), q in g.groupby(["group", "rule"]):
+            for scope, selection in (
+                ("common", q.common.to_numpy()),
+                ("own", q.entered.to_numpy()),
+                ("separate", mask[q.index]),
+            ):
+                t = q.loc[selection]
+                ok = t[t.both]
+                d = ok.groupby("day").net_own.agg(["sum", "mean", "size"])
+                rest = d.drop(d["sum"].idxmax()) if len(d) else d
+                out.append(
+                    dict(
+                        period=period,
+                        group=group,
+                        rule=rule,
+                        scope=scope,
+                        signals=len(q),
+                        entries=len(t),
+                        incomplete=len(t) - len(ok),
+                        fills=len(ok),
+                        dates=len(d),
+                        symbols=ok.symbol.nunique(),
+                        total_bp=ok.net_own.sum(),
+                        mean_bp=ok.net_own.mean(),
+                        daily_mean_bp=d["mean"].mean(),
+                        largest_count=d["size"].max() if len(d) else 0,
+                        best_day=d["sum"].idxmax() if len(d) else None,
+                        max_day_bp=d["sum"].max(),
+                        rest_n=rest["size"].sum(),
+                        rest_mean=rest["sum"].sum() / rest["size"].sum()
+                        if len(rest)
+                        else np.nan,
+                    )
+                )
+    return pd.DataFrame(out)
+
+
 def run(probe=None):
     rows = table()
     t = dict(
@@ -356,6 +418,7 @@ def run(probe=None):
     csv(pd.DataFrame(control), T / "book_overlap.csv")
     csv(costs, T / "legacy_arrival.csv")
     primary = data.loc[(data.depth == 1) & (data.max_age == 5)]
+    csv(concentration(primary), T / "legacy_clusters.csv")
     csv(
         cost_table(primary, ["rule", "group", "delay_ms"]),
         T / "legacy_arrival_rules.csv",

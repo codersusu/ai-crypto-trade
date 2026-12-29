@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import time
 import urllib.error
+from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
@@ -75,10 +76,11 @@ def tag(s, d):
     return DEST / f"{s}_{D0 + timedelta(days=d)}"
 
 
-def one(s, d, idx, a, row, binary, code):
+def one(s, d, idx, a, row, binary, code, *, folder=None):
     date = D0 + timedelta(days=d)
-    sym = s + "USDT"
-    fp = tag(s, d)
+    # Only the exchange URL drops the old-listing marker. Cache paths retain it.
+    sym = s.rstrip("@") + "USDT"
+    fp = tag(s, d) if folder is None else folder / f"{s}_{date}"
     info, out = fp.with_suffix(".json"), fp.with_suffix(".npz")
     key = hashlib.sha256(idx.tobytes()).hexdigest()
     if info.exists() and out.exists():
@@ -90,7 +92,7 @@ def one(s, d, idx, a, row, binary, code):
             and r["status"] == "ok"
         ):
             return r, True
-    url = HISTORY + f"daily/aggTrades/{sym}/{sym}-aggTrades-{date}.zip"
+    url = HISTORY + quote(f"daily/aggTrades/{sym}/{sym}-aggTrades-{date}.zip")
     dg, n, status = "", 0, "ok"
     with tempfile.TemporaryDirectory(dir=SUB) as wd:
         try:
