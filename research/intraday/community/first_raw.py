@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import time
 import urllib.error
+from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
@@ -43,11 +44,12 @@ def tag(sym, d):
     return RAW / f"{sym}_{D0 + timedelta(days=int(d))}"
 
 
-def one(s, d, idx, a, row, binary, code):
+def one(s, d, idx, a, row, binary, code, *, folder=None):
     day = D0 + timedelta(days=d)
-    sym = s + "USDT"
-    info = tag(s, d).with_suffix(".json")
-    out = tag(s, d).with_suffix(".npz")
+    sym = s.rstrip("@") + "USDT"
+    base = tag(s, d) if folder is None else folder / f"{s}_{day}"
+    info = base.with_suffix(".json")
+    out = base.with_suffix(".npz")
     key = hashlib.sha256(idx.tobytes()).hexdigest()
     if info.exists() and out.exists():
         r = json.loads(info.read_text())
@@ -58,7 +60,7 @@ def one(s, d, idx, a, row, binary, code):
             and r["status"] == "ok"
         ):
             return r, True
-    url = HISTORY + f"daily/trades/{sym}/{sym}-trades-{day}.zip"
+    url = HISTORY + quote(f"daily/trades/{sym}/{sym}-trades-{day}.zip")
     dg, n, status = "", 0, "ok"
     with tempfile.TemporaryDirectory(dir=SUB) as wd:
         try:
