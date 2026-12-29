@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import csv
 from datetime import date, timedelta
+from email.utils import parsedate_to_datetime
 import hashlib
 import json
 from pathlib import Path
@@ -91,6 +92,24 @@ def targets(provider):
         raise ValueError(provider)
 
 
+def rate_delay(header, attempt, now):
+    """Honor Retry-After or use a conservative backoff when it is absent."""
+    minimum = 60 * 2**attempt
+    if not header:
+        return minimum
+    try:
+        wait = int(header)
+    except ValueError:
+        try:
+            then = parsedate_to_datetime(header)
+            if then.tzinfo is None:
+                return minimum
+            wait = int(then.timestamp() - now) + 1
+        except (ValueError, TypeError, OverflowError):
+            return minimum
+    return max(minimum, wait)
+
+
 def fetch(url, folder, checksum=True, known=None, timeout=140):
     """Temporary archive, optional publisher digest, no API credentials."""
     path = folder / "source"
@@ -118,7 +137,13 @@ def fetch(url, folder, checksum=True, known=None, timeout=140):
                 raise
             if n == 4:
                 raise
-            time.sleep(2**n)
+            wait = 2**n
+            if isinstance(e, urllib.error.HTTPError) and e.code == 429:
+                wait = rate_delay(e.headers.get("Retry-After"), n, time.time())
+                if wait > 900:
+                    raise
+                print("rate limited, retry in seconds", wait, flush=True)
+            time.sleep(wait)
     raise RuntimeError(url)
 
 
