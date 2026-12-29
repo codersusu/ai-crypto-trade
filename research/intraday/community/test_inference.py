@@ -2,7 +2,7 @@
 
 import unittest
 import numpy as np
-from inference import SEED, weights, inference, logret
+from uncertainty import SEED, weights, inference, logret
 
 
 class Tests(unittest.TestCase):
