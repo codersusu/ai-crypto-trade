@@ -3020,24 +3020,23 @@ def rank_challenges():
     COUNT["rank_quote_orders"] += sum(map(len, grouped.values()))
 
 
-def monthly_locate():
+def monthly_locate(aggregate=False):
+    label = "rank_agg_month" if aggregate else "rank_month"
     primary = unique("rank_prints", "identity date", "sources")
     aggregated = unique("rank_seconds", "identity date", "sources")
     big = sorted(
         k
-        for k, r in primary.items()
+        for k, r in (aggregated if aggregate else primary).items()
         if val(r, "basis") > 0 and val(r, "abs_usd") > 0.01 * val(r, "basis")
     )
-    archive = unique("rank_month", "identity date scope kind", "sources")
-    totals = unique("rank_month", "identity date")
+    archive = unique(label, "identity date scope kind", "sources")
+    totals = unique(label, "identity date")
     require(
         sorted(totals) == big[:6] and len(archive) == 4 * len(totals),
         "rank monthly packages",
     )
     seen = set()
-    for k, g in groupby(
-        rows("rank_month_detail"), key=lambda r: key(r, "identity date")
-    ):
+    for k, g in groupby(rows(label + "_detail"), key=lambda r: key(r, "identity date")):
         require(k in totals and k not in seen, k)
         seen.add(k)
         stats = totals[k]
@@ -3053,7 +3052,7 @@ def monthly_locate():
             ("klines", "daily"),
             ("aggTrades", "daily"),
             ("trades", "daily"),
-            ("trades", "monthly"),
+            ("aggTrades" if aggregate else "trades", "monthly"),
         ):
             z = archive[k + (scope, tag)]
             if z["status"] == "size":
@@ -3090,6 +3089,7 @@ def monthly_locate():
                 k,
             )
         near(stats["raw_different_from_daily_raw"], 0, k)
+        near(stats["aggregate_different_from_daily_agg"], 0, k)
     require(seen == totals.keys(), "rank detail analysis")
     COUNT["rank_monthly_comparisons"] += len(seen)
 
@@ -3544,6 +3544,8 @@ def main():
             rank_challenges()
         if include("rank_month"):
             monthly_locate()
+        if include("rank_agg_month"):
+            monthly_locate(True)
         if include("rank_gap_performance"):
             quote_holes()
         if include("premium_visibility"):

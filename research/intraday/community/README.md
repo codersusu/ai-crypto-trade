@@ -6,13 +6,13 @@
 
 ## 这些规则从哪里来
 
-- **X** 查看 Thread Reader 公开归档索引中的 293 个不同串文条目，来自 22 个有条目的账号。用 X 官方嵌入核对 8 条入选片段，涉及日开、放量收回和 VWAP。价值区只取得开头，测试版由本研究单独定量化。带主观判断的规则及时间窗、阈值补全逐条写入[规则表](PLAN.md#x-的具体可检验解释)。
+- **X** 查看 Thread Reader 公开归档索引中的 293 个不同串文条目，来自 22 个有条目的账号。首轮用 X 官方嵌入核对 8 条入选片段，涉及日开、放量收回和 VWAP。后续补查两条美联储决议讨论及对应的串文存档。价值区只取得开头，测试版由本研究单独定量化。带主观判断的规则及时间窗、阈值补全逐条写入[规则表](PLAN.md#x-的具体可检验解释)。
 - **Reddit** 公开提交存档中按帖子 ID 去重后有 861 条候选。剔除删除、移除和空内容后留 545 条，375 条匹配加密关键词，81 条还匹配至少五类规则或绩效关键词。选用 [3 小时 EMA](https://www.reddit.com/r/algotrading/comments/1uqlrwn/)、[HA 短线](https://www.reddit.com/r/Daytrading/comments/1up8mkh/)和[纽约突破](https://www.reddit.com/r/algotrading/comments/1j9pxsr/)。高回报截图、不可见模型、依赖补款和股票期权的案例不能用来复算一个固定本金的加密账户。存档存在漏帖和限流。
 - **YouTube** 原站无法直接完整访问。实际依据是创作者配有视频的页面、解说文字、公开笔记本和第三方复写脚本。以 [Trading Rush](https://tradingrush.net/best-bitcoin-trading-strategy-ever-with-proof-tested-100-times/) 为例，作者报告 BTC 上 100 笔约 62% 胜率，缺少可逐笔核对的完整账户记录。页面和对应视频只算一项主张。频道引用、脚本转述和作者亲述分别标明，未经观看的原视频没有当成已核实原件。
 - **TradingView、GitHub 和论文** 第一批九个脚本检索页提供 194 个不同链接。优先找能落实到下单时间、方向、进出价的脚本，例如 [三重 Supertrend](https://www.tradingview.com/script/FUnOi1Nx/)、[Jesse RSI2](https://github.com/jesse-ai/example-strategies/blob/7c91e0a37bf62165790120d730442e4f6eb00364/RSI2/__init__.py)、[Freqtrade Scalp](https://github.com/freqtrade/freqtrade-strategies/blob/0e5ccccd543c2b1311b6efe829f419237cb5a26f/user_data/strategies/berlinguyinca/Scalp.py)。相关代码和文献为研究线索。移植到不同合约、加上执行与持有上限之后，测试的是移植后的规则。
 - **中文社区和配对交易** 加入 [FMZ 的 Dual Thrust](https://www.fmz.com/strategy/12101)、[R-Breaker](https://www.fmz.com/strategy/23531) 及 [VeighNa 的参数版本](https://github.com/vnpy/vnpy_ctastrategy/blob/19ec06309ca982dbc9c3571fb61effe4463ba461/vnpy_ctastrategy/strategies/dual_thrust_strategy.py)。另查 TradingView 配对交易等 8 个主题，读了 6 页作者说明。用 [bratan2 的双时间窗信号](https://www.tradingview.com/script/ubEBOMfJ-statistical-pairs-trading-indicator/)与两个 GitHub 实现做双腿检验。两条 Reddit BTC/ETH 讨论的存档正文已移除，排除。
 
-以上数字描述检索过程。有限来源不能估计全行业的盈利率。[索引](sources/references.csv)列原帖或出版物、实际检查载体和证据级别。网页 SHA-256 指当时取得并解压后的响应，Reddit 指返回该帖的公开查询页，视频条目指配套网页或代码，GitHub 条目标明文件对象 ID。网页、归档或费率可能在复查时变化。未刊载整篇帖子、视频、脚本或钱包明细。
+以上数字描述检索过程。171 条资料记录中有同一方法的不同载体，也有因缺少规则而排除的案例。有限来源不能估计全行业的盈利率。[索引](sources/references.csv)列原帖或出版物、实际检查载体和证据级别。网页 SHA-256 指当时取得并解压后的响应，Reddit 指返回该帖的公开查询页，视频条目指配套网页或代码，GitHub 条目标明文件对象 ID。网页、归档或费率可能在复查时变化。未刊载整篇帖子、视频、脚本或钱包明细。
 
 **五个同市场的例子。** 选同一份 ETHUSDT 数据和 699 天，展示不同来源以及换手频率的差别。每行两种成本都从 1,000 USDT 重新下单。无摩擦列保留资金费。最后一列单独按可核实的版本次日重开至 2026 年 11 月底，时间长短不同。
 
@@ -858,6 +858,7 @@ python3 rank_quotes.py
 python3 rank_replay.py
 python3 rank_checks.py
 python3 rank_month.py
+python3 rank_month.py --aggregate
 python3 rank_gaps.py --collect
 python3 rank_proxy.py
 python3 order_quality.py

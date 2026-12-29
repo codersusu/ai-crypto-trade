@@ -17,7 +17,7 @@ import pandas as pd
 
 from first_data import unpack
 from first_raw import read as raw_read
-from rank_data import Account, candidates, RAW, DELAYS, HOLD, SEC
+from rank_data import Account, candidates, DEST, RAW, DELAYS, HOLD, SEC
 from quotes import D0, ROOT, HISTORY, sha, epoch_ms, runscan, compile_tool, fetch
 from public_data import CACHE, SRC, T
 from market import csv
@@ -86,7 +86,7 @@ def load(s, d, scope, kind):
     return y, rec
 
 
-def diagnose(a, x, s, d):
+def diagnose(a, x, s, d, aggregate):
     docs = []
 
     def get(scope, kind):
@@ -97,7 +97,7 @@ def diagnose(a, x, s, d):
     kl = get("daily", "klines")
     raw = get("daily", "trades")
     agg = get("daily", "aggTrades")
-    alt = get("monthly", "trades")
+    alt = get("monthly", "aggTrades" if aggregate else "trades")
     # Verify both new daily archives are byte-identical to the original experiment.
     for rec, label in zip(docs[1:3], ["rank_prints", "rank_seconds"]):
         old = json.loads((CACHE / label / f"{s}_{d}.json").read_bytes())
@@ -148,6 +148,8 @@ def diagnose(a, x, s, d):
             "missing_minutes": ((amount == 0) & timed).sum(),
             "available": (q[secs, 0] > 0).sum(),
             "disputed_clocks": np.isin(secs // 60, gap).sum(),
+            "different_from_daily_agg": np.any(q != agg, axis=1).sum(),
+            "different_target_from_agg": np.any(q[secs] != agg[secs], axis=1).sum(),
             "different_from_daily_raw": np.any(q != raw, axis=1).sum(),
             "different_target_from_raw": np.any(q[secs] != raw[secs], axis=1).sum(),
         }
@@ -155,16 +157,20 @@ def diagnose(a, x, s, d):
     return docs, summary, data
 
 
-def run(pilot):
+def run(pilot, aggregate=False):
     BASE.mkdir(parents=True, exist_ok=True)
     inventory = []
-    for f in RAW.glob("*.json"):
+    folder = DEST if aggregate else RAW
+    for f in folder.glob("*.json"):
         r = json.loads(f.read_bytes())
         if r["basis"] > 0 and r["abs_usd"] > 0.01 * r["basis"]:
             inventory.append((f.stem.rsplit("_", 1)[0], date.fromisoformat(r["date"])))
     inventory.sort()
     if not pilot:
-        ref = pd.read_csv(SRC / "rank_prints.csv.gz", keep_default_na=False)
+        ref = pd.read_csv(
+            SRC / ("rank_seconds.csv.gz" if aggregate else "rank_prints.csv.gz"),
+            keep_default_na=False,
+        )
         idx = ref[ref.abs_usd > 0.01 * ref.basis]
         assert inventory == sorted(
             (r.identity, date.fromisoformat(r.date))
@@ -175,19 +181,22 @@ def run(pilot):
     x = candidates(a)
     refs, summary, detail = [], [], []
     for s, d in inventory[:6]:
-        docs, b, frame = diagnose(a, x, s, d)
+        docs, b, frame = diagnose(a, x, s, d, aggregate)
         refs.extend(docs)
         summary.append(b)
         detail.append(frame)
     print("disputes", len(inventory), "inspected", len(summary), flush=True)
     if pilot:
         return
-    csv(pd.DataFrame(refs), SRC / "rank_month.csv")
-    csv(pd.DataFrame(summary), T / "rank_month.csv")
-    csv(pd.concat(detail), T / "rank_month_detail.csv.gz")
+    label = "rank_agg_month" if aggregate else "rank_month"
+    csv(pd.DataFrame(refs), SRC / f"{label}.csv")
+    csv(pd.DataFrame(summary), T / f"{label}.csv")
+    csv(pd.concat(detail), T / f"{label}_detail.csv.gz")
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--pilot", action="store_true")
-    run(cli.parse_args().pilot)
+    cli.add_argument("--aggregate", action="store_true")
+    args = cli.parse_args()
+    run(args.pilot, args.aggregate)
