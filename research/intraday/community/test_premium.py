@@ -117,5 +117,65 @@ class PremiumTest(unittest.TestCase):
         self.assertEqual((info["available"], info["invalid"]), (1, 2))
 
 
+class PremiumPanelTest(unittest.TestCase):
+    def test_midnight_and_previous_day(self):
+        import numpy as np
+        from premium_sensitivity import slice_minutes
+
+        days = {10: np.arange(1440) - 1440, 11: np.arange(1440)}
+        x = slice_minutes(days, [11], np.array([0, 0, 0]))
+        y = slice_minutes(days, [11], np.array([0, 0, 1]))
+        self.assertEqual(x.shape, (1, 96, 3))
+        self.assertEqual(x[0, 0].tolist(), [-11, -6, -1])
+        self.assertEqual(y[0, 1].tolist(), [4, 9, 13])
+        self.assertEqual(y[0, -1].tolist(), [1414, 1419, 1423])
+
+    def test_alternative_classification(self):
+        import numpy as np
+        from premium_sensitivity import classify_changes, N
+
+        ok = np.ones((N * 96, 3), dtype=bool)
+        ok[0, 0] = False
+        a = np.zeros_like(ok, dtype=int)
+        b = np.zeros_like(a)
+        a[:8, 0] = [1, -1, 1, 1, 0, 1, -99, 0]
+        b[:8, 0] = [0, -1, -1, 0, 1, -99, -1, -99]
+        overlap, exceptions, count = classify_changes(ok, {"reference": a, "test": b})
+        self.assertEqual((overlap == 0).sum(), 3)
+        self.assertEqual(len(exceptions), 8)
+        row = count.query("period=='whole' and scenario=='test'").iloc[0]
+        self.assertEqual(
+            [
+                row[k]
+                for k in (
+                    "retained",
+                    "switched",
+                    "missed",
+                    "added",
+                    "unpaired_ref",
+                    "unpaired_new",
+                )
+            ],
+            [1] * 6,
+        )
+        self.assertEqual(row.triggers, 4)
+        self.assertEqual(row.common_triggers, 3)
+
+    def test_month_archive_and_missing_minutes(self):
+        from premium_grid import parse
+        from io import BytesIO
+        from zipfile import ZipFile
+
+        buf = BytesIO()
+        with ZipFile(buf, "w") as src:
+            src.writestr(
+                "a.csv", "0,0,.01,0,.001,0,59999\n86400000,0,.01,0,.002,0,86459999\n"
+            )
+        x, quality = parse(buf, "1970-01")
+        self.assertEqual(x.shape, (31, 1440))
+        self.assertEqual(x[1, 0], 0.002)
+        self.assertEqual(quality["available"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

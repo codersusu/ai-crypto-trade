@@ -875,6 +875,8 @@ python3 rank_proxy.py
 python3 credit_timing.py majors
 python3 credit_timing.py ranks
 python3 premium_minutes.py
+python3 premium_grid.py
+python3 premium_sensitivity.py
 python3 order_quality.py
 python3 touch_replay.py
 python3 snapshots.py history
