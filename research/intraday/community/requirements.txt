@@ -9,3 +9,5 @@ tzdata==2026.6
 pytz==2026.6
 # Used only to cross-check indicator calculations in the tests.
 TA-Lib==0.6.8
+
+lz4==4.4.5
