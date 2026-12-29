@@ -10,6 +10,7 @@ import io
 import json
 import shutil
 import tempfile
+from threading import Lock
 from pathlib import Path
 import urllib.error
 import zipfile
@@ -26,6 +27,7 @@ from panel import panel
 HOME = CACHE / "premium_minutes"
 DELTA = np.arange(3, 0, -1)[None, :]
 MISSING = -99
+MONTH = Lock()
 
 
 def parse(path, day, monthly=False):
@@ -66,14 +68,15 @@ def retrieve(req, monthly=False):
     day = str(D0 + timedelta(days=int(d)))
     pair = symbol.rstrip("@") + "USDT"
     _, url = location("premium1", day[:7] if monthly else day, pair)
-    suffix = "_fallback" if monthly else ""
-    dst = HOME / f"{symbol}-{day}{suffix}.zip"
+    span = day[:7] if monthly else day
+    dst = HOME / f"{symbol}-{span}.zip"
     src = dst.with_suffix(".json")
     rec = dict(symbol=symbol, day=day, url=url, status="ok", sha256="", bytes=0)
     try:
         if dst.is_file() and src.is_file():
             rec = json.loads(src.read_bytes())
             assert rec["url"] == url and sha(dst) == rec["sha256"]
+            rec["day"] = day
         else:
             with tempfile.TemporaryDirectory(dir=HOME) as folder:
                 path, digest, size = fetch(url, Path(folder), timeout=30)
@@ -85,7 +88,8 @@ def retrieve(req, monthly=False):
         if ex.code != 404:
             raise
         if not monthly:
-            return retrieve(req, monthly=True)
+            with MONTH:
+                return retrieve(req, monthly=True)
         rec["status"] = "404"
         x = np.full(1440, np.nan)
         quality = dict(rows=0, duplicate=0, invalid=0, available=0)

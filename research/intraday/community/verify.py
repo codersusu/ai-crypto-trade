@@ -3394,6 +3394,159 @@ def premium_time():
     COUNT["premium_polls"] += len(samples)
 
 
+def premium_archive():
+    docs = unique("premium_minute_days", "symbol day", "sources")
+    x = unique("premium_minute_signals", "event")
+    require(len(docs) == 546 and len(x) == 9146, "archive coverage")
+    totals = Counter()
+    for i, row in enumerate(x.values()):
+        k = (
+            row["symbol"],
+            date.fromordinal(
+                date(2021, 1, 1).toordinal() + num(row, "archive_day")
+            ).isoformat(),
+        )
+        require(
+            num(row, "event") == i
+            and k in docs
+            and num(row, "rank") in (6, 18, 36)
+            and 0 <= num(row, "slot") < 96
+            and num(row, "archive_day") == num(row, "day") - int(num(row, "slot") == 0),
+            (k, i),
+        )
+        b = val(row, "reference_bp")
+        require(
+            abs(b) >= 30 - 1e-8
+            and abs(num(row, "signed")) == 1
+            and b * num(row, "signed") < 0,
+            (i, b),
+        )
+        totals[k] += 1
+        for label in ("aligned", "last_early", "all_early"):
+            n = num(row, label + "_missing")
+            different = num(row, label + "_different")
+            require(0 <= n <= 3 and 0 <= different <= 3 - n, (i, label, n))
+            sign = num(row, label)
+            if n:
+                require(sign == -99 and not row[label + "_bp"], (i, label))
+                continue
+            v = val(row, label + "_bp")
+            require(
+                sign in (-1, 0, 1)
+                and (abs(v) <= 30 + 1e-8 if sign == 0 else v * sign <= -30 + 1e-8),
+                (i, label, v),
+            )
+            if different == 0:
+                near(b, v, (i, label))
+    for k, row in docs.items():
+        low = num(row, "daily_missing")
+        require(
+            low in (0, 1)
+            and ("/monthly/" if low else "/daily/") in row["url"]
+            and row["url"].endswith((k[1][:7] if low else k[1]) + ".zip")
+            and num(row, "signals") == totals[k] > 0,
+            k,
+        )
+        if row["status"] == "ok":
+            require(
+                num(row, "bytes") > 0 and re.fullmatch("[a-f0-9]{64}", row["sha256"]), k
+            )
+        else:
+            require(low and row["status"] == "404" and num(row, "available") == 0, k)
+        near(row["rows"], total(row, "duplicate invalid available"), k)
+        require(0 <= num(row, "available") <= 1440, k)
+    COUNT["premium_1m_signals"] += len(x)
+
+
+def premium_extra():
+    probes = {num(p, "recv"): p for p in rows("premium_sync")}
+    baseline = unique("premium_requests", "boundary symbol offset")
+    start = (date(2026, 12, 29) - date(1970, 1, 1)).days * 86400000 + (
+        18 * 60 + 15
+    ) * 60000
+    symbols = ["HYPEUSDT", "WLDUSDT", "QNTUSDT", "BTCUSDT", "ETHUSDT"]
+    times = list(range(start, start + 22 * 300000, 300000))
+    data = unique("premium_extra_requests", "boundary symbol offset")
+    received = sum(num(r, "requests") for r in rows("premium_extra_capture", "sources"))
+    original = {k for k in baseline if int(k[0]) in times}
+    require(
+        original <= data.keys() and len(data) == len(original) + received,
+        "additional receipts",
+    )
+    by = defaultdict(list)
+    for k, r in data.items():
+        t, s, dt = int(k[0]), k[1], int(k[2])
+        i = num(r, "interval")
+        require(t in times and s in symbols and i in (1, 5), k)
+        if k in original:
+            require(i == 5 and all(r[a] == v for a, v in baseline[k].items()), k)
+        else:
+            require(
+                dt
+                in (
+                    (3000, 13000, 24000, 38000, 54000, 72000)
+                    if i == 1
+                    else (16000, 30000, 45000)
+                ),
+                k,
+            )
+        probe = max(u for u in probes if u <= num(r, "sent"))
+        require(
+            probe == num(r, "calibrated")
+            and num(r, "recv") >= num(r, "sent") >= t + dt,
+            k,
+        )
+        near(r["delay"], num(r, "recv") - t + val(probes[probe], "offset"), k)
+        near(r["uncertainty"], probes[probe]["uncertainty"], k)
+        require(
+            0 <= num(r, "recognized") <= num(r, "visible") == int(num(r, "seen") == 3)
+            and 0 <= num(r, "revisions") <= num(r, "seen") <= 3,
+            k,
+        )
+        by[i, t, s].append(r)
+    totals = unique("premium_extra", "group interval lag outbound")
+    require(len(totals) == 60, "supplementary deadlines")
+    for k, r in totals.items():
+        label, i, lag, out = k
+        cut = int(lag) - int(out)
+        group = {"ranks": symbols[:3], "major": symbols[3:], "all": symbols}[label]
+        c = Counter()
+        for t in times:
+            for s in group:
+                g = sorted(by[int(i), t, s], key=lambda z: num(z, "recv"))
+                c["n"] += 1
+                c["attempts"] += len(g)
+                c["errors"] += sum(z["status"] != "ok" for z in g)
+                known = [z for z in g if num(z, "recognized") and val(z, "delay") >= 0]
+                c["first_n"] += bool(known)
+                c["lower"] += any(
+                    total(z, "delay uncertainty") <= cut
+                    and val(z, "delay") >= val(z, "uncertainty")
+                    for z in known
+                )
+                c["upper"] += any(
+                    val(z, "delay") - val(z, "uncertainty") <= cut for z in known
+                )
+                for typ in ("recognized", "visible"):
+                    matched = [
+                        z for z in g if num(z, typ) and 0 <= val(z, "delay") <= cut
+                    ]
+                    if not matched:
+                        continue
+                    u = matched[-1]
+                    c[typ] += 1
+                    c[typ + "_switch"] += num(u, "live_rule") != num(u, "final_rule")
+                    c[typ + "_triggers"] += num(u, "live_rule") != 0
+                    c["revised" if typ == "recognized" else "visible_revised"] += (
+                        num(u, "revisions") > 0
+                    )
+        for metric in (
+            "n attempts errors first_n lower upper visible recognized visible_switch recognized_switch visible_triggers recognized_triggers revised visible_revised"
+        ).split():
+            near(r[metric], c[metric], (k, metric))
+    COUNT["premium_extra_polls"] += received
+
+
 def legacy_repeats():
     x = unique("legacy_clusters", "period group rule scope")
     rules = unique("legacy_arrival_rules", "group rule delay_ms")
@@ -3661,6 +3814,10 @@ def main():
             funding_times(True)
         if include("premium_visibility"):
             premium_time()
+        if include("premium_minute_signals"):
+            premium_archive()
+        if include("premium_extra"):
+            premium_extra()
         if include("macro_performance"):
             macro_check()
         if include("paired_orders"):
