@@ -1,0 +1,11 @@
+-r ../requirements.txt
+exchange-calendars==4.13.4
+orjson==3.13.0
+websockets==16.0
+zstandard==0.25.0
+pyluach==2.3.0
+korean-lunar-calendar==0.4.0
+tzdata==2026.6
+pytz==2026.6
+# Used only to cross-check indicator calculations in the tests.
+TA-Lib==0.6.8
