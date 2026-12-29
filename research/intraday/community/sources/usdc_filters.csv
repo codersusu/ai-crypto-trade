@@ -1,0 +1,3 @@
+symbol,margin,step,minimum,tick,server_ms,url,digest
+BTCUSDC,USDC,0.001,50,0.1,1798527455519,https://fapi.binance.com/fapi/v1/exchangeInfo,305afacc35e4b83bcdfec9fccc461867f9d7e4a40171fc19d3810ab2644ce8b9
+ETHUSDC,USDC,0.001,20,0.01,1798527455519,https://fapi.binance.com/fapi/v1/exchangeInfo,305afacc35e4b83bcdfec9fccc461867f9d7e4a40171fc19d3810ab2644ce8b9
