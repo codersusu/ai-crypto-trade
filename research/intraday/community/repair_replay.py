@@ -1,4 +1,4 @@
-"""Replay the same rules against two predefined historical corrections."""
+"""Replay the same rules against two initial corrections and one post-hoc check."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from research import L, N, stat
 CHANGES = ("VALUE", "VW_TREND", "VW_FADE")
 PERIODS = {"late": (L, N), "whole": (0, N)}
 RULES = list(SOURCE_DATES | DATES)
-PHASES = ("original", "seconds", "both")
+PHASES = ("original", "seconds", "both", "matched")
 
 
 def renew(m, day, sec, z, hist):
@@ -52,24 +52,49 @@ def renew(m, day, sec, z, hist):
     return result
 
 
-def revise(m):
+def acceptable_raw(row, source):
+    """Allow skipped IDs only when every published valid minute reconciles."""
+    return (
+        source["status"] == "ok"
+        and all(
+            source[k] == 0
+            for k in ("invalid", "pre", "post", "reverse", "duplicates", "reverse_id")
+        )
+        and row.trades_valid == 1440
+        and row.trades_unmatched == row.trades_mismatch == 0
+        and row.trades_active > 0
+    )
+
+
+def revise(m, *, raw=False):
     sym = m.symbol
     sources = pd.read_csv(SRC / "repair_archives.csv.gz").set_index(
         ["symbol", "day", "kind"]
     )
     calendar = pd.read_csv(T / "repair_days.csv")
     logs = []
-    for r in calendar[
-        calendar.symbol.eq(sym) & calendar.chosen.ne("original")
-    ].itertuples():
-        p = stem(sym, r.day, r.chosen).with_suffix(".npz")
-        a = sources.loc[(sym, r.day, r.chosen)]
+    for r in calendar[calendar.symbol.eq(sym)].itertuples():
+        kind = "trades" if raw else r.chosen
+        if kind == "original":
+            continue
+        a = sources.loc[(sym, r.day, kind)]
+        if raw and not acceptable_raw(r, a):
+            continue
+        p = stem(sym, r.day, kind).with_suffix(".npz")
         assert sha(p) == a.digest
         with np.load(p) as f:
             log = renew(
                 m, date.fromisoformat(r.day), f["sec"], f["minute"], f["histogram"]
             )
-        logs.append(dict(symbol=sym, day=r.day, source=r.chosen, **log))
+        logs.append(
+            dict(
+                symbol=sym,
+                day=r.day,
+                source=kind,
+                previous=r.chosen if raw else "original",
+                **log,
+            )
+        )
     updated = {}
     tick = {"BTCUSDT": 0.30, "ETHUSDT": 0.03}[sym]
     rotation(updated, m.bars, m.profile, tick)
@@ -103,6 +128,10 @@ def run(sym, *, market=None):
             alternative, logs = revise(m)
         if phase == "both":
             book.update(alternative)
+        if phase == "matched":
+            update, raw_logs = revise(m, raw=True)
+            assert len(raw_logs) == {"BTCUSDT": 21, "ETHUSDT": 19}[sym]
+            book.update(update)
         for period, (start, stop) in PERIODS.items():
             for rule in RULES:
                 tag = dict(symbol=sym, period=period, rule=rule, variant=phase)
@@ -161,13 +190,14 @@ def run(sym, *, market=None):
     for name, r in [
         ("performance", pd.DataFrame(paths)),
         ("changes", pd.DataFrame(logs)),
+        ("incremental", pd.DataFrame(raw_logs)),
         ("daily", pd.concat(traces)),
     ]:
         csv(r, CACHE / (sym + "_repair_" + name + ".csv.gz"))
 
 
 def merge():
-    for k in ("performance", "daily", "changes"):
+    for k in ("performance", "daily", "changes", "incremental"):
         t = pd.concat(
             [
                 pd.read_csv(CACHE / (sym + "_repair_" + k + ".csv.gz"))
@@ -177,7 +207,7 @@ def merge():
         )
         if k == "performance":
             assert (
-                len(t) == 348
+                len(t) == 464
                 and not t.duplicated(["symbol", "period", "rule", "variant"]).any()
             )
         csv(t, T / ("repair_" + k + ".csv.gz"))

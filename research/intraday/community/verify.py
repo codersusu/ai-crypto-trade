@@ -1286,7 +1286,32 @@ def corrections():
             )
     require(keep == set(applied), "repair choices")
     data = unique("repair_performance", "symbol period rule variant")
-    require(len(data) == 348, "recovery paths")
+    require(len(data) == 464, "recovery paths")
+    extra = unique("repair_incremental", "symbol day")
+    additional = set()
+    for k, r in calendar.items():
+        raw = records[k + ("trades",)]
+        if (
+            raw["status"] == "ok"
+            and not total(raw, "invalid pre post reverse duplicates reverse_id")
+            and num(r, "trades_valid") == 1440
+            and num(r, "trades_active") > 0
+            and not total(r, "trades_unmatched trades_mismatch")
+        ):
+            additional.add(k)
+            row = extra[k]
+            require(row["previous"] == r["chosen"] and row["source"] == "trades", k)
+            near(total(row, "original new") - val(row, "lost"), row["replacement"], k)
+            if k in applied:
+                near(row["original"], applied[k]["replacement"], k)
+    require(set(extra) == additional and len(extra) == 40, "minute-matched raw data")
+    daily(
+        "repair_daily",
+        {k + (None,): value for k, value in data.items()},
+        "symbol period rule variant",
+        None,
+        lambda r: True,
+    )
     for k, r in data.items():
         ref = data[k[:-1] + ("original",)]
         pnl(r)

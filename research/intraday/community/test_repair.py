@@ -3,10 +3,39 @@ import unittest
 import numpy as np
 from public_data import D0
 import repair_data as archive
-from repair_replay import renew
+from repair_replay import renew, acceptable_raw
 
 
 class Correct(unittest.TestCase):
+    def test_require_minute_identity(self):
+        r = dict(
+            trades_valid=1440, trades_unmatched=0, trades_mismatch=0, trades_active=124
+        )
+        source = dict(
+            invalid=0,
+            pre=0,
+            post=0,
+            reverse=0,
+            duplicates=0,
+            reverse_id=0,
+            aggregate_gaps=5,
+            status="ok",
+        )
+        self.assertTrue(acceptable_raw(SimpleNamespace(**r), source))
+        for name, value in (("duplicates", 1), ("reverse_id", 1), ("status", "empty")):
+            self.assertFalse(
+                acceptable_raw(SimpleNamespace(**r), dict(source, **{name: value}))
+            )
+        for name, value in (
+            ("trades_valid", 1439),
+            ("trades_active", 0),
+            ("trades_mismatch", 1),
+            ("trades_unmatched", 1),
+        ):
+            self.assertFalse(
+                acceptable_raw(SimpleNamespace(**dict(r, **{name: value})), source)
+            )
+
     def setUp(self):
         self.z = np.zeros((1440, 14))
         self.z[7, :9] = [100, 110, 95, 101, 2, 201, 3, 1, 101]
