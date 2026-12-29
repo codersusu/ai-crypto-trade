@@ -583,6 +583,30 @@ def events():
     return data
 
 
+def same_day_events():
+    records = []
+    for source, window in (
+        ("snapshot_field", "13:00–21:00"),
+        ("byforce_field", "16:40–20:40"),
+    ):
+        for r in read(source):
+            if r["delay"] == "infeasible":
+                continue
+            records.append(
+                dict(
+                    window=window,
+                    provider=r.get("provider", "Binance"),
+                    asset=r["asset"],
+                    rule=r["rule"],
+                    depth=r["depth"],
+                    delay=r["delay"],
+                    **convert(r, "signals paired wins mid gross net stress"),
+                )
+            )
+    assert len(records) == 144
+    return records
+
+
 def execution_panels(preview):
     def optional(name):
         if preview and not any(
@@ -839,6 +863,11 @@ def render(preview=False):
         timingGroups=order_timing(preview),
         clocks=fast_windows(),
         force=events(),
+        fieldForce=same_day_events(),
+        trace=[
+            convert(r, "wait_ms official received later support close volume condition")
+            for r in read("observed_missed")
+        ],
         tests=execution_panels(preview),
         goals=goals(),
         legacy=other(),

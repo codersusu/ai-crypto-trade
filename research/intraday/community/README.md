@@ -14,7 +14,9 @@
 
 **如何读数字。** 策略账户均为行情回放，公开钱包统计取自已发生成交。本研究没有提交真实订单。主策略每个假设各自从 1,000 USDT 开始，收益包括持仓期资金费。1 bp 为名义额的 0.01%，费用列先列单边佣金，再列单边额外成交差。去掉最佳五笔只扣除原损益，不重做后续下单。压力回撤采用持仓期间的不利价格，不能解释成爆仓概率。各市场、规则、期限及预算共用大量数据，不应把每行当作独立证据。
 
-[29 条规则、出处与实测](tables/strategy_index.csv) · [事前登记与修订](PLAN.md) · [来源与采纳理由](sources/references.csv) · [第一轮日内研究](../README.md) · [日频冻结点](https://github.com/codersusu/ai-trade-lab/tree/9c1f44fc0f92ef8fa174c76b00e8ac259620d24f)
+[下载离线交互报告](tables/report.html) · [29 条规则、出处与实测](tables/strategy_index.csv) · [事前登记与修订](PLAN.md) · [来源与采纳理由](sources/references.csv) · [第一轮日内研究](../README.md) · [日频冻结点](https://github.com/codersusu/ai-trade-lab/tree/9c1f44fc0f92ef8fa174c76b00e8ac259620d24f)
+
+**快速查看。** 在 GitHub 的报告文件页面点 Download raw file，保存后用浏览器打开。无需联网或登录。第 01 节可切换等候时间、佣金与成交差，并比较两档仓位。第 02 节比较三个市场的同时报价。第 04 节可按账户规模观察真实钱包。第 06 节查看现场收线、四条策略逐笔模拟与 TAO 漏信号经过。第 07 节检验溢价反转的持仓容量和选样影响。
 
 ## 这些规则从哪里来
 

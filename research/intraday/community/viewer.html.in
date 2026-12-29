@@ -81,9 +81,9 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <body>
 <div id="preview" hidden>工作预览，数据尚未齐备</div>
 <header><div class="wrap">
-<div class="stamp">AI TRADE LAB　/　INTRADAY　/　02</div>
+<div class="stamp">AI TRADE LAB　/　INTRADAY　/　02　·　2026.12.29</div>
 <h1>日内交易的盈利空间</h1>
-<p>从 1,000 USDT 出发，拆开每笔交易的价格收益、佣金、成交差与资金费。切换同一条规则的成本和延迟，看看剩下多少。</p>
+<p>用 1,000 USDT 分别测试 29 条规则在 BTC、ETH 上的表现。2021 年初至 2026 年 11 月，有 31 组在计入资金费、免交易摩擦时赚钱。按单边 5 bp 佣金和 1 bp 成交差重跑，剩 1 组。没有找到可稳健支持年化 50% 的证据。</p>
 <nav aria-label="报告目录"><a href="#accounts">01　策略回放</a><a href="#venues">02　低费场所</a><a href="#queue">03　挂单与追价</a><a href="#people">04　真实成交</a><a href="#original">05　前轮复核</a><a href="#latency">06　实测时差</a><a href="#sample">07　选样影响</a><a href="#events">08　宏观公告</a></nav>
 </div></header>
 <noscript>本地互动需要 JavaScript。全部数字也收录在同目录的 CSV 表中。</noscript>
@@ -263,6 +263,12 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div class="scroll" id="forceTable" role="region" aria-label="强平信号的跨市场观察" tabindex="0"></div>
 <div class="caption">单条名义额至少 1 万美元，冷却一分钟。Bybit 破产价用于名义额估计。延迟向上取整至整秒，买卖各收 5 bp，压力情景另加 1 bp。区间按日期重抽。其他合约为历史流动性排第 6、18、36 的三种。不同市场事件不相同，不能由此分离推送方式的影响。</div>
 </div>
+<details class="box" style="margin-top:16px">
+<summary style="cursor:pointer;padding:14px 20px;font-weight:600">同一交易假设下，12 月 29 日的现场强平反应如何？</summary>
+<div class="scroll" id="fieldForceGrid" tabindex="0" role="region" aria-label="现场强平事件与同一时段对照"></div>
+<div class="caption">沿用上方选择，时间为 UTC。此处“其他”是现场观察的九个合约。四小时样本处于八小时之内。八小时 ETH 反转在 500 ms、半量时有 32 个可定价事件，19 个与前一信号重叠。均值 +2.77 bp，中位数 −2.76 bp，去最佳五笔后 −4.80 bp。没有完整进出价的机会未计净额，不当作损益为零。</div>
+</details>
+
 <p>2026 年 12 月 29 日 UTC，同一台云主机对 11 个币安 USDT 永续合约的观察。选择等待时间，查看哪些分钟线在决策时已收到，哪些可以用已到达的聚合成交补算。时间按交易所时钟的中心估计校正。</p>
 <div class="box" id="latencyPanel">
 <div class="controls"><label>分钟结束后等待<select id="untilMs"></select></label></div>
@@ -299,6 +305,10 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div class="controls"><label>查看往返记录<select id="receivedAsset"></select></label></div>
 <div class="scroll" id="receivedLedger" tabindex="0" role="region" aria-label="收线、获知、入场和退出先后顺序"></div>
 <div class="caption">时间均为 UTC。收线后等待指计划收线到本机可用信号的间隔。成交比例按本次计划下单量计算。每笔净额已扣额外成交差、佣金，包含资金费。公开行情回放无法给出真实订单回报。</div>
+<div class="strip"><strong>一笔因等候时间不同而漏掉的信号</strong><small>TAO　·　低位收回　·　16:08 UTC</small></div>
+<div class="scroll" id="traceGrid" tabindex="0" role="region" aria-label="同一分钟不同接收时刻能看到的价格"></div>
+<div class="caption">收盘必须严格超过支撑位。等半秒时可见价格恰好等于支撑位，最后三条聚合成交尚未到达。按正式消息入场的模拟账户随后止损，亏 0.116 USDT。中间两次到达只作事后解释，未使用它们另选下单时间。</div>
+
 </div>
 </div>
 
@@ -702,6 +712,10 @@ function forcePanel(){
    r.provider+" · "+(r.asset==="alts"?"其他":r.asset),num(r.paired,0)+" / "+num(r.signals,0),signed(r.mid),signed(r.gross),signed(r.net),
    num(r.net_lo)+" 至 "+num(r.net_hi),signed(r.stress)
  ])));
+ const live=D.fieldForce.filter(r=>r.depth===v("forceDepth")&&r.rule===v("forceRule")&&r.delay===v("forceDelay"));
+ $("fieldForceGrid").innerHTML=rows(["窗口 / 来源","合约","可定价 / 触发","盈利笔数","中间价 bp","过价后 bp","扣费净 bp","压力净 bp"],live.map(r=>row([
+  r.window+" · "+r.provider,r.asset==="alts"?"其他":r.asset,r.paired+" / "+r.signals,r.wins,signed(r.mid),signed(r.gross),signed(r.net),signed(r.stress)
+ ])));
 }
 changes(["fastPeriod","fastAsset"],fastPanel);fastPanel();
 changes(["forceDepth","forceDelay","forceRule"],forcePanel);forcePanel();
@@ -750,6 +764,10 @@ function showTimingDetail(){
  refresh();
 }
 showTimingDetail();
+
+$("traceGrid").innerHTML=rows(["收线后等待","当时所用数据","已到 / 迟到","收盘","支撑","成交量","满足入场"],D.trace.map(r=>row([
+ num(r.wait_ms,0)+" ms",r.official?"正式收线":"聚合成交",r.received+" / "+r.later,num(r.close),num(r.support),num(r.volume,3),r.condition?"是":"否"
+])));
 
 function receivedPanel(){
  if(!D.received.length)return;
