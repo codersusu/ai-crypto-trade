@@ -85,7 +85,7 @@ def load(s, tag):
     return restore(zstd.ZstdDecompressor().decompress(f.read_bytes()))
 
 
-def get_month(s, d, source="monthly"):
+def get_month(s, d, source="monthly", *, inspect_archive=None):
     n = calendar.monthrange(d.year, d.month)[1]
     tag = d.strftime("%Y-%m")
     f = stem(s, tag)
@@ -123,6 +123,8 @@ def get_month(s, d, source="monthly"):
         with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
             raw, h, size = fetch(url, Path(tmp), timeout=165)
             z = runscan(binary, raw, [epoch_ms(date0), total], False)
+            if inspect_archive is not None:
+                inspect_archive(raw, date0, total)
         stats = dict(zip(KEYS, map(int, z.stderr.split()), strict=True))
         if (
             stats["invalid"]
