@@ -3394,6 +3394,118 @@ def premium_time():
     COUNT["premium_polls"] += len(samples)
 
 
+def premium_grid():
+    src = unique("premium_grid", "symbol period", "sources")
+    size = month_count = 0
+    for (s, p), r in src.items():
+        monthly = len(p) == 7
+        require(
+            r["url"].endswith(p + ".zip")
+            and ("/monthly/" if monthly else "/daily/") in r["url"],
+            (s, p),
+        )
+        require((s, p[:7]) in src and r["data"] == src[s, p[:7]]["data"], (s, p))
+        near(r["rows"], total(r, "duplicate invalid available"), (s, p))
+        if r["status"] == "ok":
+            require(
+                num(r, "bytes") > 0 and re.fullmatch("[a-f0-9]{64}", r["sha256"]),
+                (s, p),
+            )
+        else:
+            require(r["status"] == "404" and num(r, "available") == 0, (s, p))
+        require(
+            0 <= num(r, "restored") <= num(r, "available")
+            and 0 <= num(r, "known") <= num(r, "expected")
+            and num(r, "expected") % 1440 == 0
+            and monthly == (num(r, "expected") > 0),
+            (s, p),
+        )
+        month_count += monthly
+        size += num(r, "expected")
+    require(month_count == 1622 and size == 9002 * 1440, "panel contract coverage")
+    audit = unique("premium_grid_exceptions", "day slot rank")
+    sums = {}
+    conditional = unique("premium_minute_signals", "day slot rank")
+    cols = ("reference", "aligned", "last_early", "all_early")
+    for start, span in ((0, "whole"), (1461, "late")):
+        for name in cols:
+            c = Counter()
+            c["points"] = c["eligible"] = c["overlap"] = c["shared"] = (
+                (2160 - start) * 96 * 3
+            )
+            sums[span, name] = c
+    for k, r in audit.items():
+        d, s, h = map(int, k)
+        ok = num(r, "eligible")
+        require(0 <= d < 2160 and 0 <= s < 96 and h in (6, 18, 36) and ok in (0, 1), k)
+        x = tuple(num(r, j) for j in cols)
+        require(all(v in (1, 0, -1, -99) for v in x) and (any(x) or not ok), k)
+        a = x[0]
+        if ok and abs(a) == 1:
+            require(k in conditional and a == num(conditional[k], "signed"), k)
+        for span in ("whole", "late") if d >= 1461 else ("whole",):
+            for name, b in zip(cols, x):
+                c = sums[span, name]
+                c["eligible"] -= not ok
+                c["shared"] -= not ok or -99 in x
+                common = ok and a != -99 and b != -99
+                c["overlap"] -= not common
+                if not ok:
+                    continue
+                c["reference_unknown"] += a == -99
+                c["unknown"] += b == -99
+                c["reference"] += abs(a) == 1
+                c["triggers"] += abs(b) == 1
+                c["common_triggers"] += abs(b) == 1 and -99 not in x
+                c["unpaired_ref"] += abs(a) == 1 and b == -99
+                c["unpaired_new"] += a == -99 and abs(b) == 1
+                if common:
+                    c["retained"] += a == b and a != 0
+                    c["switched"] += a == -b and a != 0
+                    c["missed"] += a != 0 and b == 0
+                    c["added"] += a == 0 and b != 0
+    totals = unique("premium_grid_counts", "period scenario")
+    require(
+        sums.keys() == totals.keys()
+        and sums["whole", "reference"]["reference"] == len(conditional),
+        "reference selection",
+    )
+    for k, c in sums.items():
+        for label in "points eligible overlap shared reference_unknown unknown reference triggers common_triggers unpaired_ref unpaired_new retained switched missed added".split():
+            near(totals[k][label], c[label], (k, label))
+    data = unique("premium_grid_performance", "coverage period scenario")
+    require(len(data) == 16, "premium sensitivity paths")
+    ranked = defaultdict(list)
+    for r in rows("premium_grid_orders"):
+        k = key(r, "coverage period scenario")
+        require(k in data and num(r, "end") >= num(r, "start"), k)
+        ranked[k].append(val(r, "net"))
+    ref = unique("rank_performance", "rule cohort scope period scenario")
+    for k, r in data.items():
+        sample, span, name = k
+        signed_assets(r)
+        near(r["nav_diff"], 0, k)
+        near(r["stress_diff"], 0, k)
+        near(
+            r["intended"],
+            sums[span, name]["triggers" if sample == "own" else "common_triggers"],
+            k,
+        )
+        pnl = sorted(ranked[k])
+        near(r["entries"], len(pnl), k)
+        near(r["final"], 1000 + math.fsum(pnl), k)
+        near(r["outside_top5"], math.fsum(pnl[:-5]), k)
+        if sample == "own" and name == "reference":
+            for col in ("final", "entries", "stress_dd", "outside_top5", "intended"):
+                near(
+                    r[col],
+                    ref["BASIS", "sample", "all", span, "standard"][col],
+                    (k, col),
+                )
+    daily("premium_grid_daily", data, "coverage period", only=lambda r: True)
+    COUNT["premium_1m_grid"] += 2160 * 96 * 3
+
+
 def premium_archive():
     docs = unique("premium_minute_days", "symbol day", "sources")
     x = unique("premium_minute_signals", "event")
@@ -3816,6 +3928,8 @@ def main():
             premium_time()
         if include("premium_minute_signals"):
             premium_archive()
+        if include("premium_grid_performance"):
+            premium_grid()
         if include("premium_extra"):
             premium_extra()
         if include("macro_performance"):
