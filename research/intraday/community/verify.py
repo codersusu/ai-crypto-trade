@@ -1320,7 +1320,23 @@ def standard_groups():
     if include("orb_performance"):
         account("orb", "asset venue window period")
     if include("promo_performance"):
-        account("promo", "asset rule period", "calendar", count=1760)
+        data = account("promo", "asset rule period", "calendar", count=1760)
+        summaries = unique("promo_snapshot", "asset rule period")
+        require(len(summaries) == 176, "promo snapshot")
+        for k, r in data.items():
+            row = summaries[k[:-1]]
+            if k[-1] == "calendar":
+                for c in (
+                    "final",
+                    "fee",
+                    "turnover",
+                    "days",
+                    "trades",
+                    "stress",
+                    "outside_top5",
+                ):
+                    near(row[c], r[c], (k, c))
+            near(row["stress_total" if k[-1] == "stress" else k[-1]], r["total"], k)
     if include("post_performance"):
         a = account(
             "post",

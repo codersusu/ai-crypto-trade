@@ -248,7 +248,14 @@ def combine():
                     "all_in_budget_bp",
                 ]
             ]
-            csv(major.join(pivot).reset_index(), T / "promo_snapshot.csv")
+            assert major.index.is_unique and major.index.sort_values().equals(
+                pivot.index.sort_values()
+            )
+            scenario_returns = pivot.rename(columns={"stress": "stress_total"})
+            csv(
+                major.join(scenario_returns, validate="one_to_one").reset_index(),
+                T / "promo_snapshot.csv",
+            )
         csv(df, T / ("promo_" + k + ".csv.gz"))
 
 
