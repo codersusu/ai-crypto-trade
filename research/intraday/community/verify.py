@@ -668,6 +668,107 @@ def spreads():
     COUNT["tickets"] += len(visited)
 
 
+def commission_history():
+    """Rebuild the sensitivity on the dated standard orders, one leg at a time."""
+    from statistics import median
+
+    by_asset = unique("strategy_index", "asset rule")
+    step = 0.001
+    out = unique("fee_window", "symbol rule case")
+    require(len(by_asset) == 58 and len(out) == 116, "fee range size")
+    calendar = unique("fee_calendar", "case switch")
+    d0 = date(2021, 1, 1).toordinal()
+    early = date(2023, 6, 1).toordinal() - d0
+    late = date(2026, 5, 2).toordinal() - d0
+    days = range(early, late + 1)
+    require(len(calendar) == 2 * len(days), "fee range days")
+    grid = defaultdict(list)
+    periods = [date.fromordinal(d0 + i).isoformat() for i in days]
+    accounts = set()
+    for coin in ("BTC", "ETH"):
+        sym = coin + "USDT"
+        for suffix in ("", "_extra"):
+            base = coin.lower() + suffix
+            tape = defaultdict(lambda: [0.0] * 2160)
+            n = Counter()
+            for r in rows(base + "_fills"):
+                rule = r["rule"]
+                if (coin, rule) in by_asset:
+                    tape[rule][num(r, "second") // 86400] += (
+                        step * abs(num(r, "lots")) * val(r, "price")
+                    )
+                    n[rule] += 1
+            for r in rows(base + "_performance"):
+                rule = r["rule"]
+                if (
+                    r["period"] != "whole"
+                    or r["scenario"] != "standard"
+                    or (coin, rule) not in by_asset
+                ):
+                    continue
+                require((coin, rule) not in accounts and r["symbol"] == sym, rule)
+                accounts.add((coin, rule))
+                weights = tape[rule]
+                amount = math.fsum(weights)
+                near(r["turnover"], amount, rule)
+                for case, discount in [("regular", 1.0), ("bnb", 0.9)]:
+                    k = sym, rule, case
+                    ref = out[k]
+                    require(
+                        num(ref, "fills") == n[rule]
+                        and num(ref, "days") == 2160
+                        and num(ref, "dates") == len(days),
+                        k,
+                    )
+                    near(ref["turnover"], amount, k)
+                    near(ref["fee"], amount * 0.0005, k)
+                    near(ref["standard"], r["final"], k)
+                    balance = (
+                        val(r, "final")
+                        + amount * 0.0005
+                        - discount
+                        * (amount * 0.0005 - 0.0001 * math.fsum(weights[:early]))
+                    )
+                    wins = []
+                    for i, (tag, d) in enumerate(zip(periods, days)):
+                        if i:
+                            balance += weights[d - 1] * discount * 0.0001
+                        grid[case, tag].append((balance, sym, rule))
+                        if balance > 1000:
+                            wins.append(tag)
+                        if i == 0:
+                            near(balance, ref["early"], k)
+                        if tag == "2024-04-29":
+                            near(balance, ref["middle"], k)
+                    near(balance, ref["late"], k)
+                    near(balance - 1000, ref["peak_net"], k)
+                    near((balance / 1000) ** (365 / 2160) - 1, ref["peak_cagr"], k)
+                    for level, save in [
+                        ("early", "min_saved"),
+                        ("middle", "mid_saved"),
+                        ("late", "max_saved"),
+                    ]:
+                        near(val(ref, level) - val(r, "final"), ref[save], k)
+                    require(
+                        len(wins) == num(ref, "profitable")
+                        and (wins[0] if wins else "") == ref["first_positive"],
+                        k,
+                    )
+    require(set(by_asset) == accounts and set(calendar) == set(grid), "fee curve set")
+    for k, g in grid.items():
+        q = calendar[k]
+        amount, sym, rule = max(g)
+        require(
+            len(g) == 58
+            and (sym, rule) == key(q, "asset rule")
+            and num(q, "profitable") == sum(x[0] > 1000 for x in g),
+            k,
+        )
+        near(q["final"], amount, k)
+        near(q["median"], median(x[0] for x in g), k)
+    COUNT["switch_scenarios"] += len(grid)
+
+
 def historical_fees():
     rates = {
         "old": (4, 1),
@@ -4716,6 +4817,8 @@ def main():
             public_costs()
         if include("public_half"):
             public_followup()
+        if include("fee_window"):
+            commission_history()
         if include("discount_usdt"):
             historical_fees()
         if include("touch_performance"):

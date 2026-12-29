@@ -12,7 +12,7 @@
 - **TradingView、GitHub 和论文** 第一批九个脚本检索页提供 194 个不同链接。优先找能落实到下单时间、方向、进出价的脚本，例如 [三重 Supertrend](https://www.tradingview.com/script/FUnOi1Nx/)、[Jesse RSI2](https://github.com/jesse-ai/example-strategies/blob/7c91e0a37bf62165790120d730442e4f6eb00364/RSI2/__init__.py)、[Freqtrade Scalp](https://github.com/freqtrade/freqtrade-strategies/blob/0e5ccccd543c2b1311b6efe829f419237cb5a26f/user_data/strategies/berlinguyinca/Scalp.py)。相关代码和文献为研究线索。移植到不同合约、加上执行与持有上限之后，测试的是移植后的规则。
 - **中文社区和配对交易** 加入 [FMZ 的 Dual Thrust](https://www.fmz.com/strategy/12101)、[R-Breaker](https://www.fmz.com/strategy/23531) 及 [VeighNa 的参数版本](https://github.com/vnpy/vnpy_ctastrategy/blob/19ec06309ca982dbc9c3571fb61effe4463ba461/vnpy_ctastrategy/strategies/dual_thrust_strategy.py)。另查 TradingView 配对交易等 8 个主题，读了 6 页作者说明。用 [bratan2 的双时间窗信号](https://www.tradingview.com/script/ubEBOMfJ-statistical-pairs-trading-indicator/)与两个 GitHub 实现做双腿检验。两条 Reddit BTC/ETH 讨论的存档正文已移除，排除。
 
-以上数字描述检索过程。180 条资料记录中有同一方法的不同载体，也有因缺少规则而排除的案例。有限来源不能估计全行业的盈利率。[索引](sources/references.csv)列原帖或出版物、实际检查载体和证据级别。网页 SHA-256 指当时取得并解压后的响应，Reddit 指返回该帖的公开查询页，视频条目指配套网页或代码，GitHub 条目标明文件对象 ID，PyPI 对应下载的发行包。网页、归档或费率可能在复查时变化。未刊载整篇帖子、视频、脚本或钱包明细。
+以上数字描述检索过程。184 条资料记录中有同一方法的不同载体，也有因缺少规则而排除的案例。有限来源不能估计全行业的盈利率。[索引](sources/references.csv)列原帖或出版物、实际检查载体和证据级别。网页 SHA-256 指当时取得并解压后的响应，Reddit 指返回该帖的公开查询页，视频条目指配套网页或代码，GitHub 条目标明文件对象 ID，PyPI 对应下载的发行包。网页、归档或费率可能在复查时变化。未刊载整篇帖子、视频、脚本或钱包明细。
 
 **五个同市场的例子。** 选同一份 ETHUSDT 数据和 699 天，展示不同来源以及换手频率的差别。每行两种成本都从 1,000 USDT 重新下单。无摩擦列保留资金费。最后一列单独按可核实的版本次日重开至 2026 年 11 月底，时间长短不同。
 
@@ -310,6 +310,21 @@ Reddit 作者给出三小时 BTCUSD 均线趋势规则，75% 本金做多。我�
 上述两段的最高者都是 ETH PIVOT_VW。最宽松的一行全期第二名 ETH EMP_HA 只剩 1,000.45，32 笔。近段由 5 + 1 放到 4 + 1 后刚转正的是 ETH ICHIMOKU，166 笔，1,000.69。另看周转，在这 58 个独立账户及上表原始、分段重开情景中，任意 **31 个连续 UTC 日期**的成交额最高约 44.31 万 USDT，覆盖任意滚动 30 天。按 2026 年公开 500 万门槛，最接近的单个账户也不足 9%。不把同一笔资本的备选回测相加申请 VIP。只比较交易量门槛，未核定个人资格。
 
 [4 + 1 及其基准](tables/old_usdt.csv.gz) · [其他折扣路径与成交量](tables/discount_usdt.csv.gz) · [重算](old_usdt.py)
+
+### 不知道哪天调费，最多能差多少
+
+通过 Internet Archive 核对[2022-12-02](https://web.archive.org/web/20221202214454/https://www.binance.com/en/fee/futureFee)和[2023-05-31](https://web.archive.org/web/20230531224744/https://www.binance.com/en/fee/futureFee)的币安网页。普通用户栏明确列出 USDT 的挂单 2 bp、吃单 4 bp，BNB 支付时为 1.8 和 3.6 bp。2024 年查询到的归档响应没有这行费率。在先前保存的 8,004 条不同公告标题中扩查，另查符合条件的合约吃单计划正文。比如[2023 年 8 月起的活动](https://www.binance.com/en/support/announcement/detail/75d52777a90f46a2aaca55608c42f066)，申请要求 30 天期货量达 1 亿 USDT，不能给小账户计入这类折扣。
+
+现行示例页面元数据标出 2026 年 5 月 1 日修改过，但不说明普通档历次变更。假设只有一次从 4 到 5 bp 的永久切换，在 2023 年 6 月 1 日到 2026 年 5 月 2 日之间，每个 UTC 日初都试一次。[1,067 个日期](tables/fee_calendar.csv.gz)和两种折扣下，保持原订单的模拟数量、资金费与成交价格，按每次实际模拟开平仓发生日重计。
+
+|全期路径|普通费率|每次均享 BNB 折扣|
+|---|---:|---:|
+|58 个账户里赚钱的数量|始终 1 个|始终 1 个|
+|中位期末余额区间|683.00 至 700.97|701.76 至 720.35|
+|ETH 枢轴与 VWAP 的余额区间|1,140.43 至 1,162.24|1,161.03 至 1,180.66|
+|该账户相对全段都按 5 bp 多留的金额|18.62 至 40.44|39.23 至 58.86|
+
+[逐账户归因](tables/fee_window.csv)只回答相同成交的账单差异。未计持有 BNB 的成本及折扣条件，未把多出的现金再投资。若选择 2024-04-29，只是用软件修订次日作参照。真实生效日期、分段变化和个人适用档位都未核实。
 
 ### 资金费在整点附近会不会翻转盈利
 
@@ -918,6 +933,7 @@ done
 python3 uncertainty.py primary extended joint
 python3 strategy_index.py
 python3 old_usdt.py
+python3 fee_window.py
 python3 pivot_charts.py BTCUSDT ETHUSDT combine
 python3 stake.py BTCUSDT ETHUSDT combine
 python3 targets.py
