@@ -77,9 +77,14 @@ def save(item):
     ):
         raise RuntimeError("disk reserve")
     with tempfile.TemporaryDirectory(dir=CACHE) as td:
-        raw, digest, size = fetch(item.url, Path(td), False, prior)
-        if digest != item.sha256 or size != item.bytes:
-            raise ValueError(f"source revision {item.symbol} {d}")
+        for attempt in range(4):
+            raw, digest, size = fetch(item.url, Path(td), False, prior)
+            if digest == item.sha256 and size == item.bytes:
+                break
+            print("digest retry", d, item.symbol, size, item.bytes, digest, flush=True)
+            if attempt == 3 or prior.exists():
+                raise ValueError(f"unmatched source {item.symbol} {d}")
+            time.sleep(2**attempt)
         x, fields = inspect(raw, d)
     assert all(getattr(item, k) == fields[k] for k in COLS[:4])
     target.write_bytes(zstd.ZstdCompressor(level=3).compress(x))

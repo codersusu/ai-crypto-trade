@@ -32,6 +32,24 @@ def near(a, b, where, tol=4e-6):
     require(math.isclose(float(a), float(b), rel_tol=3e-10, abs_tol=tol), (where, a, b))
 
 
+def local_links():
+    checked = set()
+    for name in ("README.md", "PLAN.md"):
+        md = (ROOT / name).read_text(encoding="utf-8")
+        for link in re.findall(r"\]\(([^ )\n]+)\)", md):
+            if link.startswith(("https://", "#")):
+                continue
+            item = (ROOT / link.split("#")[0]).resolve()
+            require(item.is_relative_to(ROOT.parent), link)
+            require(
+                (item.is_dir() if link.endswith("/") else item.is_file())
+                and not item.is_relative_to(ROOT / "cache"),
+                link,
+            )
+            checked.add(item)
+    COUNT["local_links"] += len(checked)
+
+
 def published():
     paths = [
         p
@@ -1915,6 +1933,7 @@ def main():
     if not STAGE and not opt.seal:
         hashes()
     if not opt.hash:
+        local_links()
         source_rules()
         old_paths()
         for label in ("alts", "cascade_alt", "open_peers"):
