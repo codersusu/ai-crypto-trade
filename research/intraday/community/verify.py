@@ -2930,6 +2930,261 @@ def rank_ledger(label, data, names, calendars, fraction, cap):
     return ordered
 
 
+def rank_dec():
+    """Reconstruct December eligibility, signal clocks, cash and open positions."""
+    daily = unique("rank_dec_candidates", "symbol kind", "sources")
+    nov = unique("rank_dec_november", "symbol")
+    four = unique("rank_dec_four_hour", "symbol", "sources")
+    require(len(nov) == 682 and len(four) == 71, "December market inventory")
+    require(
+        set(daily)
+        == {(s, "klines") for (s,) in nov} | {(s, "fundingRate") for (s,) in four},
+        "December endpoints",
+    )
+    for (s,), q in nov.items():
+        doc = daily[s, "klines"]
+        require(num(q, "history") == num(doc, "count") and not num(doc, "invalid"), s)
+        require(num(q, "overlap") == num(q, "archive") == num(q, "observations"), s)
+        require(not total(q, "days_diff omission extra"), s)
+        if not num(q, "archive"):
+            require(not num(q, "history"), s)
+    for (s,), q in four.items():
+        require(num(q, "complete") + num(q, "missing") == num(nov[s,], "history"), s)
+        require(
+            not num(q, "mismatches") and daily[s, "fundingRate"]["status"] == "ok", s
+        )
+    alignment = unique("rank_dec_alignment", "rank")
+    slots = unique("rank_dec_compare", "execution rank")
+    selected = {}
+    require(len(alignment) == 36 and len(slots) == 28 * 36, "December ranks")
+    for day, parts in groupby(rows("rank_dec_admit"), key=lambda r: r["execution"]):
+        cutoff = date.fromisoformat(day).toordinal() - 2
+        seen = set()
+        count = 0
+        amount = math.inf
+        for i, r in enumerate(parts, 1):
+            s = r["symbol"]
+            require(
+                s not in seen
+                and (s,) in four
+                and date.fromisoformat(r["asof"]).toordinal() == cutoff,
+                (day, s),
+            )
+            seen.add(s)
+            require(
+                i == num(r, "pre") and 5e6 <= val(r, "median30") <= amount, (day, s)
+            )
+            amount = val(r, "median30")
+            if not num(r, "qualified"):
+                require(not num(r, "rank"), s)
+                continue
+            count += 1
+            q = slots[day, str(count)]
+            require(
+                count == num(r, "rank") and q["symbol"] == s == q["symbol_4h"], (day, s)
+            )
+            near(q["median30"], amount, day)
+            near(q["median30_4h"], amount, day)
+            if day == "2026-11-30":
+                base = alignment[str(count),]
+                require(base["previous_pair"] == s, s)
+                near(base["median30_frozen"], amount, s)
+            elif count in (6, 18, 36):
+                selected[day, count] = s
+        require(count == 36, day)
+    require(len(selected) == 81, "December selection")
+    archives = unique("rank_dec_premium", "symbol tag kind", "sources")
+    needed = set()
+    for (day, _), s in selected.items():
+        for j in (0, 1):
+            tag = date.fromordinal(date.fromisoformat(day).toordinal() - j).isoformat()
+            for kind, n in [("premium", 288), ("premium1", 1440)]:
+                k = s, tag, kind
+                needed.add(k)
+                require(num(archives[k], "usable") == n, k)
+    require(needed == set(archives), "December premium inputs")
+    signals = {}
+    events = 0
+    for i, r in enumerate(rows("rank_dec_inputs")):
+        d, m = divmod(i, 288)
+        t, k = divmod(m, 3)
+        rank = (6, 18, 36)[k]
+        tag = date(2026, 12, d + 1).isoformat()
+        require(
+            num(r, "event") == i
+            and r["date"] == tag
+            and num(r, "rank") == rank
+            and num(r, "slot") == t
+            and num(r, "day") == d,
+            i,
+        )
+        require(
+            r["symbol"] == selected[tag, rank]
+            and num(r, "anchor") == d * 86400 + t * 900,
+            i,
+        )
+        require(
+            num(r, "one") == num(r, "five") == 3
+            and num(r, "visible") == 1
+            and not num(r, "mismatches"),
+            i,
+        )
+        level = val(r, "premium_bp")
+        side = int(level <= -30) - int(level >= 30)
+        require(
+            num(r, "signal") == side and num(r, "too_late") == int(d == 26 and t >= 76),
+            i,
+        )
+        require(
+            r["symbol"] not in {"PNUTUSDT", "LYNUSDT", "GUAUSDT"}
+            and not num(r, "restricted"),
+            i,
+        )
+        require(num(r, "action") == side * (1 - num(r, "too_late")), i)
+        if num(r, "action"):
+            signals[i] = r
+        events += 1
+    require(events == 7776, "December signal grid")
+    COUNT["rank_decision_slots"] += events
+    rules = unique("rank_dec_rules", "symbol day")
+    for k, r in rules.items():
+        near(r["prior_step"], r["later_step"], k)
+        near(r["floor"], r["later_floor"], k)
+        require(
+            num(r, "known_hours") == num(r, "reference_marks") > 0
+            and num(r, "mark_count") == 288
+            and num(r, "trade_minutes") == 1440,
+            k,
+        )
+    tapes = unique("rank_dec_seconds", "symbol date feed", "sources")
+    require(len(tapes) == 2 * len(rules), "December trade archives")
+    for (s, _), q in rules.items():
+        raw, agg = [tapes[s + "USDT", q["date"], f] for f in ("raw", "aggregate")]
+        for tape in (raw, agg):
+            require(
+                tape["status"] == "ok"
+                and num(tape, "checked") == 1440
+                and num(tape, "seconds") == 86400
+                and not total(tape, "pre post reverse dupes id_back"),
+                s,
+            )
+            near(tape["volume"], tape["basis"], s)
+            near(tape["basis"], raw["basis"], s)
+        require(not num(raw, "mismatch") and not num(agg, "gaps"), s)
+    summary = unique("rank_dec_performance", "feed fraction")
+    require(
+        set(summary)
+        == {(f, w) for f in ("aggregate", "raw", "aggressor") for w in ("5", "25")},
+        "December accounts",
+    )
+    ledgers = defaultdict(list)
+    for r in rows("rank_dec_orders"):
+        k = key(r, "feed fraction")
+        require(k in summary, k)
+        ledgers[k].append(r)
+    nav = unique("rank_dec_daily", "feed fraction day")
+    require(len(nav) == 27 * 6, "December daily marks")
+    for k, q in summary.items():
+        deals = ledgers[k]
+        seen = set()
+        realized, marks, opens = Counter(), Counter(), Counter()
+        busy = {}
+        require(
+            num(q, "signals")
+            == len(signals)
+            == total(
+                q,
+                "restricted busy capped no_quote no_grid too_small no_print thin entered",
+            ),
+            k,
+        )
+        require(len(deals) == num(q, "entered") and num(q, "days") == 27, k)
+        for r in deals:
+            i = num(r, "event")
+            source = signals[i]
+            s = r["symbol"]
+            side = num(r, "side")
+            d = num(r, "day")
+            t, u = num(r, "entry"), num(r, "done")
+            require(
+                i not in seen
+                and s + "USDT" == source["symbol"]
+                and side == num(source, "action")
+                and r["rank"] == source["rank"],
+                (k, i),
+            )
+            seen.add(i)
+            require(
+                t == num(source, "anchor") + 62
+                and d == t // 86400 <= u // 86400 < 27
+                and 14400 <= u - t < 14700
+                and not num(r, "residual"),
+                (k, i),
+            )
+            require(t > busy.get(s, -1), (k, s))
+            busy[s] = u
+            previous = 1000 if not d else val(nav[k + (str(d - 1),)], "nav")
+            near(r["prior_nav"], previous, k)
+            require(val(r, "budget") <= previous * int(k[1]) / 100 + 1e-6, k)
+            gate = rules[s, str(d)]
+            near(r["step"], gate["prior_step"], k)
+            near(r["minimum"], gate["floor"], k)
+            target = num(r, "requested") * val(r, "step")
+            require(
+                0 < num(r, "units") <= num(r, "requested")
+                and target <= val(r, "before") * 0.001 + 1e-6,
+                k,
+            )
+            require(
+                val(r, "minimum") - 1e-6
+                <= target * val(r, "ref")
+                <= val(r, "budget") + 1e-6,
+                k,
+            )
+            qty = val(r, "qty")
+            near(qty, val(r, "step") * num(r, "units"), k)
+            near(r["opening"], val(r, "px") * (1 + side * 0.0003), k)
+            near(r["closing"], val(r, "out") * (1 - side * 0.0003), k)
+            near(r["gross"], (val(r, "out") - val(r, "px")) * side * qty, k)
+            near(r["fees"], total(r, "opening closing") * qty * 0.0005, k)
+            near(r["funding"], total(r, "charges receipts"), k)
+            near(
+                r["pnl"],
+                (val(r, "closing") - val(r, "opening")) * side * qty
+                + val(r, "funding")
+                - val(r, "fees"),
+                k,
+            )
+            realized[u // 86400] += val(r, "pnl")
+            marks[d] += val(r, "overnight")
+            opens[d] += 1
+        for c in "gross impact funding charges receipts fees pnl".split():
+            near(q[c], math.fsum(val(r, c) for r in deals), k)
+        near(
+            q["turnover"],
+            sum(total(r, "opening closing") * val(r, "qty") for r in deals),
+            k,
+        )
+        near(q["outside_top5"], sum(sorted(val(r, "pnl") for r in deals)[:-5]), k)
+        near(q["partial"], sum(num(r, "requested") > num(r, "units") for r in deals), k)
+        near(q["profitable"], sum(val(r, "pnl") > 0 for r in deals), k)
+        near(q["settled"], sum(num(r, "settlements") for r in deals), k)
+        require(not total(q, "unresolved proxies"), k)
+        cash = 1000
+        days = [nav[k + (str(d),)] for d in range(27)]
+        for d, r in enumerate(days):
+            cash += realized[d]
+            near(r["nav"], cash + marks[d], k)
+            near(r["entries"], opens[d], k)
+        near(q["stress"], max(val(r, "stress") for r in days), k)
+        near(q["peak_ratio"], max(val(r, "ratio") for r in days), k)
+        near(q["final"], cash, k)
+        near(cash, 1000 + val(q, "pnl"), k)
+        COUNT["days"] += 27
+        COUNT["rank_dec_entries"] += len(deals)
+    COUNT["paths"] += len(summary)
+
+
 def rank_family():
     """Verify every path index, cut, growth rate, band transformation and family tally."""
     from itertools import combinations
@@ -4203,6 +4458,8 @@ def main():
             rank_budget()
         if include("rank_margin"):
             rank_margin()
+        if include("rank_dec_performance"):
+            rank_dec()
         if include("rank_family_bands"):
             rank_family()
         if include("rank_month"):
