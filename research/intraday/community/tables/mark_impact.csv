@@ -1,0 +1,9 @@
+family,asset,paths,priced,changed_closure,changed_orders,changed_final,max_final,changed_funding,max_funding,changed_drawdown,max_drawdown,changed_stress,max_stress,changed_min_buffer,max_min_buffer
+closing,BTC,80,80,0,0,0,0,0,0,0,0,0,0,0,0
+closing,ETH,80,80,0,0,0,0,0,0,0,0,0,0,0,0
+grid,BTC,12,12,0,0,0,0,0,0,0,0,0,0,0,0
+grid,ETH,12,12,0,0,0,0,0,0,0,0,0,0,0,0
+orb,BTC,84,84,0,0,0,0,0,0,0,0,0,0,0,0
+orb,ETH,84,84,0,0,0,0,0,0,0,0,0,0,0,0
+venues,BTC,690,690,0,0,0,0,0,0,0,0,0,0,0,0
+venues,ETH,690,690,0,0,0,0,0,0,1,1.17640639141e-06,0,0,3,0.00739262413538
