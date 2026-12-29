@@ -1,0 +1,77 @@
+{
+  "alarms": 58250,
+  "long": 19823,
+  "names": [
+    "cold24_L",
+    "mix_cold24_L",
+    "cold24_S",
+    "mix_cold24_S",
+    "cold24_B",
+    "mix_cold24_B",
+    "cold168_L",
+    "mix_cold168_L",
+    "cold168_S",
+    "mix_cold168_S",
+    "cold168_B",
+    "mix_cold168_B"
+  ],
+  "obs": "0daaae077d57b230c640c2604522d4225ae95c938752f6d53538a33a1beec071",
+  "plans": {
+    "fastCold168": {
+      "book": "fastCold168",
+      "checks": 52464,
+      "digest": "069ae067151b6f579c4f88cfbf3f7e5aee489f8e8ab12a6cb83b5635422bfa89",
+      "long": 266955,
+      "new_long": 1592,
+      "new_short": 3275,
+      "short": 549012
+    },
+    "fastCold168_L": {
+      "book": "fastCold168_L",
+      "checks": 52464,
+      "digest": "f14a4506e260088cf21439bf28e33ec0564a6c8853ed98b5a0fc7b76391b1413",
+      "long": 275229,
+      "new_long": 1640,
+      "new_short": 0,
+      "short": 0
+    },
+    "fastCold168_S": {
+      "book": "fastCold168_S",
+      "checks": 52464,
+      "digest": "eaa8cbe06cf14fa26a4abe26a894a2d0733774bf0b558e43bc4e3f1eb363e1e3",
+      "long": 0,
+      "new_long": 0,
+      "new_short": 3314,
+      "short": 555727
+    },
+    "fastCold24": {
+      "book": "fastCold24",
+      "checks": 52464,
+      "digest": "20c7a2fa43bfe83c46b86a24bbe36b7dbe7604e2df1868134641b3167190d183",
+      "long": 187349,
+      "new_long": 7809,
+      "new_short": 15158,
+      "short": 363792
+    },
+    "fastCold24_L": {
+      "book": "fastCold24_L",
+      "checks": 52464,
+      "digest": "5ad914bad54a3e8c9d4baf99968fc379df515af2e288e02b4a2023d584064e90",
+      "long": 198773,
+      "new_long": 8285,
+      "new_short": 0,
+      "short": 0
+    },
+    "fastCold24_S": {
+      "book": "fastCold24_S",
+      "checks": 52464,
+      "digest": "ecbf0386717fc0cf8a94f3ef3fe1925bf8942b4878d0aa81d47ac7f132c10f3b",
+      "long": 0,
+      "new_long": 0,
+      "new_short": 16050,
+      "short": 385170
+    }
+  },
+  "protocol": "e91e50d39d30a4ef140394fb7742b679d9813133",
+  "short": 38427
+}

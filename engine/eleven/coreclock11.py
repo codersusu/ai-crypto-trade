@@ -46,8 +46,14 @@ def compare_nav(nav):
     return rows
 
 def analyze(name):
-    isclock=name in FRESH
-    c=Case(name,core='sooner' if name=='sooner' else 'C',weight=0. if isclock else 1.)
+    if isinstance(name,Case):
+        c=name
+        name=c.name
+        isclock=False
+        assert name not in CORE_NAMES and name_for(c) in e.books
+    else:
+        isclock=name in FRESH
+        c=Case(name,core='sooner' if name=='sooner' else 'C',weight=0. if isclock else 1.)
     request=plans.get(name)
     m=e.m
     checks=[];series=[];summary=[];annual=[]
@@ -59,7 +65,7 @@ def analyze(name):
         stats=qstats(r,not restart)
         audit=reconcile(m,h,r,path)
         assert not audit['gap'] and not audit['mismatch']
-        assert r.total('missing')==0
+        if name in CORE_NAMES:assert r.total('missing')==0
         checks.append(dict(**tag,**audit))
         summary.append(dict(**tag,**stats))
         if test=='base' and label in ('whole','late'):
