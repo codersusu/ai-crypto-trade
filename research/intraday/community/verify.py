@@ -1274,6 +1274,85 @@ def realtime(minutes=705):
     COUNT["timing"] = len(costs)
 
 
+def pulse_timestamps():
+    """Rebuild the six receipt masks and link hourly totals to the paired costs."""
+    start = 1798539300000
+    syms = [coin + q for coin in ("BTC", "ETH") for q in ("USDT", "USDC", "F0:USTF0")]
+    ages = list(rows("pulse_ages"))
+    stats = unique("pulse_coverage", "unit")
+    obs = unique("pulse_timestamps", "clock amount symbol")
+    require((len(ages), len(stats), len(obs)) == (18000, 10, 12), "pulse grid")
+    by_symbol = defaultdict(list)
+    by_slot = Counter()
+
+    def percentile(seq, p):
+        a = sorted(seq)
+        i = (len(a) - 1) * p
+        lo, hi = math.floor(i), math.ceil(i)
+        return a[lo] + (i - lo) * (a[hi] - a[lo])
+
+    for j in range(10):
+        summary = stats[str(j),]
+        require(num(summary, "begin") == start + 3600000 * j, "pulse hour boundary")
+        counts = Counter()
+        lags = []
+        for i in range(1800 * j, 1800 * (j + 1)):
+            a = ages[i]
+            t = start + i * 2000
+            require(num(a, "sample") == t, i)
+            got = {s: num(a, s) for s in syms if a[s]}
+            require(all(x >= 0 for x in got.values()), i)
+            for s, x in got.items():
+                by_symbol[s].append(x)
+            require(bool(got) == bool(a["sampling_ms"]), i)
+            counts["total"] += 1
+            by_slot[t // 600000 * 600000] += len(got)
+            if got:
+                lag = num(a, "sampling_ms")
+                require(0 <= lag <= 500, i)
+                lags.append(lag)
+            if len(got) == 6:
+                counts["complete"] += 1
+                for m in (1, 5):
+                    counts[f"fresh_{m}s"] += max(got.values()) <= m * 1000
+            else:
+                counts["incomplete" if got else "absent"] += 1
+        for c in ("total", "complete", "incomplete", "absent", "fresh_1s", "fresh_5s"):
+            require(num(summary, c) == counts[c], (j, c))
+        for c, p in (("median_lag", 0.5), ("p95_lag", 0.95)):
+            near(summary[c], percentile(lags, p), (j, c))
+    parts = Counter()
+    for r in rows("pulse_capture", "sources"):
+        require(0 <= num(r, "used") <= num(r, "rows"), r)
+        parts[num(r, "slot")] += num(r, "used")
+    require(parts == by_slot, "pulse archive rows")
+    for (_, _, s), r in obs.items():
+        require(num(r, "observed") == len(by_symbol[s]) and num(r, "invalid") == 0, s)
+        for q in (50, 95, 99):
+            near(r[f"age_ms_p{q}"], percentile(by_symbol[s], q / 100), (s, q))
+    cols = "clock asset amount side depth max_age symbol"
+    blocks = unique("pulse_blocks", cols + " unit")
+    require(len(blocks) == 240, "pulse hour count")
+    for k, r in unique("pulse", cols).items():
+        s = r["symbol"]
+        require(num(r, "observed") == num(r, "valid") == len(by_symbol[s]), k)
+        limit = num(r, "max_age") * 1000
+        near(r["fresh"], sum(a <= limit for a in by_symbol[s]), k)
+        near(r["fresh"], total(r, "admitted minimum"), k)
+        near(r["admitted"], total(r, "own short"), k)
+        if r["depth"] != "1" or limit != 5000:
+            continue
+        parts = [blocks[k + (str(i),)] for i in range(10)]
+        for i, a in enumerate(parts):
+            require(num(a, "unit_start_ms") == start + i * 3600000, k)
+        n = sum(num(a, "matched") for a in parts)
+        near(r["matched"], n, k)
+        near(r["cheaper_blocks"], sum(val(a, "diff_sum") < 0 for a in parts), k)
+        for c in ("net", "diff"):
+            near(r[c + "_bp_mean"], math.fsum(val(a, c + "_sum") for a in parts) / n, k)
+    COUNT["pulse_samples"] += len(ages)
+
+
 def cross_venue(samples=18000):
     fees = unique("pulse", "clock asset amount side depth max_age symbol")
     require(len(fees) == 96, "cost coverage")
@@ -4867,6 +4946,8 @@ def main():
             realtime()
         if include("pulse"):
             cross_venue()
+        if include("pulse_ages"):
+            pulse_timestamps()
         if include("observed_performance"):
             observed()
         if include("public_role_costs"):
