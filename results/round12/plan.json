@@ -1,0 +1,977 @@
+{
+  "anchor": "9a5616cc3bd33467616e340dc0eff401ba63b0a2",
+  "decisions": "f84258012f01e729e20b034fac28b66515d7e76333edb6b1ed647a862888ff98",
+  "gates": {
+    "C_strong": 1047,
+    "E_strong": 1050,
+    "F_strong": 1169,
+    "calm": 1182
+  },
+  "inputs": {
+    "engine/eleven/trader11.cpp": "fa52892423dd3b470f730abf8b23c758f47cdfa1f44bedfe2fe9d39872da5f9b",
+    "research/data10/simulation.json": "a828c7410ce74f451156c9e312c43733512bef3c103e4d17a0268f750f191ef3",
+    "research/data11/inputs/calendar.npz": "8d6a0203e90de28af191dc5290e7d4fb8033506548c37ab5db0690b819bd765a",
+    "research/data11/inputs/hours.npz": "f399ceb59099f8fc92f8a672730c02f474615809cbd19c3bb60c2e4cd2387898",
+    "results/round11b/accounts.csv.gz": "ca8d818daa8b04858539d207510fb921576208419a7948eaf7d5e5d9ae8ea518",
+    "results/round11b/nav.csv.gz": "4f793f7d76cf60cfc36e8e4e6c11580ec8903d919328db14f629e36443356983",
+    "results/round11b/plan.json": "8bc3e5bfd8e4f3a74764bee4e0c04f38a40948a28d1811cccc2fb02c9cf3a095",
+    "results/round7/signals.csv.gz": "fa7047ebf51c80b5531e0b3153709e33e402b01ce675fb396a5725f4d9359680"
+  },
+  "preregistration": "0d2f70d669efec43b6319e1d15235f0338cc64ee",
+  "roster": {
+    "CF_base": {
+      "book": "CF",
+      "ceiling": 1.0,
+      "gross": 0.5803263371318694,
+      "long": 0.2884587750153728,
+      "rule": "base",
+      "sha256": "07c54f355f53e9ef658d2e350be459ef59ed43eebef7e25055202448a837b5f2",
+      "short": 0.2918675621164966
+    },
+    "CF_calm": {
+      "book": "CF",
+      "ceiling": 2.0,
+      "gross": 0.8950566334930705,
+      "long": 0.44436876092208993,
+      "rule": "calm",
+      "sha256": "5b4a3ab47b3fbe4bcf2a5a62107016d294c9782c178ca21c4847762ce6be0dfb",
+      "short": 0.45068787257098064
+    },
+    "CF_dial": {
+      "book": "CF",
+      "ceiling": 3.0,
+      "gross": 0.5803263371318694,
+      "long": 0.2884587750153728,
+      "rule": "dial",
+      "sha256": "07c54f355f53e9ef658d2e350be459ef59ed43eebef7e25055202448a837b5f2",
+      "short": 0.2918675621164966
+    },
+    "CF_guard": {
+      "book": "CF",
+      "ceiling": 1.0,
+      "gross": 0.7134914683976408,
+      "long": 0.4163592993391863,
+      "rule": "guard",
+      "sha256": "d558d3bf677c624e58f6d323a1c8075b47b4953f70a29a2b67656bfce3407851",
+      "short": 0.2971321690584545
+    },
+    "CF_guard2": {
+      "book": "CF",
+      "ceiling": 1.0,
+      "gross": 0.8644210234114568,
+      "long": 0.5644210234114568,
+      "rule": "guard2",
+      "sha256": "c8aa4e8118a0c4a9784150c14d1a774951601169280e8921975054cfce9360ca",
+      "short": 0.3
+    },
+    "CF_long150": {
+      "book": "CF",
+      "ceiling": 1.5,
+      "gross": 0.7245557246395559,
+      "long": 0.43268816252305925,
+      "rule": "long150",
+      "sha256": "565f2d33d5e17ae0638f86154de3fcfcd880e0cb7c8d55f6c35641aa832a6cc4",
+      "short": 0.2918675621164966
+    },
+    "CF_short150": {
+      "book": "CF",
+      "ceiling": 1.5,
+      "gross": 0.7262601181901177,
+      "long": 0.2884587750153728,
+      "rule": "short150",
+      "sha256": "2a676c3daea1cccdc3c0ad15f294a81be25f782a9b2833fea719dd1c1161787a",
+      "short": 0.43780134317474484
+    },
+    "CF_strong": {
+      "book": "CF",
+      "ceiling": 2.0,
+      "gross": 0.8525203130058215,
+      "long": 0.4222302581057569,
+      "rule": "strong",
+      "sha256": "b0bcb222e3efaa04ed635fb81c883b08ff0f67fede016f4060af0d1fae32bea3",
+      "short": 0.4302900549000648
+    },
+    "CF_u150": {
+      "book": "CF",
+      "ceiling": 1.0,
+      "gross": 0.8704895056978041,
+      "long": 0.43268816252305925,
+      "rule": "u150",
+      "sha256": "c1b6b5f329437201aa44fa002076b425cf2c92b78f8c5b22a5d21cb87332d313",
+      "short": 0.43780134317474484
+    },
+    "CF_u200": {
+      "book": "CF",
+      "ceiling": 1.0,
+      "gross": 1.1606526742637389,
+      "long": 0.5769175500307456,
+      "rule": "u200",
+      "sha256": "6aa1c0a2424fd576d59cdc37c9676272fcdfd0d2162e327ae025f74c56ce3c34",
+      "short": 0.5837351242329932
+    },
+    "CF_u300": {
+      "book": "CF",
+      "ceiling": 1.0,
+      "gross": 1.7409790113956083,
+      "long": 0.8653763250461185,
+      "rule": "u300",
+      "sha256": "9ac898a01b921c48809604507d628036609474d7673828b82a8c3750183de6a5",
+      "short": 0.8756026863494897
+    },
+    "CF_weak": {
+      "book": "CF",
+      "ceiling": 2.0,
+      "gross": 0.8884586983897866,
+      "long": 0.4431460669403615,
+      "rule": "weak",
+      "sha256": "5dfd4e5cdae347def25e699e1f3da46137c544479345e52e9ca49689cef0cd7e",
+      "short": 0.4453126314494251
+    },
+    "CF_x075": {
+      "book": "CF",
+      "ceiling": 1.0,
+      "gross": 0.4352447528489021,
+      "long": 0.21634408126152962,
+      "rule": "x075",
+      "sha256": "4d7518a7a2e1e4f62b72e289a42f75a43c4ed2ea4cb9af00399a0dbeb1c0059c",
+      "short": 0.21890067158737242
+    },
+    "CF_x125": {
+      "book": "CF",
+      "ceiling": 1.25,
+      "gross": 0.7254079214148368,
+      "long": 0.36057346876921603,
+      "rule": "x125",
+      "sha256": "2709eb40717134a46e069d1a64ddb4e5d266895ad560f41e538fc69229775c85",
+      "short": 0.3648344526456208
+    },
+    "CF_x150": {
+      "book": "CF",
+      "ceiling": 1.5,
+      "gross": 0.8704895056978041,
+      "long": 0.43268816252305925,
+      "rule": "x150",
+      "sha256": "c1b6b5f329437201aa44fa002076b425cf2c92b78f8c5b22a5d21cb87332d313",
+      "short": 0.43780134317474484
+    },
+    "CF_x200": {
+      "book": "CF",
+      "ceiling": 2.0,
+      "gross": 1.1606526742637389,
+      "long": 0.5769175500307456,
+      "rule": "x200",
+      "sha256": "6aa1c0a2424fd576d59cdc37c9676272fcdfd0d2162e327ae025f74c56ce3c34",
+      "short": 0.5837351242329932
+    },
+    "CF_x300": {
+      "book": "CF",
+      "ceiling": 3.0,
+      "gross": 1.7409790113956083,
+      "long": 0.8653763250461185,
+      "rule": "x300",
+      "sha256": "9ac898a01b921c48809604507d628036609474d7673828b82a8c3750183de6a5",
+      "short": 0.8756026863494897
+    },
+    "CF_x500": {
+      "book": "CF",
+      "ceiling": 5.0,
+      "gross": 2.901631685659347,
+      "long": 1.4422938750768641,
+      "rule": "x500",
+      "sha256": "ddc6c2e0336a91f9e79c1fc1cb925ce85eb667d02f44d43306ffc06542ff9815",
+      "short": 1.4593378105824832
+    },
+    "CL_base": {
+      "book": "CL",
+      "ceiling": 1.0,
+      "gross": 0.528485211983535,
+      "long": 0.288485211983535,
+      "rule": "base",
+      "sha256": "d2a22ff15887219a6c59099bae0f0aeadcae8ed54e552a5edcaf77122d29fe07",
+      "short": 0.24
+    },
+    "CL_calm": {
+      "book": "CL",
+      "ceiling": 2.0,
+      "gross": 0.814170759283182,
+      "long": 0.4443994875539962,
+      "rule": "calm",
+      "sha256": "bc25fa01314220fbdc8d133db5a8e4bdcbe7d5985fbb559fab840876c28ae1b8",
+      "short": 0.3697712717291858
+    },
+    "CL_dial": {
+      "book": "CL",
+      "ceiling": 3.0,
+      "gross": 0.528485211983535,
+      "long": 0.288485211983535,
+      "rule": "dial",
+      "sha256": "d2a22ff15887219a6c59099bae0f0aeadcae8ed54e552a5edcaf77122d29fe07",
+      "short": 0.24
+    },
+    "CL_guard": {
+      "book": "CL",
+      "ceiling": 1.0,
+      "gross": 0.6851398140783722,
+      "long": 0.41640239413326696,
+      "rule": "guard",
+      "sha256": "a2f14c6e388f28eb4121951ed02e994fb3b3acb9ea93e1bc7f4364da4159898e",
+      "short": 0.2687374199451052
+    },
+    "CL_guard2": {
+      "book": "CL",
+      "ceiling": 1.0,
+      "gross": 0.8644738973477812,
+      "long": 0.5644738973477813,
+      "rule": "guard2",
+      "sha256": "5a36871f0056560664f456d83bf0d98aa63b43e5f7ed051bc347033397e226eb",
+      "short": 0.2999999999999999
+    },
+    "CL_long150": {
+      "book": "CL",
+      "ceiling": 1.5,
+      "gross": 0.6727278179753026,
+      "long": 0.43272781797530246,
+      "rule": "long150",
+      "sha256": "8e52fc8f0d344cde7de13f3ea2de069a33adbf7074ef075e31129ebdd7eceb1e",
+      "short": 0.24
+    },
+    "CL_short150": {
+      "book": "CL",
+      "ceiling": 1.5,
+      "gross": 0.648485211983535,
+      "long": 0.288485211983535,
+      "rule": "short150",
+      "sha256": "646a42887e4b5599bdd2c460da7139715270877855de9271ecc32726f631594d",
+      "short": 0.3600000000000001
+    },
+    "CL_strong": {
+      "book": "CL",
+      "ceiling": 2.0,
+      "gross": 0.7772230326802586,
+      "long": 0.4222733528998376,
+      "rule": "strong",
+      "sha256": "c127e357d1c864cfd3d19759cb35b61df2f6ed95d6502096c9fb177357080c6a",
+      "short": 0.3549496797804209
+    },
+    "CL_u150": {
+      "book": "CL",
+      "ceiling": 1.0,
+      "gross": 0.7927278179753025,
+      "long": 0.43272781797530246,
+      "rule": "u150",
+      "sha256": "74b50f038aa692c9416824ca454ea04ef39bfbc611a40d066d13c8357e0ef3ec",
+      "short": 0.3600000000000001
+    },
+    "CL_u200": {
+      "book": "CL",
+      "ceiling": 1.0,
+      "gross": 1.05697042396707,
+      "long": 0.57697042396707,
+      "rule": "u200",
+      "sha256": "a2553dec6ac6585bebb37d217089a5781d4946a448290dfbe69b1e0eb0cac0f5",
+      "short": 0.48
+    },
+    "CL_u300": {
+      "book": "CL",
+      "ceiling": 1.0,
+      "gross": 1.585455635950605,
+      "long": 0.8654556359506049,
+      "rule": "u300",
+      "sha256": "192e8b153ba8b5bc2932e0c90f59a0e9e054172d980796271471b77a1c4b6743",
+      "short": 0.7200000000000002
+    },
+    "CL_weak": {
+      "book": "CL",
+      "ceiling": 2.0,
+      "gross": 0.8082326032703467,
+      "long": 0.44318228305076746,
+      "rule": "weak",
+      "sha256": "89f6cf2694cb1f4a4eaf393c4f25b0c09aa99458a8e8a21d6069fb111cf3f923",
+      "short": 0.36505032021957917
+    },
+    "CL_x075": {
+      "book": "CL",
+      "ceiling": 1.0,
+      "gross": 0.3963639089876512,
+      "long": 0.21636390898765123,
+      "rule": "x075",
+      "sha256": "9083ada14019cbe9510414dae1d3d9b99f9590f64582f01fe1a17f2b6656c8d2",
+      "short": 0.18000000000000005
+    },
+    "CL_x125": {
+      "book": "CL",
+      "ceiling": 1.25,
+      "gross": 0.6606065149794188,
+      "long": 0.36060651497941876,
+      "rule": "x125",
+      "sha256": "c695ae67e6316724d48b5e1c1d25f84a56cabaddb459f8ad83e08f6350d9cd35",
+      "short": 0.30000000000000004
+    },
+    "CL_x150": {
+      "book": "CL",
+      "ceiling": 1.5,
+      "gross": 0.7927278179753025,
+      "long": 0.43272781797530246,
+      "rule": "x150",
+      "sha256": "74b50f038aa692c9416824ca454ea04ef39bfbc611a40d066d13c8357e0ef3ec",
+      "short": 0.3600000000000001
+    },
+    "CL_x200": {
+      "book": "CL",
+      "ceiling": 2.0,
+      "gross": 1.05697042396707,
+      "long": 0.57697042396707,
+      "rule": "x200",
+      "sha256": "a2553dec6ac6585bebb37d217089a5781d4946a448290dfbe69b1e0eb0cac0f5",
+      "short": 0.48
+    },
+    "CL_x300": {
+      "book": "CL",
+      "ceiling": 3.0,
+      "gross": 1.585455635950605,
+      "long": 0.8654556359506049,
+      "rule": "x300",
+      "sha256": "192e8b153ba8b5bc2932e0c90f59a0e9e054172d980796271471b77a1c4b6743",
+      "short": 0.7200000000000002
+    },
+    "CL_x500": {
+      "book": "CL",
+      "ceiling": 5.0,
+      "gross": 2.642426059917675,
+      "long": 1.442426059917675,
+      "rule": "x500",
+      "sha256": "e0ff5ce8f595453e7ef4542d7ad2159f2e773d48542a6109ef28776859f1816b",
+      "short": 1.2000000000000002
+    },
+    "C_base": {
+      "book": "C",
+      "ceiling": 1.0,
+      "gross": 0.5729573919443054,
+      "long": 0.2729573919443053,
+      "rule": "base",
+      "sha256": "efc7fb6e974b70ebdb8fd283f2b14071ad719512167625f12dd674330c888460",
+      "short": 0.30000000000000004
+    },
+    "C_calm": {
+      "book": "C",
+      "ceiling": 2.0,
+      "gross": 0.8814242133555333,
+      "long": 0.41921012369405114,
+      "rule": "calm",
+      "sha256": "b48e1069a94d02ed3f1f5fe258aa04503ad6d1cb0aa3ae20f3fc6f49e0820939",
+      "short": 0.4622140896614822
+    },
+    "C_dial": {
+      "book": "C",
+      "ceiling": 3.0,
+      "gross": 0.5729573919443054,
+      "long": 0.2729573919443053,
+      "rule": "dial",
+      "sha256": "efc7fb6e974b70ebdb8fd283f2b14071ad719512167625f12dd674330c888460",
+      "short": 0.30000000000000004
+    },
+    "C_guard": {
+      "book": "C",
+      "ceiling": 1.0,
+      "gross": 0.6664190742866181,
+      "long": 0.3664190742866182,
+      "rule": "guard",
+      "sha256": "872f6b7c9a88fb3131a5004be1d61e5f4ea6a17a176e83eb020dd2b349ccc6bd",
+      "short": 0.29999999999999993
+    },
+    "C_guard2": {
+      "book": "C",
+      "ceiling": 1.0,
+      "gross": 0.774893507816422,
+      "long": 0.47489350781642203,
+      "rule": "guard2",
+      "sha256": "4a6668de8df72f2a8a83ceae03e5bf480b372cf3c0474de83dd29356f276e9bd",
+      "short": 0.29999999999999993
+    },
+    "C_long150": {
+      "book": "C",
+      "ceiling": 1.5,
+      "gross": 0.7094360879164581,
+      "long": 0.40943608791645797,
+      "rule": "long150",
+      "sha256": "c1d67206147f7c4dba497b6485bedf72033d007d603e940046005ed981590fd2",
+      "short": 0.30000000000000004
+    },
+    "C_short150": {
+      "book": "C",
+      "ceiling": 1.5,
+      "gross": 0.7229573919443053,
+      "long": 0.2729573919443053,
+      "rule": "short150",
+      "sha256": "155fa807b5fc12d5615bd121663c923cabcf3d536204fe4606b4e10d88751177",
+      "short": 0.4500000000000001
+    },
+    "C_strong": {
+      "book": "C",
+      "ceiling": 2.0,
+      "gross": 0.8437674721204321,
+      "long": 0.4000803723949062,
+      "rule": "strong",
+      "sha256": "4670708b5688b7dc441f50683e1ab13541d7c1858a71b63800526cda96e04b8d",
+      "short": 0.4436870997255261
+    },
+    "C_u150": {
+      "book": "C",
+      "ceiling": 1.0,
+      "gross": 0.8594360879164581,
+      "long": 0.40943608791645797,
+      "rule": "u150",
+      "sha256": "c82f78623e9d3b482c449c2e68c6435c9dfbceb80114635e3f8ec27001e3dedb",
+      "short": 0.4500000000000001
+    },
+    "C_u200": {
+      "book": "C",
+      "ceiling": 1.0,
+      "gross": 1.1459147838886108,
+      "long": 0.5459147838886106,
+      "rule": "u200",
+      "sha256": "e18fcc43e960b1bb41b5f5ff3fcd343259b1ffb6f3e3e88fea0c1f356776d189",
+      "short": 0.6000000000000001
+    },
+    "C_u300": {
+      "book": "C",
+      "ceiling": 1.0,
+      "gross": 1.7188721758329162,
+      "long": 0.8188721758329159,
+      "rule": "u300",
+      "sha256": "3dbdf2b9485a5f4e02ba7d7d38eae2b5cac7a9ed972f15e9d83d85e3ae6801c0",
+      "short": 0.9000000000000002
+    },
+    "C_weak": {
+      "book": "C",
+      "ceiling": 2.0,
+      "gross": 0.8751047037124835,
+      "long": 0.41879180343800976,
+      "rule": "weak",
+      "sha256": "552c0cddcdc119d80bf802de2862f5005a71219722a01b05a97b1e6ec9e75b96",
+      "short": 0.45631290027447396
+    },
+    "C_x075": {
+      "book": "C",
+      "ceiling": 1.0,
+      "gross": 0.42971804395822905,
+      "long": 0.20471804395822898,
+      "rule": "x075",
+      "sha256": "2363ab3eec71e00a24da9278bb852a7f59c6178221582e4cbcc854e127a670f5",
+      "short": 0.22500000000000006
+    },
+    "C_x125": {
+      "book": "C",
+      "ceiling": 1.25,
+      "gross": 0.7161967399303816,
+      "long": 0.34119673993038163,
+      "rule": "x125",
+      "sha256": "cfdfbd9241d34c7166fe56b1c7a6967d1eebe2fed4b93b70f63ccadaec3c3574",
+      "short": 0.375
+    },
+    "C_x150": {
+      "book": "C",
+      "ceiling": 1.5,
+      "gross": 0.8594360879164581,
+      "long": 0.40943608791645797,
+      "rule": "x150",
+      "sha256": "c82f78623e9d3b482c449c2e68c6435c9dfbceb80114635e3f8ec27001e3dedb",
+      "short": 0.4500000000000001
+    },
+    "C_x200": {
+      "book": "C",
+      "ceiling": 2.0,
+      "gross": 1.1459147838886108,
+      "long": 0.5459147838886106,
+      "rule": "x200",
+      "sha256": "e18fcc43e960b1bb41b5f5ff3fcd343259b1ffb6f3e3e88fea0c1f356776d189",
+      "short": 0.6000000000000001
+    },
+    "C_x300": {
+      "book": "C",
+      "ceiling": 3.0,
+      "gross": 1.7188721758329162,
+      "long": 0.8188721758329159,
+      "rule": "x300",
+      "sha256": "3dbdf2b9485a5f4e02ba7d7d38eae2b5cac7a9ed972f15e9d83d85e3ae6801c0",
+      "short": 0.9000000000000002
+    },
+    "C_x500": {
+      "book": "C",
+      "ceiling": 5.0,
+      "gross": 2.8647869597215263,
+      "long": 1.3647869597215265,
+      "rule": "x500",
+      "sha256": "3c2bf9f2849ec62cad7b8b71fb1e2c4238d667f366a8bc6d9648d7e5640a0d07",
+      "short": 1.5
+    },
+    "E_base": {
+      "book": "E",
+      "ceiling": 1.0,
+      "gross": 0.5720941009636947,
+      "long": 0.2720941009636947,
+      "rule": "base",
+      "sha256": "241ad97ac58d43f45a97443e3bb3660f6a0e01676a6953e7e9762fafe1368a33",
+      "short": 0.3
+    },
+    "E_calm": {
+      "book": "E",
+      "ceiling": 2.0,
+      "gross": 0.8799531038991051,
+      "long": 0.4177390142376228,
+      "rule": "calm",
+      "sha256": "25934d2f514793cb98b1dae45e7c3e7184874bd74c7480c816a20f2b6d13997d",
+      "short": 0.4622140896614822
+    },
+    "E_dial": {
+      "book": "E",
+      "ceiling": 3.0,
+      "gross": 0.5720941009636947,
+      "long": 0.2720941009636947,
+      "rule": "dial",
+      "sha256": "241ad97ac58d43f45a97443e3bb3660f6a0e01676a6953e7e9762fafe1368a33",
+      "short": 0.3
+    },
+    "E_guard": {
+      "book": "E",
+      "ceiling": 1.0,
+      "gross": 0.6661341994943358,
+      "long": 0.3661341994943357,
+      "rule": "guard",
+      "sha256": "4cfba35e1c8c118ec07fd4a28ab9cad14c3c93d5b56bfda17fb484e96ca6a5b6",
+      "short": 0.3
+    },
+    "E_guard2": {
+      "book": "E",
+      "ceiling": 1.0,
+      "gross": 0.773000594938746,
+      "long": 0.47300059493874586,
+      "rule": "guard2",
+      "sha256": "651da787c075449aff5f3cfdc4864817e1935af4ac9b56dd62f6a0318d5f6e9c",
+      "short": 0.3
+    },
+    "E_long150": {
+      "book": "E",
+      "ceiling": 1.5,
+      "gross": 0.7081411514455421,
+      "long": 0.408141151445542,
+      "rule": "long150",
+      "sha256": "c17e60afe2fa58094e858dd1f9c675278ff620d99ab2cf9c89f4fc221f9a06bf",
+      "short": 0.3
+    },
+    "E_short150": {
+      "book": "E",
+      "ceiling": 1.5,
+      "gross": 0.7220941009636946,
+      "long": 0.2720941009636947,
+      "rule": "short150",
+      "sha256": "33c9b1155b211dd2c178cfde1a13c0207f5670dca0262efa079166fabb835b8c",
+      "short": 0.4500000000000001
+    },
+    "E_strong": {
+      "book": "E",
+      "ceiling": 2.0,
+      "gross": 0.8436600891706187,
+      "long": 0.3995612785576269,
+      "rule": "strong",
+      "sha256": "c60898ebe8eecab02933fbcdad0e1e38220f1d6af097af973474231c73f4eeef",
+      "short": 0.44409881061299167
+    },
+    "E_u150": {
+      "book": "E",
+      "ceiling": 1.0,
+      "gross": 0.858141151445542,
+      "long": 0.408141151445542,
+      "rule": "u150",
+      "sha256": "990b4b4347201fccec187a57736e4ec6b8bdbd3800f924c5a20a6501ee084a08",
+      "short": 0.4500000000000001
+    },
+    "E_u200": {
+      "book": "E",
+      "ceiling": 1.0,
+      "gross": 1.1441882019273895,
+      "long": 0.5441882019273894,
+      "rule": "u200",
+      "sha256": "a08b3b048581c23a8759ce8c8475b6af32976a6182472b7af7823609c22a7b58",
+      "short": 0.6
+    },
+    "E_u300": {
+      "book": "E",
+      "ceiling": 1.0,
+      "gross": 1.716282302891084,
+      "long": 0.816282302891084,
+      "rule": "u300",
+      "sha256": "b964bf64c6f91113c1a419710481e3de1dff3f176c7bfd1a51d470a65505010b",
+      "short": 0.9000000000000002
+    },
+    "E_weak": {
+      "book": "E",
+      "ceiling": 2.0,
+      "gross": 0.8726222137204654,
+      "long": 0.4167210243334571,
+      "rule": "weak",
+      "sha256": "2c30f60e82b5011272cb58eb8c365976cc59c22685c724c6a70c95dce846d613",
+      "short": 0.4559011893870082
+    },
+    "E_x075": {
+      "book": "E",
+      "ceiling": 1.0,
+      "gross": 0.429070575722771,
+      "long": 0.204070575722771,
+      "rule": "x075",
+      "sha256": "56916e4adbb755a39848815d337c8bb66fd72c60cfcf3d71e7a9c951e1142f78",
+      "short": 0.22500000000000006
+    },
+    "E_x125": {
+      "book": "E",
+      "ceiling": 1.25,
+      "gross": 0.7151176262046184,
+      "long": 0.3401176262046183,
+      "rule": "x125",
+      "sha256": "2c96d96b3b097c661ecc38b35e0addbcda01d435baa283998a68a4cd7b43d6cd",
+      "short": 0.375
+    },
+    "E_x150": {
+      "book": "E",
+      "ceiling": 1.5,
+      "gross": 0.858141151445542,
+      "long": 0.408141151445542,
+      "rule": "x150",
+      "sha256": "990b4b4347201fccec187a57736e4ec6b8bdbd3800f924c5a20a6501ee084a08",
+      "short": 0.4500000000000001
+    },
+    "E_x200": {
+      "book": "E",
+      "ceiling": 2.0,
+      "gross": 1.1441882019273895,
+      "long": 0.5441882019273894,
+      "rule": "x200",
+      "sha256": "a08b3b048581c23a8759ce8c8475b6af32976a6182472b7af7823609c22a7b58",
+      "short": 0.6
+    },
+    "E_x300": {
+      "book": "E",
+      "ceiling": 3.0,
+      "gross": 1.716282302891084,
+      "long": 0.816282302891084,
+      "rule": "x300",
+      "sha256": "b964bf64c6f91113c1a419710481e3de1dff3f176c7bfd1a51d470a65505010b",
+      "short": 0.9000000000000002
+    },
+    "E_x500": {
+      "book": "E",
+      "ceiling": 5.0,
+      "gross": 2.8604705048184735,
+      "long": 1.360470504818473,
+      "rule": "x500",
+      "sha256": "718b0583d4d612327a709c136fda713b5e58834c9fb08f8617d7327e8a122ef6",
+      "short": 1.5
+    },
+    "F_base": {
+      "book": "F",
+      "ceiling": 1.0,
+      "gross": 0.6100664875637476,
+      "long": 0.35059649214045374,
+      "rule": "base",
+      "sha256": "8ed83f77902ac999e74dd4a14527ff8d1518f899ce33728d7e54c98a6d5d9dea",
+      "short": 0.25946999542329385
+    },
+    "F_calm": {
+      "book": "F",
+      "ceiling": 2.0,
+      "gross": 0.9498935803622821,
+      "long": 0.5451569429937764,
+      "rule": "calm",
+      "sha256": "b3dc7673256b5e03f1978f24adcdb1174969aa5a2153e03d714633090d09f6da",
+      "short": 0.40473663736850596
+    },
+    "F_dial": {
+      "book": "F",
+      "ceiling": 3.0,
+      "gross": 0.6100664875637476,
+      "long": 0.35059649214045374,
+      "rule": "dial",
+      "sha256": "8ed83f77902ac999e74dd4a14527ff8d1518f899ce33728d7e54c98a6d5d9dea",
+      "short": 0.25946999542329385
+    },
+    "F_guard": {
+      "book": "F",
+      "ceiling": 1.0,
+      "gross": 0.6010744110686583,
+      "long": 0.41493476023410014,
+      "rule": "guard",
+      "sha256": "bdeb585df29950a8732734fccdd709ca228061dd91aea509da509f6df4ba7991",
+      "short": 0.1861396508345582
+    },
+    "F_guard2": {
+      "book": "F",
+      "ceiling": 1.0,
+      "gross": 0.6940262173474668,
+      "long": 0.4919975723180173,
+      "rule": "guard2",
+      "sha256": "00e91010ac7e6ccb591c38f0e831df3a7168fcf45a71fdbe301a108f27154f9d",
+      "short": 0.20202864502944942
+    },
+    "F_long150": {
+      "book": "F",
+      "ceiling": 1.5,
+      "gross": 0.7853647336339745,
+      "long": 0.5258947382106807,
+      "rule": "long150",
+      "sha256": "df5242532fd3234bad87015b8bb10edba0780b5dda045af099532a96ca4da4fb",
+      "short": 0.25946999542329385
+    },
+    "F_short150": {
+      "book": "F",
+      "ceiling": 1.5,
+      "gross": 0.7398014852753944,
+      "long": 0.35059649214045374,
+      "rule": "short150",
+      "sha256": "384965e5ea6988d1aecc497732e6f4daa42bf94b66298e43da92dee880aba979",
+      "short": 0.38920499313494067
+    },
+    "F_strong": {
+      "book": "F",
+      "ceiling": 2.0,
+      "gross": 0.9541303086451759,
+      "long": 0.5474811366843774,
+      "rule": "strong",
+      "sha256": "08b0b2ff7faec1a830e276ad2c2aba0272acf900b24a76131db0d3053a1f2ba7",
+      "short": 0.40664917196079853
+    },
+    "F_u150": {
+      "book": "F",
+      "ceiling": 1.0,
+      "gross": 0.9150997313456214,
+      "long": 0.5258947382106807,
+      "rule": "u150",
+      "sha256": "74e99e3a3e23acbe3eabfdb7cc8750cfcecccf45d90ff39862249007e086d692",
+      "short": 0.38920499313494067
+    },
+    "F_u200": {
+      "book": "F",
+      "ceiling": 1.0,
+      "gross": 1.2201329751274952,
+      "long": 0.7011929842809075,
+      "rule": "u200",
+      "sha256": "73c8ef1345eb2785c7b1e069d14d11fb9a553d31dfdf6f1a4f800933945a5ab3",
+      "short": 0.5189399908465877
+    },
+    "F_u300": {
+      "book": "F",
+      "ceiling": 1.0,
+      "gross": 1.8301994626912428,
+      "long": 1.0517894764213613,
+      "rule": "u300",
+      "sha256": "0b8b898885deb5fcaf3e566f6252bfc26afb5e4cc3a3d708c0428512f29b00dd",
+      "short": 0.7784099862698813
+    },
+    "F_weak": {
+      "book": "F",
+      "ceiling": 2.0,
+      "gross": 0.8760691540460667,
+      "long": 0.5043083397369839,
+      "rule": "weak",
+      "sha256": "97c2857ee788efdef7a404893ca545dddd1c70c8a370053ae439da3964fa6264",
+      "short": 0.37176081430908287
+    },
+    "F_x075": {
+      "book": "F",
+      "ceiling": 1.0,
+      "gross": 0.4575498656728107,
+      "long": 0.26294736910534033,
+      "rule": "x075",
+      "sha256": "93c057dec9aa81f8d5c3d993c85e3f41a5b4bf1d56155bbb5ffb93278f4bb6c5",
+      "short": 0.19460249656747033
+    },
+    "F_x125": {
+      "book": "F",
+      "ceiling": 1.25,
+      "gross": 0.7625831094546844,
+      "long": 0.4382456151755672,
+      "rule": "x125",
+      "sha256": "b42c81536caeb4f3b7d97cdbe70debca0b273bc8b3e75f89eab89a112d6b83a6",
+      "short": 0.32433749427911723
+    },
+    "F_x150": {
+      "book": "F",
+      "ceiling": 1.5,
+      "gross": 0.9150997313456214,
+      "long": 0.5258947382106807,
+      "rule": "x150",
+      "sha256": "74e99e3a3e23acbe3eabfdb7cc8750cfcecccf45d90ff39862249007e086d692",
+      "short": 0.38920499313494067
+    },
+    "F_x200": {
+      "book": "F",
+      "ceiling": 2.0,
+      "gross": 1.2201329751274952,
+      "long": 0.7011929842809075,
+      "rule": "x200",
+      "sha256": "73c8ef1345eb2785c7b1e069d14d11fb9a553d31dfdf6f1a4f800933945a5ab3",
+      "short": 0.5189399908465877
+    },
+    "F_x300": {
+      "book": "F",
+      "ceiling": 3.0,
+      "gross": 1.8301994626912428,
+      "long": 1.0517894764213613,
+      "rule": "x300",
+      "sha256": "0b8b898885deb5fcaf3e566f6252bfc26afb5e4cc3a3d708c0428512f29b00dd",
+      "short": 0.7784099862698813
+    },
+    "F_x500": {
+      "book": "F",
+      "ceiling": 5.0,
+      "gross": 3.0503324378187378,
+      "long": 1.7529824607022688,
+      "rule": "x500",
+      "sha256": "a8db109bdfe286d510114fcf4a35c8e54abd119e2af8737b1bf8f5fa03cae303",
+      "short": 1.297349977116469
+    },
+    "L_base": {
+      "book": "L",
+      "ceiling": 1.0,
+      "gross": 0.35059649214045374,
+      "long": 0.35059649214045374,
+      "rule": "base",
+      "sha256": "087040af6ac6deec2eef2a16bede402f3104985895d3b8afd66e1c2fae83c248",
+      "short": -0.0
+    },
+    "L_calm": {
+      "book": "L",
+      "ceiling": 2.0,
+      "gross": 0.5451569429937764,
+      "long": 0.5451569429937764,
+      "rule": "calm",
+      "sha256": "571f4a727d3b9cf45b19b944901d296c338c6344facac0bd6045447bd1843adf",
+      "short": -0.0
+    },
+    "L_dial": {
+      "book": "L",
+      "ceiling": 3.0,
+      "gross": 0.35059649214045374,
+      "long": 0.35059649214045374,
+      "rule": "dial",
+      "sha256": "087040af6ac6deec2eef2a16bede402f3104985895d3b8afd66e1c2fae83c248",
+      "short": -0.0
+    },
+    "L_guard": {
+      "book": "L",
+      "ceiling": 1.0,
+      "gross": 0.41493476023410014,
+      "long": 0.41493476023410014,
+      "rule": "guard",
+      "sha256": "2c473391b0f659ca5e10fe0ad661f1a52db755db163540251233f4936c9a133f",
+      "short": -0.0
+    },
+    "L_guard2": {
+      "book": "L",
+      "ceiling": 1.0,
+      "gross": 0.4919975723180173,
+      "long": 0.4919975723180173,
+      "rule": "guard2",
+      "sha256": "a7d811fb1fd84abd38faa627437a7a03eaa6b77c73bcab7152e07efdb8858e03",
+      "short": -0.0
+    },
+    "L_strong": {
+      "book": "L",
+      "ceiling": 2.0,
+      "gross": 0.5474811366843774,
+      "long": 0.5474811366843774,
+      "rule": "strong",
+      "sha256": "ac812b226eb10e42a0db624e6303d5b5e8e3eecb22d17dfbc276bdc97aa3a6e1",
+      "short": -0.0
+    },
+    "L_u150": {
+      "book": "L",
+      "ceiling": 1.0,
+      "gross": 0.5258947382106807,
+      "long": 0.5258947382106807,
+      "rule": "u150",
+      "sha256": "0f6908d6fd4dc7dd827a558a3c311efe4770a81b7dd84fdf2b0e972ab5174faa",
+      "short": -0.0
+    },
+    "L_u200": {
+      "book": "L",
+      "ceiling": 1.0,
+      "gross": 0.7011929842809075,
+      "long": 0.7011929842809075,
+      "rule": "u200",
+      "sha256": "98651afe9bde462541bee38aaf7aa0b80d7539356518162b4141e32a26ac5140",
+      "short": -0.0
+    },
+    "L_u300": {
+      "book": "L",
+      "ceiling": 1.0,
+      "gross": 1.0517894764213613,
+      "long": 1.0517894764213613,
+      "rule": "u300",
+      "sha256": "56441230fa5a986562e5f3ab1e6209b75bd739d36b7b5756b2ccbd29a09ab0b7",
+      "short": -0.0
+    },
+    "L_weak": {
+      "book": "L",
+      "ceiling": 2.0,
+      "gross": 0.5043083397369837,
+      "long": 0.5043083397369837,
+      "rule": "weak",
+      "sha256": "3b3f463814cd4fe95259bbea0f505bbe5564d2dbd367bc9651c63478b2b13a3d",
+      "short": -0.0
+    },
+    "L_x075": {
+      "book": "L",
+      "ceiling": 1.0,
+      "gross": 0.26294736910534033,
+      "long": 0.26294736910534033,
+      "rule": "x075",
+      "sha256": "52a6d4f2252fb2f0863e288b03dd94ccdffdecad5417f4432805e5831963a751",
+      "short": -0.0
+    },
+    "L_x125": {
+      "book": "L",
+      "ceiling": 1.25,
+      "gross": 0.43824561517556715,
+      "long": 0.43824561517556715,
+      "rule": "x125",
+      "sha256": "aa0f263ef3951d2c739e749777c2bac56e7535238919fdfe722c5c7d362ef24f",
+      "short": -0.0
+    },
+    "L_x150": {
+      "book": "L",
+      "ceiling": 1.5,
+      "gross": 0.5258947382106807,
+      "long": 0.5258947382106807,
+      "rule": "x150",
+      "sha256": "0f6908d6fd4dc7dd827a558a3c311efe4770a81b7dd84fdf2b0e972ab5174faa",
+      "short": -0.0
+    },
+    "L_x200": {
+      "book": "L",
+      "ceiling": 2.0,
+      "gross": 0.7011929842809075,
+      "long": 0.7011929842809075,
+      "rule": "x200",
+      "sha256": "98651afe9bde462541bee38aaf7aa0b80d7539356518162b4141e32a26ac5140",
+      "short": -0.0
+    },
+    "L_x300": {
+      "book": "L",
+      "ceiling": 3.0,
+      "gross": 1.0517894764213613,
+      "long": 1.0517894764213613,
+      "rule": "x300",
+      "sha256": "56441230fa5a986562e5f3ab1e6209b75bd739d36b7b5756b2ccbd29a09ab0b7",
+      "short": -0.0
+    },
+    "L_x500": {
+      "book": "L",
+      "ceiling": 5.0,
+      "gross": 1.7529824607022686,
+      "long": 1.7529824607022686,
+      "rule": "x500",
+      "sha256": "df695570d2649b36bf5b7d7aa44e9d9c335ff86bec03a5c107e88b2ffce36790",
+      "short": -0.0
+    }
+  }
+}
