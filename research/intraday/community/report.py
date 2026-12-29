@@ -429,6 +429,27 @@ def latency(preview):
     return dict(bars=early, costs=costs)
 
 
+def received_accounts(preview):
+    if preview and not (T / "observed_performance.csv.gz").exists():
+        return []
+    key = ("symbol", "rule", "scenario")
+    paths = {}
+    for r in read("observed_performance"):
+        fields = "signals extra lost blocked under_min no_book invalid too_thin partial trades incomplete gross funding fee execution net"
+        k = tuple(r[c] for c in key)
+        assert k not in paths
+        paths[k] = dict(zip(key, k, strict=True)) | convert(r, fields) | {"ledger": []}
+    assert len(paths) == 11 * 4 * 8
+    for r in read("observed_trades"):
+        k = tuple(r[c] for c in key)
+        fields = (
+            "decision known send entry exit side units want fee funding before after"
+        )
+        paths[k]["ledger"].append(dict(reason=r["reason"], **convert(r, fields)))
+    assert all(len(p["ledger"]) == p["trades"] for p in paths.values())
+    return list(paths.values())
+
+
 def provenance():
     source = {}
     for r in read("strategy_index"):
@@ -788,6 +809,7 @@ def render(preview=False):
         continuity=continuation(),
         transfer=follower(),
         latency=latency(preview),
+        received=received_accounts(preview),
         clocks=fast_windows(),
         force=events(),
         tests=execution_panels(preview),

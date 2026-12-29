@@ -277,6 +277,21 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div id="timingTable" class="scroll" role="region" tabindex="0" aria-label="同时点订单的速度差异"></div>
 <div class="caption">12:00 起每分钟独立试算，名义 150 USDT，持有 15 分钟。避开资金结算，按当时的对手报价和每边 5 bp 佣金计算。净收益列为可定价交易的单笔平均值。方向分歧以两种方案均发出信号为分母。最后两列只比较与 2 秒方案方向相同且都可定价的交易，正值表示改善。60、120 秒直接沿用 2 秒时的信号。事件会重叠，无法将单笔均值相加视作账户收益。这一天只说明该观察点当时的情况。</div>
 </div>
+<div id="receivedBox" hidden>
+<p style="margin:18px 0 12px">如果用同一批现场行情跑社区策略，送单速度能否改变结果？2026 年 12 月 29 日 14:45 起接收决策，16:46 UTC 截止，留出时间平仓到 21:00。首选观察为 ETH 纽约开盘突破。每个合约、每种规则和每种情景均独立从 1,000 USDT 开始。</p>
+<div class="box">
+<div class="controls">
+<label>现场规则<select id="receivedRule"></select></label>
+<label>交易假设<select id="receivedCase"></select></label>
+</div>
+<div class="scroll" id="receivedGrid" tabindex="0" role="region" aria-label="按现场接收的行情回放"></div>
+<div class="caption">基准在正式收线消息抵达后送单，到场用时 100 毫秒，按五档显示量的一半试算，可部分成交。每边 5 bp 佣金，资金费按实际结算。提前版等 0.5 秒，官方数据未到就用本机已收到的聚合成交。增减信号、净额差均相对基准。价差已计入价格损益。样本仅有一个交易日，各行不能相加。</div>
+<div class="controls"><label>查看往返记录<select id="receivedAsset"></select></label></div>
+<div class="scroll" id="receivedLedger" tabindex="0" role="region" aria-label="收线、获知、入场和退出先后顺序"></div>
+<div class="caption">时间均为 UTC。收线后等待指计划收线到本机可用信号的间隔。成交比例按本次计划下单量计算。每笔净额已扣额外成交差、佣金，包含资金费。公开行情回放无法给出真实订单回报。</div>
+</div>
+</div>
+
 </section>
 
 <section id="sample">
@@ -707,6 +722,42 @@ function livePanel(){
  changes(["timingRule","timingWhen","timingLag","timingDepth"],book);book();
 }
 livePanel();
+
+function receivedPanel(){
+ if(!D.received.length)return;
+ $("receivedBox").hidden=false;
+ const modes={standard:"基准 · 收到后送单",early:"0.5 秒混合",wait2:"至少等 2 秒",wait60:"至少等 60 秒",wait120:"至少等 120 秒",route500:"单程 500 毫秒",full:"全部显示量",plus_one:"每边再扣 1 bp"};
+ const reasons={stop:"止损",target:"止盈",time:"时限",indicator:"指标",beyond:"入场已越界"};
+ const areas=[...new Set(D.received.map(r=>r.symbol))];
+ const short=s=>s.slice(0,-4);
+ const money=n=>signed(n,a=>num(a,3));
+ const hms=n=>new Date(n).toISOString().slice(11,23);
+ options("receivedAsset",Object.fromEntries(areas.map(s=>[s,short(s)])),"ETHUSDT");
+ options("receivedRule",Object.fromEntries(["NY_ORB","RECLAIM","SPIKE","SCALP"].map(r=>[r,D.rules[r]])),"NY_ORB");
+ options("receivedCase",modes,"standard");
+ function drawLedger(){
+  const p=D.received.find(x=>x.rule===v("receivedRule")&&x.scenario===v("receivedCase")&&x.symbol===v("receivedAsset"));
+  const grid=$("receivedLedger");
+  if(!p.trades){
+   grid.innerHTML='<div class="caption">'+(p.incomplete?"退出未完成":p.signals?"有信号，未发生完整往返":"没有入场信号")+'</div>';return;
+  }
+  grid.innerHTML=rows(["收线","获知用时","发单","到场成交","方向","成交比例","平仓","退出原因","净额"],p.ledger.map(r=>row([
+   hms(r.decision).slice(0,5),num(r.known-r.decision,0)+" ms",hms(r.send),hms(r.entry),r.side>0?"多":"空",pct(Math.abs(r.units)/r.want,1),hms(r.exit),reasons[r.reason],money(r.after-r.before)
+  ])));
+ }
+ function drawCases(){
+  const series=D.received.filter(x=>x.rule===v("receivedRule"));
+  const regular=Object.fromEntries(series.filter(r=>r.scenario==="standard").map(r=>[r.symbol,r.net]));
+  $("receivedGrid").innerHTML=rows(["合约","信号","新增 / 减少","往返","部分入场","价格损益","资金费","佣金及额外成本","净额","净额差"],series.filter(r=>r.scenario===v("receivedCase")).map(r=>row([
+   "<b>"+short(r.symbol)+"</b>",r.signals,r.extra+" / "+r.lost,r.trades,r.partial,money(r.gross),money(r.funding),num(r.fee+r.execution,3),r.incomplete?"未平仓":money(r.net),r.incomplete||regular[r.symbol]==null?"—":money(r.net-regular[r.symbol])
+  ])));
+  drawLedger();
+ }
+ changes(["receivedRule","receivedCase"],drawCases);
+ changes(["receivedAsset"],drawLedger);
+ drawCases();
+}
+receivedPanel();
 
 function bboPanel(){
  const labels={standard:"逐秒成交 · 5 + 1 bp",fee_only:"逐秒成交 · 仅 5 bp",touch:"盘口 · 仅 5 bp",full:"盘口 · 全量",fresh:"盘口 · 一秒内",exclude_ties:"盘口 · 排除同毫秒",one_more:"盘口 · 5 + 1 bp",seven_more:"盘口 · 5 + 7 bp",four:"盘口 · 仅 4 bp",no_commission:"盘口 · 免佣",wait10:"盘口 · 等 10 秒",wait120:"盘口 · 等 120 秒"};
