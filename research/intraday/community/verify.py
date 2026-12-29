@@ -830,6 +830,250 @@ def observed():
     COUNT["tickets"] += sum(r["trades"] for r in totals.values())
 
 
+def public_costs(months=7):
+    sample = unique("public_participants", "asset period group")
+    follow = unique("public_follow", "asset next_month group")
+    roles = unique("public_role_costs", "asset period sample size role")
+    require(len(sample) == 2 * (months * 9 + 5), "participant panels")
+    require(len(follow) == 2 * 10 * months, "participant links")
+    for k, r in sample.items():
+        n = num(r, "n")
+        require(n >= num(r, "distinct") and n >= total(r, "positive negative"), k)
+        require(n >= num(r, "both_roles") >= num(r, "liquidation_flags"), k)
+        near(r["net"], total(r, "gross funding") - val(r, "fees"), k, 0.01)
+        near(r["volume"], total(r, "taker_volume maker_volume"), k, 0.01)
+        if n > 0:
+            near(r["share"], val(r, "positive") / n, k)
+            near(r["actual_fee_bp"], val(r, "fees") / val(r, "volume") * 1e4, k)
+        if k[-1] == "primary":
+            require(n == num(r, "flat") and num(r, "cycles") >= n * 10, k)
+            if k[1] == "pooled":
+                subs = [
+                    v
+                    for z, v in sample.items()
+                    if z[0] == k[0] and z[1] != "pooled" and z[2] == k[2]
+                ]
+                for col in (
+                    "n",
+                    "positive",
+                    "negative",
+                    "before_fees",
+                    "cycles",
+                    "liquidation_flags",
+                    "fees",
+                    "net",
+                ):
+                    near(r[col], math.fsum(val(x, col) for x in subs), k, 0.01)
+    for k, r in roles.items():
+        n = num(r, "observations")
+        require(n >= 20 and n >= num(r, "unique") and n >= num(r, "liquidated"), k)
+        require(num(r, "positive_0") == num(r, "positive_before_fee"), k)
+        require(
+            num(r, "realized_positive")
+            == num(r, "positive_before_fee")
+            - num(r, "fees_lost")
+            + num(r, "fees_saved"),
+            k,
+        )
+        vals = [num(r, "positive_" + label) for label in "0 1 2 4 4_5 5 6 8 12".split()]
+        require(
+            n >= max(vals) and min(vals) >= 0 and vals == sorted(vals, reverse=True), k
+        )
+        if k[2] == "intraday" and k[3] == "all" and k[4] == "all":
+            s = sample[k[0], k[1], "primary"]
+            for x, y in (
+                ("positive", "realized_positive"),
+                ("distinct", "unique"),
+                ("liquidation_flags", "liquidated"),
+                ("before_fees", "positive_before_fee"),
+                ("n", "observations"),
+                ("flat5_positive", "positive_5"),
+            ):
+                near(s[x], r[y], k)
+            near(s["net"], r["net"], k, 0.001)
+    for k, r in follow.items():
+        n = num(r, "n")
+        require(
+            n == total(r, "inconsistent assessed")
+            and num(r, "assessed") >= total(r, "positive negative"),
+            k,
+        )
+        if n:
+            near(num(r, "positive") / n, r["lower_unknowns_as_loss"], k)
+            near(total(r, "positive inconsistent") / n, r["upper_unknowns_as_win"], k)
+        if k[-1] == "all":
+            u, v = (follow[k[0], k[1], g] for g in ("winners", "others"))
+            for col in (
+                "n",
+                "assessed",
+                "active",
+                "retained",
+                "positive",
+                "negative",
+                "sum_next",
+            ):
+                near(r[col], val(u, col) + val(v, col), k, 0.01)
+            if k[1] != "pooled":
+                prior = "2026-%02d" % (int(k[1][-2:]) - 1)
+                m = sample[k[0], prior, "primary"]
+                near(r["n"], m["n"], k)
+                near(u["n"], m["positive"], k)
+    COUNT["public_groups"] += len(sample) + len(follow) + len(roles)
+
+
+def public_followup():
+    sample = unique("public_participants", "asset period group")
+    half = unique("public_half", "asset group")
+    for k, r in half.items():
+        n = num(r, "initial")
+        require(n >= 20 and n == total(r, "unknown verified"), k)
+        require(num(r, "verified") == total(r, "active stopped"), k)
+        require(n >= num(r, "positive") >= num(r, "both") >= num(r, "all_six"), k)
+        require(num(r, "active") >= num(r, "every_month") >= num(r, "all_six"), k)
+        near(r["total_net"], total(r, "gross funding") - val(r, "paid"), k, 0.01)
+        near(r["sign_low"], num(r, "positive") / n, k)
+        near(r["sign_high"], total(r, "positive unknown") / n, k)
+        if k[1] in ("all", "profit", "loss"):
+            col = {"all": "n", "profit": "positive", "loss": "negative"}[k[1]]
+            near(n, sample[k[0], "2026-01", "primary"][col], k)
+    for r in rows("public_continuity"):
+        if r["case"] == "registered":
+            require(0 <= val(r, "p_repeat") <= val(r, "holm") <= 1.00000001, r["case"])
+    COUNT["public_groups"] += len(half)
+
+
+def choices():
+    from datetime import timedelta
+
+    plan = unique("choice_plan", "month")
+    require(
+        len(plan) == 24 and min(plan) == ("2025-01",) and max(plan) == ("2026-12",),
+        "choice dates",
+    )
+    scores = unique("choice_scores", "month symbol rule")
+    compare = unique("choice_comparison", "month symbol rule")
+    summary = unique("choice_summary", "month")
+    seen = set()
+    for (tag,), p in plan.items():
+        when = date.fromisoformat(tag + "-01")
+        start, stop = when - timedelta(days=181), when - timedelta(days=1)
+        require(key(p, "train_start train_stop") == (str(start), str(stop)), tag)
+        eligible = []
+        for (t, sym, rule), r in scores.items():
+            if t != tag:
+                continue
+            require(
+                key(r, "train_start train_stop") == (str(start), str(stop))
+                and r["published"] < str(start),
+                tag,
+            )
+            if num(r, "trades") >= 10:
+                eligible.append((-val(r, "final"), sym, rule, num(r, "trades")))
+        eligible.sort()
+        require(len(eligible) == num(p, "eligible"), tag)
+        active = bool(eligible) and eligible[0][0] < -1000
+        if eligible:
+            near(p["best_final"], -eligible[0][0], tag)
+            require(num(p, "best_trades") == eligible[0][-1], tag)
+        require(
+            key(p, "symbol rule") == (eligible[0][1:3] if active else ("CASH", "CASH")),
+            tag,
+        )
+        if tag == "2026-12":
+            continue
+        a = summary[(tag,)]
+        n = math.ceil(len(eligible) / 5)
+        v = []
+        for i, (net, sym, rule, _) in enumerate(eligible):
+            k = (tag, sym, rule)
+            row = compare[k]
+            seen.add(k)
+            require(
+                num(row, "rank") == i + 1
+                and row["bucket"]
+                == (
+                    "first" if i < n else "last" if i >= len(eligible) - n else "middle"
+                ),
+                k,
+            )
+            near(val(row, "train_final"), -net, k)
+            v.append(val(row, "next_final"))
+        from statistics import median
+
+        require(num(a, "positive") == sum(x > 1000 for x in v), tag)
+        near(median(v), a["median"], tag)
+        near(math.fsum(v[:n]) / n, a["first_avg"], tag)
+        near(math.fsum(v[-n:]) / n, a["last_avg"], tag)
+    require(set(compare) == seen and len(summary) == 23, "choice eligible list")
+    COUNT["training"] += len(scores)
+    prior = {}
+    for prefix in ("choice", "choice_dec"):
+        if not include(prefix + "_performance"):
+            continue
+        months = unique(prefix + "_months", "period scenario month")
+        stats = unique(prefix + "_performance", "period scenario")
+        require(len(stats) == (6 if prefix == "choice" else 12), prefix)
+        days = unique(prefix + "_daily", "period scenario date")
+        records = unique(prefix + "_trades", "period scenario month ticket")
+        count = Counter()
+        inventory = Counter()
+        fills = Counter()
+        pnl_map = Counter()
+        for f in rows(prefix + "_fills"):
+            k = key(f, "period scenario month")
+            a = k + (f["trade"],)
+            require(a in records and num(f, "second") >= num(f, "request"), a)
+            qty = num(f, "lots") * 0.001
+            price, ref = val(f, "price"), val(f, "reference")
+            fee, slip = {"gross": (0, 0), "low_fee": (4.5, 0), "stress": (5, 7)}.get(
+                k[1], (5, 1)
+            )
+            near(price, ref * (1 + math.copysign(slip, qty) / 1e4), k)
+            near(val(f, "fee"), abs(price * qty) * fee / 1e4, k)
+            inventory[a] += num(f, "lots")
+            pnl_map[a] -= qty * price + val(f, "fee")
+            fills[k] += 1
+        require(not any(inventory.values()) and set(inventory) == set(records), prefix)
+        for k, r in records.items():
+            count[k[:3]] += 1
+            near(r["net"], pnl_map[k] - val(r, "paid") + val(r, "received"), k)
+            near(r["net"], val(r, "after") - val(r, "before"), k)
+            require(key(r, "symbol rule") == key(plan[(k[2],)], "symbol rule"), k)
+        for k, r in stats.items():
+            selected = sorted(t for t in months if t[:2] == k)
+            require(
+                len(selected) == num(r, "months") == (23 if k[0] == "late" else 1), k
+            )
+            cash = prior[k[1]] if k[0] == "continue" else 1000.0
+            near(r["start_nav"], cash, k)
+            for mk in selected:
+                a = months[mk]
+                near(a["start_nav"], cash, mk)
+                require(key(a, "symbol rule") == key(plan[(mk[2],)], "symbol rule"), mk)
+                require(
+                    count[mk] == num(a, "trades") and fills[mk] == num(a, "fills"), mk
+                )
+                nav = sorted(t for t in days if t[:2] == k and t[2][:7] == mk[2])
+                require(len(nav) == num(a, "days"), mk)
+                for dk in nav:
+                    d = days[dk]
+                    cash += val(d, "cash_delta")
+                    near(cash + val(d, "carry"), d["nav"], dk)
+                near(a["final"], cash, mk)
+                require(num(days[nav[-1]], "open") == 0, mk)
+                if a["symbol"] == "CASH":
+                    near(a["net"], 0, mk)
+                    require(not fills[mk], mk)
+            near(r["final"], cash, k)
+            near(r["net"], total(r, "gross funding") - total(r, "cost fee"), k)
+            near(r["net"], cash - val(r, "start_nav"), k)
+            near(r["stress"], max(val(months[t], "stress") for t in selected), k)
+            require(num(r, "days") == (699 if k[0] == "late" else 27), k)
+            if k[0] == "late":
+                prior[k[1]] = cash
+        COUNT.update(paths=len(stats), tickets=len(records), fills=sum(fills.values()))
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -979,8 +1223,14 @@ def main():
         if include("grid_performance"):
             grid_check()
         standard_groups()
+        if include("choice_performance"):
+            choices()
         if include("observed_performance"):
             observed()
+        if include("public_role_costs"):
+            public_costs()
+        if include("public_half"):
+            public_followup()
         if include("discount_usdt"):
             historical_fees()
         if include("touch_performance"):
