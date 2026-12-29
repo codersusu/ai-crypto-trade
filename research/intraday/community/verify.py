@@ -1191,6 +1191,116 @@ def cross_venue(samples=18000):
         COUNT["pair_paths"] += len(accounts)
 
 
+def speeds(kinds=3, raw=True):
+    cols = "asset hold lag period"
+    a = unique("first_results", cols)
+    b = unique("first_pairs", cols)
+    bands = unique("first_bounds", "asset hold lag block")
+    require(
+        a.keys() == b.keys() and len(a) == 30 * kinds and len(bands) == 20 * kinds,
+        "event panels",
+    )
+    for k, r in a.items():
+        p = b[k]
+        other = a[k[:2] + ("10", k[-1])]
+        near(r["signals"], total(r, "entered no_print thin"), k)
+        near(r["entered"], total(r, "roundtrip unresolved"), k)
+        near(r["roundtrip"], total(p, "both other_only"), k)
+        near(other["roundtrip"], total(p, "both main_only"), k)
+        if num(r, "roundtrip"):
+            near(r["frictionless"], total(r, "gross funding"), k)
+            require(val(r, "net") <= val(r, "fee_only") <= val(r, "frictionless"), k)
+        if num(p, "both"):
+            near(p["difference"], val(p, "other_mean") - val(p, "main_mean"), k)
+            if k[2] == "10":
+                near(p["saved_entry"], 0, k)
+                near(p["difference"], 0, k)
+        if k[-1] == "whole":
+            for j in (
+                "signals",
+                "roundtrip",
+                "unresolved",
+                "entered",
+                "partial",
+                "no_print",
+                "thin",
+            ):
+                near(r[j], sum(num(a[k[:-1] + (t,)], j) for t in ("y25", "y26")), k)
+            for block in ("30", "90"):
+                band = bands[k[:-1] + (block,)]
+                for col in ("free", "net", "saved", "difference"):
+                    require(val(band, col + "_low") <= val(band, col + "_high"), k)
+    COUNT["impact_groups"] += len(a)
+    if raw and include("first_raw"):
+        x = unique("first_raw", "asset hold lag stress_date method")
+        for k, r in x.items():
+            near(r["complete_agg"], total(r, "both only_agg"), k)
+            near(r["complete_raw"], total(r, "both only_raw"), k)
+            require(num(r, "over1") <= num(r, "changed") <= num(r, "both"), k)
+            if num(r, "both"):
+                near(r["diff"], val(r, "mean_raw") - val(r, "mean_agg"), k)
+                require(abs(val(r, "entry_saved")) <= val(r, "entry_abs") + 1e-8, k)
+        COUNT["impact_raw"] += len(x)
+
+
+def corrections():
+    calendar = unique("repair_days", "symbol day")
+    applied = unique("repair_changes", "symbol day")
+    records = {
+        (r["symbol"], r["day"], r["kind"]): r
+        for r in rows("repair_archives", "sources")
+    }
+    require(len(records) == 2 * len(calendar), "abnormal dates")
+    keep = set()
+    for k, r in calendar.items():
+        selected = "original"
+        for kind in ("trades", "aggTrades"):
+            f = records[k + (kind,)]
+            if f["status"] == "ok":
+                require(re.fullmatch("[0-9a-f]{64}", f["sha256"]), k)
+            if num(r, kind + "_eligible") and selected == "original":
+                require(
+                    not total(
+                        f,
+                        "invalid pre post reverse duplicates reverse_id aggregate_gaps",
+                    ),
+                    k,
+                )
+                require(num(r, kind + "_unmatched") == 0, k)
+                require(
+                    (
+                        num(r, kind + "_mismatch") == 0
+                        if kind == "trades"
+                        else val(r, kind + "_close_bp") <= 1
+                    ),
+                    k,
+                )
+                selected = kind
+        require(r["chosen"] == selected, k)
+        if selected != "original":
+            keep.add(k)
+            b = applied[k]
+            require(b["source"] == selected, k)
+            near(
+                val(b, "original") + val(b, "new") - val(b, "lost"), b["replacement"], k
+            )
+    require(keep == set(applied), "repair choices")
+    data = unique("repair_performance", "symbol period rule variant")
+    require(len(data) == 348, "recovery paths")
+    for k, r in data.items():
+        ref = data[k[:-1] + ("original",)]
+        pnl(r)
+        near(val(r, "final") - val(ref, "final"), r["nav_delta"], k)
+        near(val(r, "trades") - val(ref, "trades"), r["trades_delta"], k)
+        near(r["over4h"], r["over_4h_time"], k)
+        if k[-1] == "both" and k[-2] not in ("VALUE", "VW_FADE", "VW_TREND"):
+            sec = data[k[:-1] + ("seconds",)]
+            near(r["final"], sec["final"], k)
+            require(r["movement_hash"] == sec["movement_hash"], k)
+        for c in ("nav_error", "cash_error", "inventory_error", "funding_error"):
+            near(r[c], 0, k)
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -1342,6 +1452,10 @@ def main():
         standard_groups()
         if include("choice_performance"):
             choices()
+        if include("first_results"):
+            speeds()
+        if include("repair_performance"):
+            corrections()
         if include("field_bars"):
             realtime()
         if include("pulse"):

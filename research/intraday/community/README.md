@@ -253,3 +253,157 @@ Reddit 作者给出三小时 BTCUSD 均线趋势规则，75% 本金做多。我�
 - 公开行情与费率来自 Binance、Bybit、Bitfinex、Bitstamp、Coinbase 及 Tardis 等。[数据清单](sources/)列字段、时间范围或下载地址。现场观察使用公开行情连接，未提交订单、接入交易账户或读取私有持仓。代码与数据处理在独立日内目录，保持日频冻结配置不变。
 - 公开链上成交、清算与账户快照归属 [Hydromancer](https://hydromancer.xyz)，*Reservoir: Hyperliquid historical market data*，[说明](https://hydromancer.xyz/docs/reservoir)及[固定版本](https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir/tree/07a48ec02af27c28c2927c880fed2dde40cf29c9)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。仅保留汇总统计、数据出处、核算和检验代码。本地对交易双方分别归集、去标识化、按月衔接，另对照强平专档。单个地址可对应多人，一人也可有多个地址，合约盈亏不等于持有人全部资产表现。
 - 历史费率与小时参考数据由 **[Ironflow (ironflow.sh)](https://ironflow.sh)** 提供，[费率](https://huggingface.co/datasets/ironflow/hyperliquid-funding/tree/a3895200ebb85eeff92b1ffa8a00d9376844daae)与[小时快照](https://huggingface.co/datasets/ironflow/hyperliquid-open-interest/tree/062e78c347b472605d454c95c1b46ef48ef01a2b)采用 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)，商用须另行获权。这里仅用于非商业历史研究，筛选两币、按支付时点对齐，标出预言机价的缺失和替代。另用 [ProbioticFarmer 分钟上下文](https://huggingface.co/datasets/ProbioticFarmer/hyperliquid-augmented-copytrading/tree/064bc5ea76a6f0db8dd5c2b66f598e925857784d)和交易所公开价格。许可与商用条件不能由本仓库其他代码的许可替代。
+
+## 如何自行核对
+
+在分支的 `research/intraday/community/` 内操作。最轻量的一步只需要 Python 3.12 标准库。校验不连接网络，不需要账户、行情缓存或原始地址。完整校验还会逐项重算已发布的现金、成交、持仓、筛选和会计恒等式。文件摘要只能验证文件，不能证明原始行情没有误差。
+
+```bash
+python3 -I verify.py --hash
+python3 -I verify.py
+python3 -I report.py --check
+```
+
+<details>
+<summary>从公开档案重算的环境、顺序及限制</summary>
+
+请在单独的干净副本中执行。以下为复算入口，**会覆盖该副本的输出**。使用 Linux、Python 3.12.14、g++ 14.2、unzip 和 gzip。安装 [固定依赖](requirements.txt)，执行 `python3 -m unittest -q`。上级研究的[重建程序](../rebuild.py)提供日历、合约过滤、行情面板和第一轮缓存。本轮按需临时解压，重新下载涉及数百 GB 传输，耗时依赖源站、内存及 CPU。只查数值可直接使用 [tables](tables/)。想核查某一段可先查 [sources](sources/) 中的日期、版本和摘要。上游修订、下线或限流时保留差异，不能把失败记录当作零。
+
+**主组。** 公共分钟线、标记、资金费、持仓量及逐秒聚合成交。按冻结档清单取数，包含 ETH 2025 年 9 月用的 30 份日档。若按机器剩余空间自动选月档和日档，可能得到不同结果。 `pinned_tape.py` 会拒绝不同指纹。原实验以历史段先行，决策封存后才打开十二月。
+
+```bash
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+python3 public_data.py history
+python3 pinned_tape.py history --download
+python3 usdc_data.py
+python3 orb_data.py
+python3 mark_recovery.py
+for asset in BTCUSDT ETHUSDT
+do
+  python3 research.py history --symbol "$asset"
+  python3 channel_replay.py history --symbol "$asset"
+done
+python3 uncertainty.py primary extended joint
+python3 old_usdt.py
+python3 choice_replay.py history
+python3 repair_data.py
+python3 repair_replay.py BTCUSDT ETHUSDT combine
+python3 public_data.py december
+python3 pinned_tape.py december --download
+for asset in BTCUSDT ETHUSDT
+do
+  python3 research.py december --symbol "$asset"
+  python3 channel_replay.py december --symbol "$asset"
+done
+python3 choice_replay.py december
+```
+
+**补充实验。** 各行按列出的顺序给出研究脚本。命令均以 `python3` 启动，多个命令分行列示。USDT 的几组计算也可使用 [batch_usdt.py](batch_usdt.py)在内存中共享同一份秒档，每组前后核对未被改动。若包含修订档，仅允许作为最后一组。
+
+```bash
+python3 legacy.py
+python3 spot.py history
+python3 spot.py december
+python3 spot_fees.py
+python3 spot_gaps.py
+python3 usd_check.py
+python3 dynamic.py
+python3 carry.py
+python3 raw_check.py
+python3 flash_check.py
+python3 altcoins.py generate
+python3 altcoins.py replay
+python3 uncertainty.py alts
+python3 open_peers.py
+
+python3 bfarchive.py bars tape state
+python3 venues.py replay
+python3 venues.py combine
+python3 venues.py matched
+python3 venue_snapshot.py USDC Bitfinex USDT
+python3 uncertainty.py venue
+python3 outages.py
+python3 depth_history.py
+python3 comparison.py history
+python3 venue_quotes.py
+python3 no_print.py
+python3 pair_data.py
+python3 pair_replay.py history
+python3 pair_micro.py
+python3 bybit_data.py filters fund m1 mark1
+python3 bybit_trades.py
+for venue in USDC USDT Bybit combine
+do
+  python3 orb_replay.py "$venue"
+done
+python3 orb_snapshot.py USDC USDT Bybit
+python3 orb_diagnostics.py
+python3 gap_overlap.py
+python3 promo_data.py oi tape
+python3 promo_replay.py BTC ETH combine
+
+python3 queue_data.py
+python3 quotes.py um td rank
+python3 maker.py
+python3 maker_bounds.py
+python3 book_evidence.py
+python3 order_quality.py
+python3 touch_replay.py
+python3 snapshots.py history
+python3 post_replay.py BTCUSDC ETHUSDC BTCUSDT ETHUSDT combine
+python3 level_replay.py BTCUSDC ETHUSDC BTCUSDT ETHUSDT combine
+for venue in USDC USDT Bitfinex combine
+do
+  python3 grid_replay.py "$venue"
+done
+python3 grid_snapshot.py USDC USDT Bitfinex
+python3 grid_books.py
+
+python3 spread_data.py bitfinex futures
+python3 spread_audit.py
+python3 spread_replay.py
+python3 close_data.py
+python3 closing.py spot
+python3 close_drift.py
+python3 closing.py USDC
+python3 closing.py USDT
+python3 clock_data.py
+python3 clock_replay.py
+
+python3 public_fills.py
+python3 public_risk.py --download
+python3 fill_collect.py
+python3 public_risk.py
+python3 fill_tables.py
+python3 fill_persistence.py
+python3 role_cost.py
+python3 fill_half.py
+python3 fill_follow.py
+python3 cascade_data.py
+python3 cascade_alt.py
+python3 cascade_replay.py BTC
+python3 cascade_replay.py ETH
+python3 cascade_replay.py combine
+python3 cascade_first.py
+python3 first_data.py
+python3 first_raw.py data
+python3 first_replay.py majors
+python3 first_replay.py alts
+python3 first_replay.py combine
+python3 first_raw.py report
+```
+
+**无法事后下载的部分。** [现场行情](forward.py)与[同步跨平台行情](pulse.py)来自当时的云端接收，交易所不会保存这台机器的到达时间。原始流未入库。只有保留本机缓存时才可按下列顺序重算。换时段观察将产生另一份样本。研究期间的临时对照、网页存档和未公开的个人级别中间表同样没有入库。代码提供了规则、汇总输出及检查方式，新下载不保证文件逐字节相同。
+
+```bash
+python3 comparison.py field
+python3 pair_replay.py field
+python3 field.py
+python3 live_rebuild.py
+python3 live_timing.py
+python3 snapshots.py field
+python3 observed_replay.py
+python3 -I report.py
+```
+
+</details>
