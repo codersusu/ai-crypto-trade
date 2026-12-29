@@ -20,12 +20,20 @@ def extract(v):
     key=path(symbol,'klines',day,'1m')
     uri=CDN+quote(key)
     body=fetch(key,uri,allow404=True,retain=False)
+    if not body:
+        # A missing daily object can still be present in the official monthly archive.
+        alt=f'data/futures/um/monthly/klines/{symbol}USDT/1m/{symbol}USDT-1m-{day[:7]}.zip'
+        fallback=CDN+quote(alt)
+        archive=fetch(alt,fallback,allow404=True,retain=False)
+        if archive:
+            uri,body=fallback,archive
     grid=np.full((1440,3),np.nan)
     dupe=bad=0;digest=''
     if body:
         digest=hashlib.sha256(body).hexdigest()
         a=parse(body,'zip')
         stamp=int(pd.Timestamp(day).value//1000000)
+        if '/monthly/' in uri:a=a[(a[:,0]>=stamp)&(a[:,0]<stamp+24*H)]
         t=a[:,0].astype('i8')
         assert (t%60000==0).all() and (t>=stamp).all() and (t<stamp+24*H).all()
         idx=(t-stamp)//60000
@@ -66,7 +74,7 @@ def run():
             try:r=json.loads(line)
             except ValueError:continue
             got[r[0]['symbol'],r[0]['date']]=r
-    todo=[v for v in jobs if v[:2] not in got]
+    todo=[v for v in jobs if v[:2] not in got or not got[v[:2]][0]['sha256']]
     with cache.open('a') as f,ThreadPoolExecutor(4) as pool:
         f.write('\n')
         for k,r in enumerate(pool.map(extract,todo)):

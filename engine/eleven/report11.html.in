@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>第十一轮 · 小币订单流与交易频率 | AI Trade Lab</title>
+<style>
+:root{
+ --paper:#f5f5f0;--paper2:#eeefe9;--panel:#fff;--ink:#172e31;--sub:#54696b;
+ --quiet:#607273;--line:#dce1dc;--grid:#e6e9e4;--teal:#007762;--tealbg:#ddf0e9;
+ --alt:#9b570f;--altbg:#feefd4;--red:#af413e;--redbg:#ffebe7;--wash:#edf2f2;
+ --blue:#345d8b;--hover:#edf6f1;--shadow:0 10px 24px #0e373605;
+ --font:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC",sans-serif;
+ --numeric:"Aptos","Helvetica Neue",Arial,"Noto Sans CJK SC",sans-serif
+}
+@media (prefers-color-scheme:dark){
+ :root{--paper:#0e1b1e;--paper2:#203234;--panel:#162629;--ink:#e7f2ef;--sub:#b0c6c6;
+ --quiet:#a5bcbc;--line:#36484b;--grid:#324347;--teal:#6addc2;--tealbg:#153f38;
+ --alt:#f1b66c;--altbg:#493321;--red:#ff938e;--redbg:#482e30;--wash:#243739;
+ --blue:#95c4ef;--hover:#204039;--shadow:none}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.65 var(--font);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;color:inherit;accent-color:var(--teal)}
+button,select{cursor:pointer}
+a{color:var(--teal);text-underline-offset:4px}
+button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+h1,h2,h3,p{margin:0}p{text-wrap:pretty}h1,h2,h3{font-weight:650;line-height:1.35;text-wrap:balance}
+h1{font-size:clamp(27px,3.35vw,46px);letter-spacing:-.043em}
+h2{font-size:clamp(21px,2.1vw,27px);letter-spacing:-.025em}
+h3{font-size:17px}
+[hidden]{display:none!important}
+small,.small{font-size:13px;color:var(--sub)}
+.wrap{width:min(1176px,94%);margin:auto}
+header{height:67px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);gap:10px}
+.logo,.legend,.bar,nav,.titlebar,.tabs,.statline{display:flex;align-items:center}
+.logo{gap:11px;font:700 16px/1.3 var(--numeric);letter-spacing:.018em;white-space:nowrap}
+.logo svg{color:var(--teal)}
+.logo em{font-size:12px;padding-left:13px;border-left:1px solid var(--line);font-style:normal;color:var(--sub);letter-spacing:.08em}
+.stamp{font-size:13px;color:var(--sub)}
+.tag{font-size:12px;display:inline-flex;align-items:center;gap:7px;background:var(--tealbg);color:var(--teal);padding:4px 10px;border-radius:4px;font-weight:600}
+.hero{padding:37px 0 26px;display:grid;grid-template-columns:1fr minmax(205px,27%);gap:40px;align-items:center}
+.hero p{margin-top:13px;max-width:780px;color:var(--sub);font-size:16px}
+.hero strong{color:var(--ink)}
+.evidence{padding:4px 0 4px 28px;border-left:2px solid var(--line);color:var(--sub);font-size:13px}
+.evidence b{display:block;color:var(--ink);font:600 36px/1.18 var(--numeric);margin:4px 0;letter-spacing:-1px}
+.evidence i{font-size:19px;color:var(--quiet);font-style:normal;font-weight:400}
+nav{display:flex;border-bottom:1px solid var(--line);gap:32px;margin-bottom:20px;align-items:stretch}
+nav button{background:none;border:0;border-bottom:3px solid transparent;color:var(--sub);padding:13px 1px 11px;font-weight:600;font-size:15px}
+nav button span,.idx{font:bold 12px var(--numeric);letter-spacing:.07em;color:var(--quiet);margin-right:8px}
+nav [aria-pressed=true],nav [aria-pressed=true] span{color:var(--teal);border-color:var(--teal)}
+nav button:hover{color:var(--ink)}
+.panel{padding:24px 28px;background:var(--panel);border-radius:11px;border:1px solid var(--line);box-shadow:var(--shadow);margin-bottom:20px;min-width:0}
+.panel>:first-child{margin-top:0}
+.titlebar,.bar,.statline{justify-content:space-between;gap:16px;flex-wrap:wrap}
+.titlebar{margin-bottom:18px}
+.kicker{font-size:12px;color:var(--quiet);font-weight:600;letter-spacing:.04em}
+.field{display:flex;align-items:center;gap:9px;min-width:0;font-size:13px;color:var(--sub)}
+.field>span{white-space:nowrap}
+.field select{color:var(--ink);padding:7px 30px 7px 10px;background-color:var(--panel);border:1px solid var(--line);border-radius:6px;max-width:100%;min-width:0;font-size:14px}
+#strategy{width:296px}
+#period{width:166px}
+#shared{margin-bottom:18px;gap:12px;justify-content:flex-start}
+#shared .field:last-child{margin-left:auto}
+.tabs{gap:3px;background:var(--paper2);border-radius:7px;padding:4px}
+.tabs button{background:none;padding:6px 12px;color:var(--sub);font-size:13px;font-weight:550;border-radius:5px;border:0;white-space:nowrap}
+.tabs button[aria-pressed=true]{color:var(--ink);background:var(--panel);box-shadow:0 1px 4px #071e2b14}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:20px 0;gap:0}
+.metrics>div{border-right:1px solid var(--line);padding-left:24px;min-width:0}
+.metrics>div:first-child{padding-left:0}
+.metrics>div:last-child{border:0}
+.metrics b{font:600 clamp(21px,2.4vw,31px)/1.45 var(--numeric);letter-spacing:-.035em;display:block}
+.metrics small{display:block;line-height:1.6}
+.negative{color:var(--red)} .positive,.strong{color:var(--teal)} .amber{color:var(--alt)}
+.line{height:1px;background:var(--line);margin:18px 0}
+.legend{gap:15px;flex-wrap:wrap;font-size:13px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend span:before{content:"";width:20px;border-top:3px solid var(--teal)}
+.legend span.alt:before{border-top:2px dashed var(--alt)}
+.plot{position:relative;margin:4px 0;width:100%;touch-action:pan-y}
+.plot svg{display:block;overflow:visible}
+.plot text{font:12px var(--numeric);fill:var(--sub)}
+#cursor{display:block;width:100%;margin:0;height:18px}
+.statline{background:var(--wash);padding:9px 14px;border-radius:6px;margin:12px 0;font:14px/1.6 var(--numeric);font-variant-numeric:tabular-nums}
+.statline b{font-weight:600}
+.callout{border-left:3px solid var(--teal);padding:11px 16px;color:var(--ink);background:var(--tealbg);font-size:14px;margin-top:18px}
+.callout.warn{border-color:var(--alt);background:var(--altbg)}
+.tablebox{overflow-x:auto;max-width:100%;margin:10px 0}
+table{width:100%;border-collapse:collapse;font:14px/1.55 var(--numeric);font-variant-numeric:tabular-nums}
+th,td{padding:11px 10px;border-bottom:1px solid var(--grid);text-align:right;white-space:nowrap}
+th{font:500 13px/1.4 var(--font);color:var(--sub);background:var(--paper)}
+th:first-child,td:first-child{text-align:left}
+tbody tr:last-child td{border-bottom:0}
+tbody tr.current,tbody tr:hover{background:var(--hover)}
+td button{font-weight:550;background:none;border:0;padding:0;text-align:left;color:var(--teal);text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--line)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:stretch}
+.copy{max-width:900px;color:var(--sub);font-size:14px}
+.copy+p,.copy+.copy{margin-top:9px}
+.gridpoints{display:grid;grid-template-columns:repeat(19,1fr);gap:5px;margin:18px 0 12px}
+.gridpoints button{border:0;background:var(--wash);height:26px;border-radius:4px;color:var(--ink);font:600 13px var(--numeric);padding:0}
+.gridpoints .win{background:var(--tealbg);color:var(--teal)}
+.gridpoints .loss{background:var(--redbg);color:var(--red)}
+.gridpoints [aria-pressed=true]{outline:2px solid var(--ink);outline-offset:1px}
+.tick{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--sub)}
+#alert{max-width:290px}
+.alertfacts{background:var(--paper);padding:18px;border-radius:8px}
+.alertfacts h3{margin-bottom:12px}
+.alertfacts p{margin-top:5px}
+.flow{display:flex;align-items:stretch;gap:12px;margin:20px 0}
+.flow>div{flex:1;background:var(--wash);padding:14px 16px;border-radius:7px}
+.flow b{color:var(--ink);display:block;font:600 26px/1.5 var(--numeric)}
+.flow>span{align-self:center;color:var(--quiet)}
+.controlset{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:15px 0}
+.clockrow{display:grid;align-items:center;grid-template-columns:96px 1fr 91px 95px;gap:16px;min-height:44px;font:15px var(--numeric)}
+.clockrow b{text-align:right}
+.clockrow small{text-align:right}
+.track{height:20px;position:relative;background:var(--paper)}
+.track i{position:absolute;height:20px;left:var(--left);width:var(--width);background:var(--teal)}
+.track i.down{background:var(--red)}
+.track:after{content:"";position:absolute;left:50%;top:-5px;height:30px;width:1px;background:var(--quiet)}
+details{font-size:14px}
+summary{font-weight:600;cursor:pointer}
+details p{margin:12px 0;color:var(--sub)}
+footer{color:var(--sub);display:flex;gap:15px;justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--line);padding:20px 0 34px;font-size:13px}
+footer a+a{margin-left:17px}
+@media(max-width:900px){
+ .hero{grid-template-columns:1fr minmax(168px,25%);gap:16px}.evidence{padding-left:18px}
+ #shared .field:last-child{margin-left:0}
+ .metrics>div{padding-left:16px}.cols{grid-template-columns:1fr;gap:0}
+ .flow{gap:8px}.flow>div{padding:12px}
+ .gridpoints{grid-template-columns:repeat(14,1fr)}
+}
+@media(max-width:700px){
+ .wrap{width:92%}.hero{display:block;padding:24px 0 16px}.hero p{font-size:14px}
+ .evidence{padding:0;border:0;display:flex;align-items:baseline;gap:9px;margin-top:13px;flex-wrap:wrap}
+ .evidence b{font-size:20px;order:-1}.evidence i{font-size:15px}
+ .evidence .caption{width:100%;margin-top:-6px;font-size:12px}.stamp{font-size:11px;text-align:right}
+ header{height:57px}.logo{font-size:14px;gap:7px}.logo em{display:none}
+ nav{gap:4px;justify-content:space-between}nav button{font-size:14px}nav button span{display:none}
+ .panel{padding:17px 15px;border-radius:8px;margin-bottom:14px}.titlebar,.bar{gap:12px}
+ .metrics{grid-template-columns:1fr 1fr;gap:12px 0;margin:16px 0}
+ .metrics>div:nth-child(odd){padding-left:0}.metrics>div:nth-child(even){border:0}
+ .metrics b{font-size:24px}.metrics small{font-size:12px}
+ #shared .field{width:100%}#shared select,.field select{flex:1}
+ .field select{font-size:16px;min-height:42px}
+ .statline{gap:4px;font-size:13px;padding:10px}
+ .statline>span:first-child{width:100%}
+ .legend{font-size:12px;gap:9px}.tabs button{padding:8px 11px}
+ .plot text{font-size:11px}
+ table{font-size:13px}th,td{padding:10px 9px}
+ .gridpoints{grid-template-columns:repeat(auto-fill,minmax(42px,1fr));gap:5px}
+ .gridpoints button{height:44px}.tabs button{min-height:42px}#cursor{height:40px}
+ .flow{display:grid;grid-template-columns:1fr 1fr}
+ .flow>span{display:none}.flow>div{padding:10px 12px}.flow b{font-size:23px}
+ .clockrow{grid-template-columns:58px 1fr 67px 62px;gap:6px;font-size:13px}
+ .clockrow small{font-size:12px}
+ .controlset .field{width:100%}
+ #alert{max-width:none}.titlebar .field{width:100%}
+}
+@media(max-width:390px){.hero h1{font-size:25px}nav button{font-size:13px}.stamp{font-size:10px}.panel{padding:14px 12px}.gridpoints{grid-template-columns:repeat(auto-fill,minmax(39px,1fr))}.clockrow{grid-template-columns:48px 1fr 59px 55px;gap:4px;font-size:12px}}
+@media print{body{background:#fff;font-size:11pt}nav,#cursor,.controlset,.gridpoints{display:none!important}section[hidden]{display:block!important}.panel{box-shadow:none;break-inside:avoid}header,footer{margin:0}.tablebox{overflow:visible}table{font-size:10px}th,td{padding:5px}.wrap{width:100%}}
+</style></head>
+<body><main class="wrap">
+<header><div class="logo"><svg width="26" height="28" viewBox="0 0 26 28" aria-hidden="true"><path fill="currentColor" d="M1 7h6v20H1zM10 1h6v18h-6zM19 11h6v15h-6z"/></svg>AI Trade Lab <em>RESEARCH &nbsp; / &nbsp; 11</em></div><div class="stamp">币安 USDT 永续　·　截至 2026-12-26</div></header>
+<div class="hero"><div><h1>小币订单流能提前发现行情吗？</h1>
+<p>小时强买能提前发现一些升温的币，误报却足以抵消盈利。<strong>保留日频核心 C，继续观察优先留任 E。</strong> 小币池和小时追单均未达到替换条件。</p></div>
+<div class="evidence"><span>三项年化均达 50% 的主表账户</span><b>0 <i> / 110</i></b><span class="caption">第十一轮 · 每户 1,000 USDT · 另有 33 个时刻对照</span></div></div>
+<nav aria-label="研究主题">
+<button type="button" data-tab="portfolio" aria-pressed="true"><span>01</span>账户对比</button>
+<button type="button" data-tab="discover" aria-pressed="false"><span>02</span>提前预警</button>
+<button type="button" data-tab="frequency" aria-pressed="false"><span>03</span>频率与成本</button>
+<button type="button" data-tab="risk" aria-pressed="false"><span>04</span>极端风险</button>
+</nav>
+<noscript><p>此报告需要浏览器支持 JavaScript。详细数据也可在页面底部的研究仓库查看。</p></noscript>
+<div id="shared" class="bar">
+<label id="who" class="field"><span>账户</span><select id="strategy"></select></label>
+<label id="against" class="field"><span>对照</span><select id="reference"><option value="C">核心 C</option><option value="E">优先留任 E</option><option value="cash80">80% C ＋ 现金</option><option value="outside_B">小币日频多空</option></select></label>
+<label class="field"><span>区间</span><select id="period"><option value="whole">2021 年起 · 全段</option><option value="late">2025 年起 · 后段</option></select></label>
+</div>
+<section id="portfolio" aria-label="账户对比">
+<article class="panel">
+<div class="titlebar"><h2 id="charthead">日末权益</h2><div class="tabs" id="chartmode">
+<button data-show="nav" aria-pressed="true">权益</button><button data-show="dd" aria-pressed="false">回撤</button><button data-show="restart" aria-pressed="false">重启</button></div></div>
+<div class="metrics" id="summary"></div>
+<div class="legend"><span id="focusname"></span><span class="alt" id="refname"></span></div>
+<div id="graph" class="plot"></div>
+<label><span id="point" class="statline" aria-live="polite"></span><input id="cursor" type="range" min="0" max="1" value="1" aria-label="查看图中日期"></label>
+<p class="small" id="explain"></p><p class="callout" id="reason"></p>
+</article>
+<article class="panel"><div class="titlebar"><h2>同等本金下的选择</h2><span class="small">选择名称切换上方账户</span></div>
+<div id="shortlist" class="tablebox"></div>
+<p class="copy">年化和回撤按日末权益计算，已计入交易摩擦、资金费和模拟退市损失。每次重启都从空仓与 1,000 USDT 开始。49 个窗口重叠，不能视为相互独立的实验。</p>
+</article>
+<article class="panel"><div class="titlebar"><h2>订单流在哪一层更有预测力</h2><span class="tag">日频 · 七天 · 全段</span></div>
+<p class="copy">在每一层内按相同规则比较强买和强卖。秩相关衡量订单流排名与未来价格收益排名的一致程度。两端价差按每天最强和最弱各一成计算，扣除摩擦。右侧的多空年化另用实际席位与下单限制回放。</p>
+<div id="tiers" class="tablebox"></div>
+<p class="small">第 73 名及以后合并了上方两个子组。低流动性列为 30 日成交额中位数 100 万至不足 500 万 USDT 的单独诊断。这里按交易活跃度划分，不能等同于流通市值。</p></article></section>
+<section id="discover" aria-label="提前预警" hidden>
+<article class="panel">
+<div class="titlebar"><h2>提前发现的交易赚了多少</h2><span class="tag">小时强买 · 多头独立账户 · 全段</span></div>
+<p class="copy">此前七个完整日的成交额均排在第 72 名之后，触发时过去 24 小时也仍在第 72 名之后。只有预计成交窗口早于第一个热门日的开始，才计入提前发现。持续热门需要随后七天内至少两天进入日成交额前 36。</p>
+<div id="funnel" class="flow"></div>
+<div class="cols"><div><h3>盈利从哪里来</h3><div id="payoff" class="tablebox"></div></div>
+<div><h3>哪些预警被采用</h3><div id="take" class="tablebox"></div></div></div>
+<p class="callout" id="survivors"></p>
+<p style="margin-top:12px" class="copy" id="peercheck"></p>
+<p style="margin-top:12px" class="small">这里只看能与日频口径共同核对的冷门预警，同一币同向 24 小时去重。入场按下一可交易窗口实际从零开仓匹配。持仓收益跟踪至平仓或样本结束。是否升温只用于事后分组，不能提前筛掉未命中交易。</p>
+</article>
+<article class="panel">
+<div class="titlebar"><h2>查看每一笔小时多单</h2><span class="tag">529 个合约片段 · 5,801 次新开仓</span></div>
+<p class="copy">本页收录上方同一批已模拟成交的冷门多单，按触发时间排列。默认展示最早的一笔。可切换合约和时间，查看命中与盈亏的关系。</p>
+<div class="controlset">
+<label class="field"><span>合约</span><select id="instrument"></select></label>
+<label class="field"><span>触发时刻 UTC</span><select id="alarmtime"></select></label>
+</div>
+<div class="alertfacts" id="fillfacts" aria-live="polite"></div>
+<p class="small" style="margin-top:12px">带 @ 的代码代表该币较早的上市片段。滚动排名使用触发时往前 24 小时的交易额，持续热门则使用随后完整 UTC 日的成交额排名。只有提前命中时才追踪首次升至前 36 的小时数。净损益包括资金费、交易摩擦和可能的退市损失。</p>
+</article>
+<article class="panel"><div class="titlebar"><h2>持有一周，能等到升温吗</h2><span class="tag">补充检验 · 全段</span></div>
+<p class="copy" id="holdintro"></p>
+<div class="tablebox" id="holdresult"></div>
+<p class="small">本表从冷门信号重新选仓。每次净收益以 30 USDT 的标准化价差计算。两档期限采用同一批有完整观察期的信号。年化按一千 USDT 账户重算，席位有限，多空账户可能占用不同的币。无论之后是否变热，均照相同规则退出。</p></article>
+<article class="panel"><div class="titlebar"><h2>逐条看日频预警</h2><label class="tick"><input id="special" type="checkbox">排除稳定币等特殊合约</label></div>
+<p class="copy">14 天订单流在小币池最强的一成且为正，近七天涨幅不超过 10%，近三天成交额中位数达到此前 27 天的 1.5 倍。还要求七日都在日成交额前 72 名之外。同币预警间隔至少 14 天。</p>
+<div id="eventmetrics" class="metrics"></div>
+<div class="bar"><span class="small">每格一次预警，按时间排列。＋ 为七天净盈利，− 为净亏损。</span>
+<label class="field"><span>日期与合约</span><select id="alert"></select></label></div>
+<div id="facts" class="alertfacts" style="margin-top:12px" aria-live="polite"></div>
+<div id="alerts" class="gridpoints"></div>
+<p class="small" style="margin-top:12px">特殊合约开关只控制预警主体。按 30 USDT 的标准化价差计算。信号日收盘后再隔一个完整日，UTC 02 时窗口入，七天后 UTC 01 时窗口出。配对币满足其他条件，历史流动性、波动率、涨幅和放量程度尽量接近，缺少相同的强订单流信号。</p>
+</article>
+<article class="panel"><h2>放宽日频条件能改善多少</h2><div class="tablebox" id="broad"></div>
+<p class="small">同一事件可能命中多个规则。收益均值按有足够后续观察期的事件计算，包含模型摩擦及资金费。事件表不模拟账户对持仓数和最小订单的限制。</p></article>
+</section>
+<section id="frequency" aria-label="频率与成本" hidden>
+<article class="panel">
+<div class="titlebar"><h2>小币池提频后的回报</h2><span class="tag">独立账户 · 重算每笔成交</span></div>
+<div class="controlset">
+<label class="field"><span>信号</span><select id="tempo"><option value="fast">单小时强脉冲</option><option value="slow">滚动 14 日订单流</option></select></label>
+<label class="field"><span>方向</span><select id="side"><option value="B">多空</option><option value="L">多头</option><option value="S">空头</option></select></label>
+<label class="field"><span>单边摩擦</span><select id="charge"><option value="1">原假设 · 12–24 基点</option><option value="0.5">一半 · 6–12 基点</option><option value="0.25">四分之一 · 3–6 基点</option><option value="0">零摩擦诊断</option><option value="2">双倍 · 24–48 基点</option></select></label>
+</div>
+<p id="clockmethod" class="copy"></p>
+<div class="line"></div><div class="bar"><h3>扣费后年化</h3><span class="small">中线为零 · 右列为最大回撤</span></div>
+<div id="clockbars" style="margin-top:8px"></div>
+<div class="tablebox" id="clockdetail"></div>
+<p id="clocknote" class="callout"></p>
+<p class="small" style="margin-top:12px">观察时点从每日 UTC 00 时开始。不同频率会改变仓位空缺、换手和交易次数。1 个基点等于 0.01%。零或较低摩擦属于补充诊断，仍计入资金费、容量和交易规格。</p>
+</article>
+<article class="panel"><div class="titlebar"><h2>同样提频，核心池 C 的表现</h2><span id="coreperiod" class="tag"></span></div>
+<p class="copy">下表始终用核心多空，不受上方小币信号、方向和成本选项影响。先把日频 C 提前一天执行，再把减仓与加仓改为同一窗口。此后只改刷新间隔。最后一行每小时观察，仅在新方向遇到强脉冲时额外刷新一次。</p>
+<div id="coreclock" class="tablebox"></div>
+<p id="coreview" class="callout"></p>
+<p class="small" style="margin-top:12px">补充诊断，未加入 110 个主表账户。重启按全样本 49 个重叠窗口计算。零摩擦一列保留资金费和下单限制。</p></article>
+<article class="panel"><h2>强买强卖发生后，提前成交有用吗</h2>
+<p class="copy" style="margin-top:10px">以下按方向与区间展示冷门脉冲，每次均采用原始摩擦假设。每边固定抽样 4,096 次，等一分钟后尝试成交，对比原先等待一整小时的规则。出场窗口都从信号之后第 25 个整点开始。</p>
+<div class="tablebox" id="minute"></div>
+<p class="small">容量过关指 30 USDT 目标取整后，进出两次均能满足历史数量、最小额、日上限和短窗成交量限制的占比。表内每次收益是同一批可取价事件的均值，不把容量不足者从价格比较里挑出去。未观察到真实排队次序。</p>
+<div class="line"></div><h3>未平仓量与追单收益</h3><div class="tablebox" id="oi"></div>
+<p class="small">比较异动结束前 65 分钟与前 5 分钟的未平仓合约数量。数量增加意味着市场中配对的多空仓位同时增加，无法确认是谁主动建仓。只用于解释，未设为交易条件。</p>
+</article>
+</section>
+<section id="risk" aria-label="极端风险" hidden>
+<article class="panel"><div class="titlebar"><h2 id="riskhead">持仓能否承受压力</h2><span class="tag">逐小时 · 合并仓位</span></div>
+<div class="metrics" id="risknums"></div>
+<div class="cols"><div><h3>触及模拟维持保证金线</h3><div class="tablebox" id="shock"></div>
+<p class="small">历史行情情景考虑每小时标记高低价、不利部分成交和延迟收到正资金费。额外涨幅从同一小时的不利端点起算，按 5% 维保。触线日数不等于爆仓概率。</p></div>
+<div><h3>执行与集中度</h3><div class="tablebox" id="depth"></div>
+<p class="small">每个有空头的 UTC 01 时窗口，假设此后每天同一时刻只平这笔仓。七天指标只计剩余观察期充足的记录，持仓会重复出现。</p></div></div>
+<p id="riskreading" class="callout warn"></p></article>
+<article class="panel"><h2>改变结算和执行假设</h2><div class="tablebox" id="stress"></div>
+<p class="copy">每行都从 1,000 USDT 空仓重新计算。日频延迟一日，小时策略延迟一小时。暂停下单的三天从 2025 年 10 月 10 日起算，持仓照常结算。摩擦随下单额相对市场成交额变化。</p>
+</article></section>
+<article class="panel">
+<details><summary>口径、数据与局限</summary>
+<p>小币按历史成交额划分。主研究池是过去 30 天成交额中位数排名第 73 名及以后的合约。基准资格包括连续 90 日价格、近七天都有结算、30 日成交额中位数至少 500 万 USDT、当日至少 125 万 USDT。低流动性单列。没有按今天存活的合约反筛历史。</p>
+<p>核心 C 保留流动性前 30 名，余下六席从第 31–72 名选取，优先考虑近期出现过极端资金费的币。E 在相同标记下优先保留原成员。两者沿用既有限仓。新增日频多头最多六只，每只目标占净值 5%，空头最多十二只，每只 2.5%。组合将核心目标缩至 80%，新增目标缩至 20%，共用资金和容量。未使用的余额留在账户，不计息。</p>
+<p>排序信号把每天的主动买额减主动卖额，再除以当天总成交额，14 天等权。强弱分位在各自池里计算。日频和滚动策略进入两端各 10% 时入选，退出两端各 20% 后离场。按信号方向排候选，实际成交受最小额、数量步长和成交量上限约束。</p>
+<p>累计权益含未平仓估值，几何年化按 365 天计算。目标为全段、后段及重启年化中位数均至少 50%，两段日末回撤不超过 35%，另查集中度、交易摩擦、资金费、极端挤空和重复比较。历史区间已反复研究，2025 年以后也不构成全新样本外证据。</p>
+<p>成交均价来自官方历史成交额和数量。分时成交不能还原真实盘口、排队或市场冲击，也缺少完整的逐日交易规格与维保档位。五个模拟配置保持关闭。本页不连接交易所，不下单。</p>
+</details></article>
+<footer><span>AI Trade Lab　·　第十一轮　·　历史回测，非收益承诺</span><span>
+<a href="https://github.com/codersusu/ai-trade-lab/blob/main/RESEARCH.md#第十一轮">研究结论</a>
+<a href="https://github.com/codersusu/ai-trade-lab/blob/main/METHODS.md#第十一轮事前约定">事前约定</a>
+<a href="https://github.com/codersusu/ai-trade-lab/tree/main/results/round11">数据表</a></span></footer>
+</main>
+<script id="data" type="application/json">@@R11@@</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const db=JSON.parse($('data').textContent), ac=db.accounts;
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const valid=x=>typeof x==='number'&&Number.isFinite(x);
+const fmt=(x,d=0)=>valid(x)?x.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}).replace('-','−'):'—';
+const pct=(x,d=2)=>valid(x)?fmt(x*100,d)+'%':'—';
+const diff=x=>(x>0?'+':'')+fmt(x*100,2)+' 个百分点';
+const money=(x,d=2)=>fmt(x,d);
+const tone=(v,label)=>'<span class="'+(v<0?'negative':v>0?'positive':'')+'">'+label+'</span>';
+const met=(title,body,note='')=>'<div><small>'+title+'</small><b>'+body+'</b><small>'+note+'</small></div>';
+const opt=(k,v)=>'<option value="'+esc(k)+'">'+esc(v)+'</option>';
+function table(where,heads,lines){
+ $(where).innerHTML='<table><thead><tr>'+heads.map(h=>'<th scope="col">'+h+'</th>').join('')+'</tr></thead><tbody>'+
+ lines.map(row=>'<tr'+(row.current?' class="current"':'')+'>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+}
+const groups=new Map();
+for(const [id,a] of Object.entries(ac)){if(!groups.has(a.group))groups.set(a.group,[]);groups.get(a.group).push(opt(id,a.name))}
+$('strategy').innerHTML=Array.from(groups,([group,options])=>'<optgroup label="'+esc(group)+'">'+options.join('')+'</optgroup>').join('');
+$('strategy').value='mix_outside_B';
+let view='portfolio', mode='nav', frame=null, renderedEarly=false;
+function selections(){
+ const i=$('strategy').value,j=$('reference').value,p=$('period').value;
+ return {i,j,p,a:ac[i],b:ac[j],x:ac[i][p],y:ac[j][p]};
+}
+function activate(tab){
+ view=tab;
+ for(const button of document.querySelectorAll('nav button')){
+  let active=button.dataset.tab===view;
+  button.setAttribute('aria-pressed',String(active));$(button.dataset.tab).hidden=!active;
+ }
+ $('shared').hidden=tab==='discover';
+ $('who').hidden=$('against').hidden=tab==='frequency';
+ refresh();
+}
+function refresh(){
+ let ref=$('reference');
+ if(ref.value===$('strategy').value)ref.value=ref.value==='C'?'E':'C';
+ for(let option of ref.options)option.disabled=option.value===$('strategy').value;
+ $('period').disabled=mode==='restart'&&view==='portfolio';
+ if(view==='portfolio')portfolio();
+ else if(view==='risk')risk();
+ else if(view==='frequency')frequency();
+ else if(!renderedEarly){discover();renderedEarly=true}
+}
+for(const button of document.querySelectorAll('nav button'))button.onclick=()=>activate(button.dataset.tab);
+for(const id of ['strategy','reference','period'])$(id).onchange=refresh;
+for(const button of $('chartmode').querySelectorAll('button'))button.onclick=()=>{
+ mode=button.dataset.show;
+ for(const b of $('chartmode').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===button));
+ refresh();
+};
+function portfolio(){
+ const {i,j,p,a,b,x,y}=selections();
+ const measure={nav:'日末权益 · USDT',dd:'相对历史高点的回撤',restart:'每月重启 · 720 天年化'}[mode];
+ $('charthead').textContent=measure;
+ $('focusname').textContent=a.name;$('refname').textContent=b.name;
+ if(mode==='restart'){
+  const pair=db.co.find(row=>row.name===i&&row.reference===j);
+  let gaps=a.restarts.map((q,t)=>q-b.restarts[t]);
+  $('summary').innerHTML=met('重启年化中位数',tone(a.roll,pct(a.roll)),'对照 '+pct(b.roll))+
+  met('年化达到 50%',a.above+' / 49','对照 '+b.above+' 次')+
+  met('胜过对照',(pair?pair.wins:gaps.filter(q=>q>0).length)+' / 49','同一月初启动')+
+  met('最低重启年化',pct(Math.min(...a.restarts)/10000),'不计额外入金');
+  $('explain').textContent='横轴为各账户起始月份，每条路径都从 1,000 USDT 空仓开始。这个视图独立于区间选择。';
+ }else{
+  $('summary').innerHTML=met('几何年化',tone(x.cagr,pct(x.cagr)),'对照 '+pct(y.cagr))+
+  met('最大回撤',pct(x.dd),'对照 '+pct(y.dd))+
+  met('期末权益',money(x.final,0),'对照 '+money(y.final,0)+' USDT')+
+  met('重启年化中位数',pct(a.roll),'49 个重叠窗口');
+  $('explain').textContent=(p==='whole'?'全段从 2021 年 1 月 1 日起。':'后段从 2025 年 1 月 1 日空仓重启。')+
+  '两条曲线均到 2026 年 12 月 26 日。拖动滑块可查看每日数据。';
+ }
+ let sentence='';
+ if(mode==='restart'){
+  const pair=db.co.find(row=>row.name===i&&row.reference===j);
+  sentence=pair?'逐个起点相减，年化差值中位数为 '+diff(pair.median)+'。49 次中有 '+pair.both+' 次同时提高收益并降低回撤。':
+  '49 个起点相隔一个月，相邻样本共享大部分行情。更多起点用于观察时机敏感性。';
+ }else{
+  sentence='相对对照，年化相差 '+diff(x.cagr-y.cagr)+'，最大回撤相差 '+diff(x.dd-y.dd)+'。';
+  const conf=db.reference.find(v=>v.name===i&&v.reference===j);
+  if(p==='whole'&&conf){
+   sentence+='按 90 日区块估算，年化差的 95% 区间为 '+fmt(conf.low*100,2)+' 至 '+fmt(conf.high*100,2)+' 个百分点。';
+   if(valid(conf.lower_family))sentence+='四项主比较同时校正后为 '+fmt(conf.lower_family*100,2)+' 至 '+fmt(conf.upper_family*100,2)+' 个百分点。';
+  } else sentence+='两户每年累计成交额约为权益的 '+fmt(x.turnover,1)+' 和 '+fmt(y.turnover,1)+' 倍。';
+ }
+ $('reason').textContent=sentence;
+ const layers={front:'前 36 名',outer:'第 37–72 名',small:'第 73–150 名',tail:'第 151 名及以后',outside:'第 73 名及以后',thin:'低流动性'};
+ table('tiers',['30 日成交额排名','七日秩相关','两端价差','计入资金费后','多空年化'],Object.entries(layers).map(([k,label])=>{
+  const v=db.tiers.find(row=>row.pool===k),acc=ac[k+'_B'].whole;
+  return [label,fmt(v.ic,4),tone(v.spread_price,pct(v.spread_price)),tone(v.spread_net,pct(v.spread_net)),tone(acc.cagr,pct(acc.cagr))];
+ }));
+ const ids=['C','E','cash80','outside_L','outside_S','outside_B','early_L','fast1_B','mix_outside_B','mix_early_L','mix_fast1_L','mix_fast1_B'];
+ if(!ids.includes(i))ids.unshift(i);
+ if(!ids.includes(j))ids.push(j);
+ const rows=ids.map(id=>{
+  const v=ac[id];
+  const row=['<button type="button" data-pick="'+id+'">'+esc(v.name)+'</button>',tone(v.whole.cagr,pct(v.whole.cagr)),pct(v.whole.dd),tone(v.late.cagr,pct(v.late.cagr)),pct(v.roll),v.above+' / 49'];
+  row.current=id===i;return row
+ });
+ table('shortlist',['账户','全段年化','全段回撤','后段年化','重启中位','达到 50%'],rows);
+ for(const btn of $('shortlist').querySelectorAll('button'))btn.onclick=()=>{$('strategy').value=btn.dataset.pick;refresh();$('shared').scrollIntoView({block:'start'})};
+ plot(true);
+}
+function plot(reset){
+ if(view!=='portfolio')return;
+ const {p,a,b,x,y}=selections(),base=Date.UTC(p==='whole'?2021:2025,0,1);
+ function values(obj,detail){
+  let high=100000;
+  if(mode==='restart')return obj.restarts.map(q=>q/100);
+  if(mode==='dd')return detail.nav.map(q=>{high=Math.max(high,q);return (q/high-1)*100});
+  return detail.nav.map(q=>q/100);
+ }
+ const u=values(a,x),v=values(b,y),n=u.length-1;
+ const host=$('graph'),width=Math.max(host.clientWidth,220),mobile=width<560;
+ const W=width,H=mobile?249:301,X=mobile?53:67,Y=17,R=mobile?12:20,B=32;
+ const cap=Math.max(...u,...v,0),floor=Math.min(...u,...v,0);
+ const total=Math.max(cap-floor,1),guess=total/5,base10=10**Math.floor(Math.log10(guess));
+ const step=([1,1.5,2,2.5,3,4,5,6,8,10].find(f=>f*base10>=guess)||10)*base10;
+ let min=Math.floor(floor/step)*step,max=Math.ceil(cap/step)*step;
+ if(max===min)max=min+step;
+ const px=k=>X+(W-X-R)*k/n,py=z=>Y+(H-Y-B)*(max-z)/(max-min);
+ const periodLabel=k=>mode==='restart'?new Date(Date.UTC(2021,k,1)).toISOString().slice(0,7):
+   k===0?'起始资金':new Date(base+(k-1)*86400000).toISOString().slice(0,10);
+ let svg='<svg role="img" aria-label="'+esc($('charthead').textContent)+'" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">';
+ for(let z=min;z<=max+step/3;z+=step){
+  let y=py(z);
+  svg+='<line x1="'+X+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'" stroke="var(--grid)"/>';
+  svg+='<text x="'+(X-10)+'" y="'+(y+4)+'" text-anchor="end">'+fmt(z,step>=1?0:1)+(mode==='nav'?'':'%')+'</text>';
+ }
+ let ticks=mobile?(width<345?2:3):6;
+ for(let q=0;q<=ticks;q++){
+  const index=Math.round(n*q/ticks),s=periodLabel(index);
+  const title=mode==='restart'?s:q===0?(p==='whole'?'2021-01':'2025-01'):s.slice(0,7);
+  svg+='<text x="'+px(index)+'" y="'+(H-8)+'" text-anchor="'+(q===0?'start':q===ticks?'end':'middle')+'">'+title+'</text>';
+ }
+ let line=mode==='nav'?1000:0;
+ svg+='<line x1="'+X+'" x2="'+(W-R)+'" y1="'+py(line)+'" y2="'+py(line)+'" stroke="var(--sub)" opacity=".55" stroke-dasharray="3 5"/>';
+ function path(z,color,alt){
+  let d=z.map((q,i)=>(i?'L':'M')+px(i).toFixed(2)+','+py(q).toFixed(2)).join('');
+  return '<path d="'+d+'" stroke="var(--'+color+')" stroke-linejoin="round" stroke-linecap="round" stroke-width="'+(alt?1.8:2.2)+'" fill="none" '+(alt?'stroke-dasharray="6 4"':'')+'/>';
+ }
+ svg+=path(v,'alt',true)+path(u,'teal',false);
+ svg+='<line id="guide" stroke="var(--quiet)" y1="'+Y+'" y2="'+(H-B)+'" stroke-dasharray="3 3"/>';
+ svg+='<circle id="marker1" r="4" fill="var(--teal)" stroke="var(--panel)" stroke-width="1.5"/><rect id="marker2" width="7" height="7" fill="var(--alt)" stroke="var(--panel)" stroke-width="1"/></svg>';
+ host.innerHTML=svg;
+ frame={u,v,px,py,n,X,W,R,periodLabel};
+ const q=$('cursor');q.max=n;if(reset)q.value=n;
+ showPoint(+q.value);
+}
+function showPoint(k){
+ const {u,v,px,py,periodLabel}=frame;
+ $('cursor').value=k;
+ const val=x=>mode==='nav'?money(x)+' USDT':fmt(x,2)+'%';
+ $('guide').setAttribute('x1',px(k));$('guide').setAttribute('x2',px(k));
+ $('marker1').setAttribute('cx',px(k));$('marker1').setAttribute('cy',py(u[k]));
+ $('marker2').setAttribute('x',px(k)-3.5);$('marker2').setAttribute('y',py(v[k])-3.5);
+ $('point').innerHTML='<span>'+periodLabel(k)+'</span><b class="strong">● '+val(u[k])+'</b><b class="amber">■ '+val(v[k])+'</b>';
+ $('cursor').setAttribute('aria-valuetext',periodLabel(k)+'，所选账户 '+val(u[k])+'，对照 '+val(v[k]));
+}
+$('cursor').oninput=e=>showPoint(+e.target.value);
+function moveAt(e){
+ const {X,W,R,n}=frame;
+ let x=(e.clientX-$('graph').getBoundingClientRect().left-X)/(W-X-R);
+ showPoint(Math.round(n*Math.min(1,Math.max(0,x))));
+}
+$('graph').onpointerdown=moveAt;
+$('graph').onpointermove=e=>{if(e.pointerType==='mouse'||e.buttons)moveAt(e)};
+if(window.ResizeObserver)new ResizeObserver(()=>plot(false)).observe($('graph'));
+else window.addEventListener('resize',()=>plot(false));
+function discover(){
+ const cohort=db.episode.filter(r=>r.group==='still'&&r.name==='fast1_L');
+ const [all,eligible,opened]=cohort;
+ const flowbox=(label,value)=>'<div><small>'+label+'</small><b>'+fmt(value)+'</b></div>';
+ $('funnel').innerHTML=[flowbox('冷门强买预警',all.n),flowbox('计划开仓',eligible.n),flowbox('模拟新开仓',opened.n),flowbox('命中预警',opened.hit)].join('<span>→</span>');
+ table('payoff',['这一批开仓','笔数','净损益 USDT'],[
+  ['后来持续变热',fmt(opened.hit),tone(opened.net_if_hit,money(opened.net_if_hit))],
+  ['其余交易',fmt(opened.n-opened.hit),tone(opened.net_if_miss,money(opened.net_if_miss))],
+  ['合计',fmt(opened.n),tone(opened.net,money(opened.net))]]);
+ table('take',['范围','命中率','覆盖升温事件'],cohort.map((r,i)=>[['预警','开仓计划','模拟成交'][i],pct(r.rate),fmt(r.found)+' / '+fmt(r.episodes)]));
+ $('survivors').textContent='提前命中的交易平均每笔净赚 '+pct(opened.unit_hit)+'，但 '+pct(1-opened.rate)+' 的开仓没有命中。即使每笔平均只亏 '+pct(-opened.unit_miss)+'，合计损失也超过命中组的盈利。';
+ const m=db.matched.find(r=>r.metric==='hot'),price=db.matched.find(r=>r.metric==='price24');
+ $('peercheck').textContent='同样冷门、同时放量的币提供了对照。在 '+fmt(m.n)+' 对信号中，强买方后七天持续热门率为 '+pct(m.treated)+'，对照为 '+pct(m.peer)+'。按未来完整日统计，配对后的 24 小时价格收益差仅为 '+fmt(price.gap*10000,1)+' 个基点。';
+ const q=db.trace.find(v=>v.name==='fast1_L'&&v.group==='still'&&v.state==='opened');
+ $('holdintro').textContent='在 '+q.hits+' 笔提前命中的多单中，'+q.exited+' 笔在滚动成交额首次进入前 36 名时已经平仓。信号到首次进入的中位时间为 '+q.median_hours_from_trigger+' 小时。以下把同样的期限调整应用于所有冷门信号。';
+ const holdrows=[];
+ for(const sign of ['L','S','B'])for(const hour of [24,168]){
+  const id='cold'+hour+'_'+sign,h=db.hold.find(row=>row.name===id&&row.period==='whole');
+  const z=db.horizon.find(row=>row.side===sign&&row.period==='whole'&&row.horizon===hour+'h');
+  const mix=db.hold.find(row=>row.name==='mix_'+id&&row.period==='whole');
+  holdrows.push([{L:'强买做多',S:'强卖做空',B:'多空合并'}[sign],hour===24?'一天':'七天',z?fmt(z.n):'—',z?tone(z.net,pct(z.net,3)):'—',tone(h.cagr,pct(h.cagr)),pct(h.dd),tone(mix.cagr,pct(mix.cagr))]);
+ }
+ table('holdresult',['方向','目标持有','事件数','每次净收益','独立年化','独立回撤','配 80% C 年化'],holdrows);
+ const meanings={early:'严格预警',flow:'冷门强买',amount:'冷门中放量、低涨幅',absorb:'冷门强买、低涨幅',rising:'冷门强买、放量',weak:'冷门弱势 · 做空'};
+ table('broad',['日频条件','成熟预警','持续热门','命中率','涨幅达 25%','平均净收益'],Object.entries(meanings).map(([k,v])=>{
+  const r=db.summary.find(x=>x.method===k);
+  return [v,fmt(r.observed),fmt(r.hit),pct(r.hot),fmt(r.jump_n),tone(r.net,pct(r.net))];
+ }));
+ showFills();
+ earlyList();
+}
+function showFills(){
+ const log=db.trades.map(a=>Object.fromEntries(db.fields.map((k,i)=>[k,a[i]])));
+ const readable=h=>new Date(Date.UTC(2019,0,1)+3600000*h).toISOString().slice(0,16).replace('T',' ');
+ const names=new Map();
+ for(const x of log){
+  if(!names.has(x.symbol))names.set(x.symbol,[]);
+  names.get(x.symbol).push(x);
+ }
+ const coin=$('instrument'),clock=$('alarmtime');
+ coin.innerHTML=Array.from(names.keys()).sort().map(k=>opt(k,k+'  ·  '+names.get(k).length+' 笔')).join('');
+ coin.value=log[0].symbol;
+ function show(){
+  const x=names.get(coin.value)[+clock.value];
+  const hot=x.first_day?'符合提前命中条件。首次持续热门事件始于 '+x.first_day+'。触发后 '+x.cross_after_signal+' 小时，滚动 24 小时成交额首次进入前 36。':'不符合提前命中条件。';
+  $('fillfacts').innerHTML='<h3>'+esc(x.symbol)+'　'+tone(x.net,(x.net>0?'+':'')+money(x.net,3)+' USDT')+'</h3>'+
+   '<p>触发时按 30 日成交额中位数排名第 '+fmt(x.rank)+'，滚动 24 小时排第 '+fmt(x.rolling_rank)+'。单小时成交额放大到 '+fmt(x.multiple,2)+' 倍，净主动买入占 '+pct(x.imbalance)+'。</p>'+
+   '<p>开仓窗口从 '+readable(x.hour+1)+' UTC 开始，开仓额 '+money(x.start)+' USDT。经过 '+fmt(x.duration)+' 小时平仓。'+hot+'</p>'+
+   '<p>价格损益 '+money(x.gross,3)+'，资金费 '+money(x.fund,3)+'，成本 '+money(x.fee,3)+' USDT，净回报 '+tone(x.unit,pct(x.unit))+'。</p>';
+ }
+ function choose(){
+  clock.innerHTML=names.get(coin.value).map((a,i)=>opt(i,readable(a.hour)+(a.first_day?' · 命中':''))).join('');
+  show();
+ }
+ coin.onchange=choose;clock.onchange=show;choose();
+}
+function earlyList(){
+ const selected=$('special').checked;
+ const a=db.early.filter(r=>!selected||!['USDC','USTC','PAXG','XAUT'].includes(r.symbol.replaceAll('@','')));
+ const n=a.length,total=k=>a.filter(r=>r[k]===1).length;
+ $('eventmetrics').innerHTML=met('预警次数',fmt(n),fmt(new Set(a.map(r=>r.symbol)).size)+' 个合约')+
+  met('至少一天进前 36',fmt(total('once')),pct(total('once')/n))+
+  met('持续热门',fmt(total('hot')),pct(total('hot')/n))+
+  met('日末涨幅达 25%',fmt(total('jump')),pct(total('jump')/n));
+ $('alert').innerHTML=a.map((r,i)=>opt(i,r.signal+' · '+r.symbol)).join('');
+ $('alerts').innerHTML=a.map((r,i)=>'<button type="button" aria-label="'+esc(r.signal+' '+r.symbol+' 净收益 '+pct(r.net))+'" data-idx="'+i+'" class="'+(r.net>0?'win':'loss')+'">'+(r.net>0?'＋':'−')+'</button>').join('');
+ function inspect(i){
+  $('alert').value=String(i);
+  for(const button of $('alerts').children)button.setAttribute('aria-pressed',String(+button.dataset.idx===i));
+  let r=a[i];
+  $('facts').innerHTML='<h3>'+esc(r.symbol)+'　'+esc(r.signal)+'</h3>'+
+  '<p>30 日成交额排名第 '+fmt(r.rank)+'，当日第 '+fmt(r.today)+'。三日成交额放大至 '+fmt(r.increase,2)+' 倍，订单流 '+pct(r.flow)+'，前七日涨幅 '+pct(r.ret7)+'。</p>'+
+  '<p>后七日有 '+(r.once?'1':'0')+' 天进入成交额前 36，日末涨幅'+(r.jump?'达到':'未达到')+' 25%。</p>'+
+  '<p>扣摩擦后价格收益 '+pct(r.price)+'，资金费 '+pct(r.fund)+'，合计 <b>'+tone(r.net,pct(r.net))+'</b>。'+(r.matched?'同期配对币 '+esc(r.control_symbol)+' 的净收益为 '+pct(r.control_net)+'。':'当天没有符合条件的配对币。')+'</p>';
+ }
+ $('alert').onchange=e=>inspect(+e.target.value);
+ for(const button of $('alerts').children)button.onclick=()=>{
+  inspect(+button.dataset.idx);
+  if($('facts').getBoundingClientRect().top<0)$('facts').scrollIntoView({block:'center'});
+ };
+ inspect(0);
+}
+$('special').onchange=earlyList;
+function frequency(){
+ const {p}=selections(), fast=$('tempo').value==='fast', side=$('side').value,amount=+$('charge').value;
+ const hours=[24,8,4,1];
+ const data=hours.map(h=>db.costs.find(z=>z.name===$('tempo').value+h+'_'+side&&z.period===p&&z.multiple===amount));
+ $('clockmethod').textContent=fast?'每次只检查刚结束的一个小时。成交额至少 10 万 USDT 且达到前 168 小时中位数的三倍，买卖失衡至少达到正负 10%。目标持有 24 小时。':
+  '每次都按此前 336 小时重建 14 个连续 24 小时段，再计算等权订单流。回望长度保持不变。';
+ const bound=Math.max(.05,...data.map(r=>Math.abs(r.cagr)));
+ $('clockbars').innerHTML=data.map((r,i)=>{
+  const width=Math.abs(r.cagr)*50/bound;
+  return '<div class="clockrow"><span>'+hours[i]+' 小时</span><div class="track"><i class="'+(r.cagr<0?'down':'')+'" style="--width:'+width+'%;--left:'+(r.cagr<0?50-width:50)+'%"></i></div><b>'+tone(r.cagr,pct(r.cagr))+'</b><small>'+pct(r.dd)+'</small></div>';
+ }).join('');
+ table('clockdetail',['观察间隔','实际成交','时均总敞口¹','年换手','摩擦 USDT','资金费 USDT'],data.map((r,i)=>[hours[i]+' 小时',fmt(r.trades),pct(r.intraday),fmt(r.turnover,1)+'×',money(r.cost,1),money(r.fund,1)]));
+ const x=data[3];
+ let info='¹ 总敞口按每小时末的多空绝对市值之和除以净值，再取平均。';
+ if(fast&&side==='B'&&amount===1){
+  const phase=db.phase.find(r=>r.interval===24&&r.period===p);
+  info+='快速信号若每天只检查一次，24 个 UTC 起始时刻有 '+phase.positive+' 个盈利，中位年化 '+pct(phase.median)+'。';
+ }else info+='当前每小时账户的实际综合摩擦约为单边 '+fmt(x.average_bps,2)+' 基点，持仓受交易门槛和可成交量影响。';
+ $('clocknote').textContent=info;
+ const timing=db.clocks.filter(row=>row.period===p);
+ const titles={C:'原版 C',sooner:'提前一天 · 分两窗',clock24:'每日一次 · 同窗',clock8:'每 8 小时',clock4:'每 4 小时',clock1:'每 1 小时',one_alert:'强信号额外刷新'};
+ $('coreperiod').textContent=p==='whole'?'补充检验 · 全段':'补充检验 · 后段';
+ table('coreclock',['核心多空','费后年化','最大回撤','重启中位','年换手','一半摩擦年化','零摩擦年化'],timing.map(z=>[titles[z.name],tone(z.cagr,pct(z.cagr)),pct(z.dd),pct(z.roll),fmt(z.turnover,1)+'×',pct(z.half_cost),pct(z.zero_cost)]));
+ const hourly=timing.find(r=>r.name==='clock1'),day=timing.find(r=>r.name==='clock24'),single=timing.find(r=>r.name==='one_alert');
+ $('coreview').textContent='相比同窗的每日一次，每小时刷新后的年化变化为 '+diff(hourly.cagr-day.cagr)+'。采用强信号额外刷新时为 '+diff(single.cagr-day.cagr)+'。全段 2,186 天中，340 天触发了额外刷新。';
+ const rights=db.timing.filter(z=>z.period===p&&z.horizon===24&&(!['L','S'].includes(side)||z.side===side));
+ const desc={early5:'等 1 分钟，取 5 分钟',early30:'等 1 分钟，取 30 分钟',registered:'等 1 小时，取 1 小时'};
+ table('minute',['方向','成交窗口','配对次数','净收益均值','容量过关','相对原窗口'],rights.map(z=>[z.side==='L'?'多':'空',desc[z.entry],fmt(z.complete),tone(z.net,pct(z.net,3)),pct(z.both),z.entry==='registered'?'基准':fmt(z.gap*10000,1)+' 基点']));
+ const oi=db.pulse_checks.filter(z=>z.period===p&&['oi_up','oi_nonpositive'].includes(z.group)&&(!['L','S'].includes(side)||z.side===side));
+ table('oi',['脉冲','未平仓量','可计收益','24 小时平均净收益','持续热门比例'],oi.map(z=>[z.side==='L'?'强买':'强卖',z.group==='oi_up'?'增加':'未增加',fmt(z.economic),tone(z.net24,pct(z.net24,3)),pct(z.hot)]));
+}
+for(const key of ['side','tempo','charge'])$(key).onchange=frequency;
+function risk(){
+ const {a,b,x,y}=selections();
+ $('riskhead').textContent=a.name;
+ $('risknums').innerHTML=met('最差单日',pct(x.worst),'按日末权益')+
+  met('小时末最大回撤',pct(x.hourdd),'对照 '+pct(y.hourdd))+
+  met('最低维保余量',pct(x.slack),'相对前一日净值')+
+  met('最大小时总敞口',pct(x.peak_gross),'按小时末计');
+ const shock=[['历史行情 · 5% 维保','partial','小时'],['历史行情 · 10% 维保','breach10','小时'],
+  ['单一空头再涨 500%','shock','天'],['两大空头各涨 500%','pair','天'],['全部空头各涨 200%','all_short','天'],['单空再涨 1,131%','outsize','天']];
+ table('shock',['情景','所选账户','对照'],shock.map(([n,k,u])=>[n,tone(-x[k],fmt(x[k])+' '+u),tone(-y[k],fmt(y[k])+' '+u)]));
+ const depth=[['请求额成交比例','ratio'],['无窗口价格的请求','miss'],['一次窗口退不完','exit_one_rate'],['七次窗口退不完','exit_seven_rate'],
+    ['单一空头峰值¹','max_short'],['退市强制结算','forced'],['正贡献最高的币','leader'],['其占正贡献比例','leader_positive']];
+ const val=(z,k)=>k==='leader'?esc(z[k]||'—'):(k==='forced'||k==='miss')?fmt(z[k])+' 次':pct(z[k]);
+ table('depth',['记录','所选账户','对照'],depth.map(([n,k])=>[n,val(x,k),val(y,k)]));
+ $('riskreading').textContent='¹ 按小时不利高价与部分成交两端，除以前一日净值。对照为 '+b.name+'。'+
+ (x.miss>0?'有 '+fmt(x.miss)+' 次缺少成交价格，按未成交处理。':'')+
+ (x.shock+x.pair+x.all_short>0?'所选账户在额外的挤空压力中触线。':'所选账户在单空、双空各加 500% 和全空加 200% 的压力下均未触线。')+
+ (x.outsize>0?'若最大空头再涨 1,131%，仍有 '+fmt(x.outsize)+' 个触线日。':'更大的冲击、断连与盘口耗尽仍可能导致强平。');
+ const scenarios=[['标准执行','cagr'],['取消全部资金费','none'],['正收款按八小时千一封顶','cap'],['取消估算价格对应的正收款','direct'],
+  ['收款减半、付款增半','cashstress'],['摩擦翻倍','double'],['下单延迟','delay'],['摩擦翻倍并延迟','joint'],['可成交量降至十分之一','thin'],
+  ['最低开仓金额提高至 10 USDT','ten'],['退市惩罚增至名义额的 100%','exit'],['极端行情中暂停下单三天','halt']];
+ table('stress',['情景','所选年化','对照年化','所选较标准变化'],scenarios.map(([n,k])=>[n,tone(x[k],pct(x[k])),pct(y[k]),k==='cagr'?'—':diff(x[k]-x.cagr)]));
+}
+activate('portfolio');
+</script>
+</body></html>
