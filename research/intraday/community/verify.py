@@ -2511,6 +2511,59 @@ def bybit_days():
     COUNT["ny_calendar_tests"] += len(bands)
 
 
+def event_concentration():
+    fields = "asset rule"
+    main = unique("snapshot_field", "asset rule depth delay")
+    tail = unique("snapshot_field_tail", fields)
+    ev = unique("snapshot_field_events", "asset rule symbol rank_in_time")
+    require(len(tail) == 6, "event groups")
+    cash = defaultdict(list)
+    counts = defaultdict(Counter)
+    hours = defaultdict(Counter)
+    for (asset, rule, s, i), r in ev.items():
+        k = asset, rule
+        ref = "continue" if rule == "reverse" else "reverse"
+        t = num(r, "entry_second")
+        require(
+            t == num(ev[asset, ref, s, i], "entry_second")
+            and num(r, "hour") == t // 3600 % 24,
+            k,
+        )
+        n = int(i)
+        dt = t - num(ev[asset, rule, s, str(n - 1)], "entry_second") if n > 1 else 900
+        require(dt >= 0 and num(r, "overlap") == int(dt < 900), k)
+        counts[k]["signals"] += 1
+        counts[k]["overlap"] += dt < 900
+        if num(r, "paired"):
+            counts[k]["paired"] += 1
+            counts[k]["paired_overlap"] += dt < 900
+            z = val(r, "net_bp")
+            cash[k].append(z)
+            hours[k][num(r, "hour")] += z
+        else:
+            require(r["net_bp"] == "", k)
+    require(set(tail) == set(cash), fields)
+    for k, r in tail.items():
+        src = main[k + ("0.5", "500")]
+        x = sorted(cash[k])
+        n = len(x)
+        for c in ("paired", "wins", "signals"):
+            near(r[c], src[c], k)
+        for c in ("paired", "paired_overlap", "signals", "overlap"):
+            near(r[c], counts[k][c], k)
+        near(r["mean"], src["net"], k)
+        near(r["mean"], math.fsum(x) / n, k)
+        near(r["median"], (x[(n - 1) // 2] + x[n // 2]) / 2, k)
+        near(r["strongest"], x[-1], k)
+        near(r["unfavorable"], x[0], k)
+        near(r["outside_one"], math.fsum(x[:-1]) / (n - 1), k)
+        near(r["outside_five"], math.fsum(x[:-5]) / (n - 5), k)
+        near(r["wins"], sum(c > 0 for c in x), k)
+        near(r["active_hours"], len(hours[k]), k)
+        near(r["positive_hours"], sum(c > 0 for c in hours[k].values()), k)
+    COUNT["field_events"] += len(ev)
+
+
 def snapshot_check(mode):
     label = "snapshot_" + mode
     cover = unique(label + "_coverage", "day symbol")
@@ -4998,6 +5051,8 @@ def main():
             pulse_timestamps()
         if include("timing_guard"):
             timing_guard()
+        if include("snapshot_field_tail"):
+            event_concentration()
         if include("observed_performance"):
             observed()
         if include("public_role_costs"):
