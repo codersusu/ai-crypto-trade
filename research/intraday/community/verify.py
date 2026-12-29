@@ -129,9 +129,9 @@ def key(r, cols):
     return tuple(r[k] for k in cols.split())
 
 
-def unique(label, cols):
+def unique(label, cols, sub="tables"):
     data = {}
-    for r in rows(label):
+    for r in rows(label, sub):
         k = key(r, cols)
         require(k not in data, (label, k))
         data[k] = r
@@ -1827,7 +1827,9 @@ def clock_check():
         require(
             num(r, "train") >= num(r, "train_r")
             and num(r, "train") >= num(r, "train_f")
-            and 0 <= num(r, "variables") <= 40,
+            and 0 <= num(r, "variables") <= 40
+            and (num(r, "variables") == 0) == (t["slope"] == "")
+            and val(r, "max_gap") <= 1.00001e-6,
             k,
         )
     for a in ("BTC", "ETH"):

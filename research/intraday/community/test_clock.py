@@ -18,6 +18,15 @@ except ImportError:
 
 
 class TestClock(unittest.TestCase):
+    def test_constant_forecast_has_no_identifiable_slope(self):
+        y = np.arange(-8, 9, dtype=float)
+        with np.errstate(divide="raise", invalid="raise"):
+            for intercept in (0.0, -0.1, 0.3):
+                result = paper(y, np.full_like(y, intercept))
+                self.assertTrue(np.isnan(result["slope"]))
+                self.assertTrue(np.isfinite(result["r2"]))
+            self.assertAlmostEqual(paper(y, y / 2)["slope"], 2)
+
     def setUp(self):
         self.rng = np.random.default_rng(42)
         self.s = np.tile(

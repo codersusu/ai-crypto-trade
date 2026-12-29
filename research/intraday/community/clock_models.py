@@ -141,7 +141,7 @@ def path(x, y, alphas):
             (y - ym) / ys,
             alphas=alphas,
             precompute=True,
-            max_iter=50000,
+            max_iter=5000000,
             tol=1e-6,
         )
     np.testing.assert_array_equal(penalties, alphas)

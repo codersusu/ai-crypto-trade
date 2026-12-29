@@ -34,7 +34,11 @@ def paper(y, yhat):
         fraction_long=(yhat > 0).mean(),
         hit=(np.sign(y) == np.sign(yhat)).mean(),
         hit_nonzero=((y * yhat > 0).sum() / (y != 0).sum()),
-        slope=np.cov(y, yhat, ddof=0)[0, 1] / np.var(yhat),
+        # A fitted intercept alone cannot identify a calibration slope. Even
+        # identical floats can have a tiny nonzero computed variance.
+        slope=np.cov(y, yhat, ddof=0)[0, 1] / np.var(yhat)
+        if np.ptp(yhat) > 0
+        else np.nan,
         r2=1 - ((y - yhat) ** 2).sum() / (y**2).sum(),
         avg_abs_prediction=np.mean(abs(yhat)),
         gross_bp=(y * np.sign(yhat)).mean(),
