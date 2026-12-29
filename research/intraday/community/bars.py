@@ -14,7 +14,7 @@ def period(tag):
     return pd.Period(tag, freq="D" if len(tag) == 10 else "M")
 
 
-def single(kind, s, tag):
+def single(kind, s, tag, *, repair=True):
     info = period(tag)
     origin = info.start_time.value // 1000000
     n = (info.end_time.value + 1 - info.start_time.value) // 60_000_000_000
@@ -71,6 +71,17 @@ def single(kind, s, tag):
         missing=int(n - ok.sum()),
         empty=int(((v == 0) & ok).sum()) if dim == 9 else 0,
     )
+    if (
+        repair
+        and kind == "mark1"
+        and len(tag) == 7
+        and tag <= "2026-11"
+        and s in ("BTCUSDT", "ETHUSDT", "BTCUSDC", "ETHUSDC")
+    ):
+        from mark_recovery import augment
+
+        stats["recovered"] = augment(s, tag, z) if stats["missing"] else 0
+        stats["unresolved"] = stats["missing"] - stats["recovered"]
     return z, stats
 
 
