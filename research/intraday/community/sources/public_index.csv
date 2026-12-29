@@ -1,0 +1,5 @@
+asset,tag,url,sha256,bytes,rows
+BTC,2026-05,https://data.binance.vision/data/futures/um/monthly/indexPriceKlines/BTCUSDT/1m/BTCUSDT-1m-2026-05.zip,f906f26715247ac0499532117fff07ff9c1912fc8175c2559b5c96fb00fd6df9,1047983,44640
+BTC,2026-07,https://data.binance.vision/data/futures/um/monthly/indexPriceKlines/BTCUSDT/1m/BTCUSDT-1m-2026-07.zip,80f701b6e752ee9a04e9069472d6eb1165c4f379ee9cfd4c7bc11eb98a4a8175,1037742,44640
+ETH,2026-05,https://data.binance.vision/data/futures/um/monthly/indexPriceKlines/ETHUSDT/1m/ETHUSDT-1m-2026-05.zip,436e115ba609b24d3f27ac43176e7cd37a0ffc05d12692990421e3af91067c42,932263,44640
+ETH,2026-07,https://data.binance.vision/data/futures/um/monthly/indexPriceKlines/ETHUSDT/1m/ETHUSDT-1m-2026-07.zip,dd2524b6c7fbfcc8da296da3e8068818660f590f32f6467236cd0f1585b4bc73,915717,44640

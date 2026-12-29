@@ -21,6 +21,7 @@ import pyarrow.parquet as pq
 
 from public_data import CACHE, SRC, T, cal, epoch_ms
 from market import csv
+import public_oracle
 
 OUT = CACHE / "public_fills"
 COINS = ("BTC", "ETH")
@@ -230,7 +231,7 @@ def funding(stop=END):
             [pd.read_parquet(f) for f in sorted(OUT.glob(k + "_*.parquet"))]
         )
         assert not data[k].duplicated(["coin", "ms"]).any()
-    out = []
+    out, logs, summary = [], [], []
     for c in COINS:
         x = data["ctx"].query("coin==@c").sort_values("ms")
         r = data["fund"].query("coin==@c").sort_values("ms")
@@ -252,7 +253,6 @@ def funding(stop=END):
             np.abs(targets - stamp[i]) <= np.abs(stamp[j] - targets), i, j
         )
         age = targets - stamp[choose]
-        assert np.max(np.abs(age)) <= 600_000, (c, np.max(np.abs(age)))
         mark = x.mark_px.to_numpy(float)
         oracle = x.oracle_px.to_numpy(float)
         assert np.all(
@@ -264,24 +264,28 @@ def funding(stop=END):
                 dict(
                     asset=c,
                     ms=targets,
-                    age_ms=age,
-                    hourly=x.fallback.to_numpy()[choose],
                     rate=rate,
-                    oracle=oracle[choose],
-                    mark=mark[choose],
                     end_anchor=np.arange(len(rate)) == total,
-                    oracle_delta=np.maximum(
-                        np.abs(oracle[choose] - oracle[np.maximum(choose - 1, 0)]),
-                        np.abs(
-                            oracle[choose]
-                            - oracle[np.minimum(choose + 1, len(oracle) - 1)]
-                        ),
+                    **public_oracle.patch(
+                        c,
+                        stamp,
+                        oracle,
+                        mark,
+                        x.fallback.to_numpy(),
+                        choose,
+                        targets,
+                        age,
+                        JAN,
+                        stop,
+                        logs,
+                        summary,
                     ),
                 )
             )
         )
     result = pd.concat(out, ignore_index=True)
     if stop == END:
+        public_oracle.publish(logs, summary)
         csv(result, FUND)
     return result
 
