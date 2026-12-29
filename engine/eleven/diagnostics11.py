@@ -125,7 +125,7 @@ def explain_pulses(m,h):
             y=p[mask]
             w=z[(z.sign==side)&(z.hour>=lo*24)&(z.hour<(hi+1)*24)]
             checks={'dedup':y,'cold':y[y.cold],'cold_still':y[y.clean],
-                    'cold_now_top':y[y.cold&(y.rolling<=36)],'now_top':y[y.rolling<=36],
+                    'cold_now_top':y[y.cold&(y['rolling']<=36)],'now_top':y[y['rolling']<=36],
                     'oi_sample':w,'oi_unavailable':w[w.oi_change.isna()],
                     'oi_up':w[w.oi_change>0],'oi_nonpositive':w[w.oi_change<=0]}
             for group,v in checks.items():
@@ -135,7 +135,7 @@ def explain_pulses(m,h):
                        hot_n=int(v.hot.sum()),lead_h=median(v.lead),economic=v.price24.count(),
                        econ_med=median(v.price24),win=(v.price24.dropna()>0).mean(),
                        med1=median(v.move1),med24=median(v.move24),negative_before=(v.move1<0).mean(),
-                       ranked_top=int((v.rolling<=36).sum()),ranked_out=int((v.rolling>72).sum()))
+                       ranked_top=int((v['rolling']<=36).sum()),ranked_out=int((v['rolling']>72).sum()))
                 for k in ('move1','move24','pre24','price1','price4','price8','price24','fund24','net24','hot','jump','joint'):
                     r[k]=metric(v[k])
                 if 'oi_change' in v:r['median_oi']=median(v.oi_change)
