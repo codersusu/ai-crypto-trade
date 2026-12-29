@@ -10,6 +10,7 @@
 - **Reddit** 公开提交存档中按帖子 ID 去重后有 861 条候选。剔除删除、移除和空内容后留 545 条，375 条匹配加密关键词，81 条还匹配至少五类规则或绩效关键词。选用 [3 小时 EMA](https://www.reddit.com/r/algotrading/comments/1uqlrwn/)、[HA 短线](https://www.reddit.com/r/Daytrading/comments/1up8mkh/)和[纽约突破](https://www.reddit.com/r/algotrading/comments/1j9pxsr/)。高回报截图、不可见模型、依赖补款和股票期权的案例不能用来复算一个固定本金的加密账户。存档存在漏帖和限流。
 - **YouTube** 原站无法直接完整访问。实际依据是创作者配有视频的页面、解说文字、公开笔记本和第三方复写脚本。以 [Trading Rush](https://tradingrush.net/best-bitcoin-trading-strategy-ever-with-proof-tested-100-times/) 为例，作者报告 BTC 上 100 笔约 62% 胜率，缺少可逐笔核对的完整账户记录。页面和对应视频只算一项主张。频道引用、脚本转述和作者亲述分别标明，未经观看的原视频没有当成已核实原件。
 - **TradingView、GitHub 和论文** 第一批九个脚本检索页提供 194 个不同链接。优先找能落实到下单时间、方向、进出价的脚本，例如 [三重 Supertrend](https://www.tradingview.com/script/FUnOi1Nx/)、[Jesse RSI2](https://github.com/jesse-ai/example-strategies/blob/7c91e0a37bf62165790120d730442e4f6eb00364/RSI2/__init__.py)、[Freqtrade Scalp](https://github.com/freqtrade/freqtrade-strategies/blob/0e5ccccd543c2b1311b6efe829f419237cb5a26f/user_data/strategies/berlinguyinca/Scalp.py)。相关代码和文献为研究线索。移植到不同合约、加上执行与持有上限之后，测试的是移植后的规则。
+- **中文社区和配对交易** 加入 [FMZ 的 Dual Thrust](https://www.fmz.com/strategy/12101)、[R-Breaker](https://www.fmz.com/strategy/23531) 及 [VeighNa 的参数版本](https://github.com/vnpy/vnpy_ctastrategy/blob/19ec06309ca982dbc9c3571fb61effe4463ba461/vnpy_ctastrategy/strategies/dual_thrust_strategy.py)。另查 TradingView 配对交易等 8 个主题，读了 6 页作者说明。用 [bratan2 的双时间窗信号](https://www.tradingview.com/script/ubEBOMfJ-statistical-pairs-trading-indicator/)与两个 GitHub 实现做双腿检验。两条 Reddit BTC/ETH 讨论的存档正文已移除，排除。
 
 以上数字描述检索过程。有限来源不能估计全行业的盈利率。[索引](sources/references.csv)列原帖或出版物、实际检查载体和证据级别。网页 SHA-256 指当时取得并解压后的响应，Reddit 指返回该帖的公开查询页，视频条目指配套网页或代码，GitHub 条目标明文件对象 ID。网页、归档或费率可能在复查时变化。未刊载整篇帖子、视频、脚本或钱包明细。
 
@@ -141,6 +142,20 @@ Reddit 作者给出三小时 BTCUSD 均线趋势规则，75% 本金做多。我�
 **标记价与无法交易的时段。** BTC、ETH 两种报价的研究区间中，标记价月档共缺 20,179 分钟，经日档补 20,160 分钟，公开历史接口再补 4 分钟，剩 15 分钟。只补原缺值。对已完成的 1,732 条 USDC 路径重跑，订单、期末余额和资金费全部相同，一条路径回撤变动约 0.00012 个百分点，三条最低保证金缓冲有变动。交易价格仍可用的缺标价分钟，只能用成交价辅助估值，可能低估极端标记价。见[补档来源](sources/mark_recovery.csv)、[覆盖](tables/mark_coverage.csv)和[重算差异](tables/mark_impact.csv)。
 
 2021 年起两种现货共有 2,156 个缺失或非完整分钟，其中 2,154 个所在缺口的恢复时间与七次维护公告一致。日档与历史接口没有恢复合格交易分钟。停机期间不做成交。按季套保在两种现货各自 1,078 个缺失分钟都有持仓，ETH 另遇 11 个缺标价分钟。停机期间即使价格风险看起来小，也无法保证随时平仓。[缺口与公告核对](tables/spot_gaps.csv)。
+
+### 能复算出高夏普，交易日也可能完全错位
+
+[coderaashir 的说明](https://github.com/coderaashir/Crypto-Pairs-Trading/blob/efbd60357c250dfbf90620237a6da97973b6717f/README.md)报告三对加密货币的日线夏普。[交易脚本](https://github.com/coderaashir/Crypto-Pairs-Trading/blob/efbd60357c250dfbf90620237a6da97973b6717f/main.py)按时间升序请求 2015–2020 年 Bitfinex 日线，仅拼接返回的收盘价列。默认请求每币得到 120 行。BTC 和 LTC 首日都为 2015-01-02，ETH 从 2016-03-09 开始，XRP 从 2017-05-19 开始。每行代表的日期不同，无法同时成交这两条腿。
+
+|原始配对|按行相差天数|按行训练夏普|按行测试夏普|共同日期训练|共同日期测试|
+|---|---:|---:|---:|---:|---:|
+|BTC / ETH|432|4.744124|1.158460|3.557915|1.620736|
+|BTC / LTC|0|3.182864|−1.808723|3.182864|−1.808723|
+|BTC / XRP|868|3.630110|2.060752|4.043754|−1.256911|
+
+[逐请求清单](sources/spread_days.csv)与[复算表](tables/spread_audit.csv)显示，原先 6 个数字都精确复现到小数点后 6 位。按日对齐需要先明确请求足够多的记录，再取共同日期。沿用原先的 60 个训练日、下标 61 到 118 的 58 个测试日、仓位改变一次扣 0.001 及 √252 系数。BTC/ETH 的分数上升，BTC/XRP 变号，原来对齐的 BTC/LTC 不变。即使日期修好，选币脚本仍使用更晚的 2020 年数据，双腿同权按日收益相减，未提供足以建仓的真实账户。以上均是诊断分数，与 1,000 USDT 的净收益分开呈现。
+
+[深度学习配对论文](https://doi.org/10.3389/fams.2026.1749337)明确未显式计入交易成本。[多重分形配对论文](https://doi.org/10.3390/fractalfract10080530)使用日价、每周换仓及每腿每次 0.1% 的摩擦。两篇各有启发，不能直接据此推断小时级配对收益。
 
 ## 同样的信号换一个低费市场
 
