@@ -60,9 +60,45 @@ def check(m,s,h):
     return dict(prior_liquidity=int(m.valid.sum()),checked=int(counts),main=len(covered),all_checks=int(events),unique=len(sym),settlements=int(observed.sum()),
                 estimates=int((observed&(x.estimate>0)).sum()),outside=int(discrepancy.sum()),
                 mark_missing=int((observed&~np.isfinite(a)).sum()),aliases=n)
+def coverage(m,h):
+    """Regenerate the archive coverage table without the online collector or any results."""
+    d,j=m.ix,m.jx
+    year=m.date.year.to_numpy()[d]
+    prior=np.zeros(m.shape,bool)
+    prior[1:]=m.old[:-1]&m.eligible[:-1]
+    eligible=prior[d,j]
+    trades=np.isfinite(h.quote).sum(axis=1)
+    bounds=(np.isfinite(h.lo)&np.isfinite(h.hi)).sum(axis=1)
+    marks=np.isfinite(h.mc).sum(axis=1)
+    zeros=(h.quote==0).sum(axis=1)
+    # Compare the raw bars, not the execution prices patched at UTC 01 and 02.
+    def differs(x,y):
+        return abs(x-y)>np.maximum(.00001,abs(y)*1.e-6)
+    aggregate=(differs(np.nansum(h.quote,axis=1),m.quote[d,j]) |
+               differs(np.nansum(h.buy,axis=1),m.taker[d,j]))
+    execution=np.zeros(len(d),bool)
+    for hour in (1,2):
+        price,limit=m.tape[:,2*hour-2:2*hour].T
+        volume=h.volume[:,hour]
+        raw=np.divide(h.quote[:,hour],volume,out=np.zeros_like(volume),where=volume>0)
+        size=np.minimum(h.volume[:,hour-1],volume)
+        capacity=differs(size,limit)
+        execution|=(price>=0)&((abs(raw-price)>abs(price)*1.e-6+1.e-13)|capacity)
+    rows=[]
+    for y in range(m.date[m.start].year,m.date[-1].year+1):
+        for state in (True,False):
+            use=(year==y)&(eligible==state)
+            complete=use&(trades==24)
+            rows.append(dict(year=y,prev_eligible=state,days=use.sum(),hours=24*use.sum(),
+                trade=trades[use].sum(),bounds=bounds[use].sum(),mark=marks[use].sum(),
+                zeros=zeros[use].sum(),complete=complete.sum(),
+                aggregate_diff=(complete&aggregate).sum(),execution_diff=(use&execution).sum()))
+    put('hour_coverage.csv',rows)
+
 def main():
     m=Day();s=Signals(m);h=Hours(m)
     result=check(m,s,h)
+    coverage(m,h)
     print(result)
     record('calendar_check.json',result)
     assert m.date[0]==pd.Timestamp('2019-01-01')
