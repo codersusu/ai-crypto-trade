@@ -429,6 +429,23 @@ Reddit 作者给出三小时 BTCUSD 均线趋势规则，75% 本金做多。我�
 
 山寨币有可解释的毛反转，费后区间跨零。等 100 毫秒为 −0.72，等 2 秒为 +2.32，等 60 秒为 −4.18 bp。改用 2 秒后可配对数增为 514。只看两个时钟都有报价的同一批事件，2 秒相对 500 毫秒改善约 1.17 bp。按成交时刻直接观察会用到当时尚未收到的消息，标为 infeasible 的行仅供查错。
 
+### 逐笔清算与跨市场交易
+
+改用 Hyperliquid [清算专档](tables/cascade_coverage.csv.gz)，2025 年 8 月至 2026 年 11 月共 487 天。原生永续记录中去掉 61,961 次后备机制转移，保留 6,461,953 笔市价清算，按被清算一方的成交方向算净额。档案没有记录的时段不能保证没有发生强平。BTC 和 ETH 的一分钟净额至少 100 万美元，前 60 分钟未触发，收线后等 10 秒去币安 USDT 交易，持有一小时。以强制卖出为例，反转买入，延续卖出。各账户独立从 1,000 开始。
+
+|方向与账户|基准开仓|无摩擦累计|仅佣金 5 bp|基准累计|基准压力回撤|
+|---|---:|---:|---:|---:|---:|
+|[BTC 反转](tables/cascade_btc_performance.csv)|1,212|+2.52%|−20.70%|−25.19%|26.04%|
+|BTC 延续|1,212|−2.64%|−24.18%|−27.96%|28.63%|
+|[ETH 反转](tables/cascade_eth_performance.csv)|613|−15.46%|−27.37%|−29.55%|30.86%|
+|ETH 延续|613|+17.60%|+1.21%|−1.82%|8.62%|
+|[山寨币反转](tables/cascade_alt_performance.csv)|2,970|+6.63%|−7.93%|−15.56%|17.72%|
+|山寨币延续|2,970|−6.47%|−19.21%|−25.95%|26.88%|
+
+山寨币另以 15 分钟 25 万美元为门槛，过滤之前四根重复冲击。历史流动性名单和同名合约准入后，剩 3,533 个信号。单笔目标 5%，延后一整分钟，分钟成交均价，基准 5 + 3 bp。BTC、ETH 按 25% 目标逐秒交易，基准 5 + 1 bp。后两者全期最接近收支平衡的是 **ETH 延续**。免额外执行差能赚 12.10 USDT，但去掉最佳五笔亏 43.00。基准前五个月 −5.70%，后十一月 +4.11%，后段去最佳五笔也亏。转为价格极端的方向跟随时全期 −7.97%。
+
+**取得时间仍有条件。** [公开逐笔流](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/websocket/subscriptions)的常规 WsTrade 没有强平标记。[非验证节点](https://github.com/hyperliquid-dex/node/blob/405cc08b17a727ee51b0f9128918955a84439915/README.md)可做进一步处理，建议配置为 16 vCPU、128 GB 内存、500 GB 固态硬盘。这里没有此类节点的实测延迟。归档时点不是数据到达时点。上述账户未扣节点或供应商费用，不据此认定个人可以及时跟单。
+
 ## 数据归属与边界
 
 - 公开行情与费率来自 Binance、Bybit、Bitfinex、Bitstamp、Coinbase 及 Tardis 等。[数据清单](sources/)列字段、时间范围或下载地址。现场观察使用公开行情连接，未提交订单、接入交易账户或读取私有持仓。代码与数据处理在独立日内目录，保持日频冻结配置不变。
@@ -578,6 +595,7 @@ python3 cascade_alt.py
 python3 cascade_replay.py BTC
 python3 cascade_replay.py ETH
 python3 cascade_replay.py combine
+python3 pressure.py BTC ETH combine
 python3 cascade_first.py
 python3 first_data.py
 python3 first_raw.py data

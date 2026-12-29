@@ -1728,6 +1728,64 @@ def intersections():
             )
 
 
+def pressure_check():
+    fields = "asset venue source rule period"
+    data = account("pressure", fields, count=504)
+    audits = unique("pressure_accounting", fields + " scenario")
+    prior = {}
+    for asset in ("btc", "eth"):
+        prior.update(
+            unique(
+                "cascade_" + asset + "_accounting",
+                "asset source rule hold period scenario",
+            )
+        )
+    thresholds = unique("pressure_thresholds", "asset day")
+    require(
+        len(thresholds) == 974
+        and min(val(r, "threshold") for r in thresholds.values()) > 0,
+        "taker thresholds",
+    )
+    latest = {}
+    for r in rows("pressure_events"):
+        k = key(r, "asset source")
+        require(
+            num(r, "reversal") in (-1, 1) and num(r, "minute") > latest.get(k, 0) + 60,
+            k,
+        )
+        latest[k] = num(r, "minute")
+    require(len(latest) == 6, "pressure sources")
+    for k, r in data.items():
+        asset, venue, src, rule, period, mode = k
+        if r["status"] != "closed":
+            require(venue == "Bitfinex", k)
+            continue
+        if venue == "USDT" and src != "flow":
+            orig = prior[asset, src, rule, "60", period, mode]
+            require(audits[k]["global_hash"] == orig["movement_hash"], k)
+            for x in ("settlements", "trades", "fills"):
+                near(audits[k][x], orig[x], k)
+        months = {"whole": 16, "y25": 5, "y26": 11}[period]
+        near(val(r, "surplus_month") * months, val(r, "final") - 1000, k)
+        require(num(r, "events") >= num(r, "signals") >= num(r, "trades"), k)
+        if venue == "Bitfinex" or mode == "gross":
+            near(r["fee"], 0, k)
+        elif venue == "USDT":
+            near(r["fee"], val(r, "turnover") * 0.0005, k)
+        elif period == "y26":
+            near(r["fee"], val(r, "turnover") * 0.0004, k)
+    panel = unique("pressure_uncertainty", "asset venue source rule block")
+    expected = {
+        k[:4] + (block,)
+        for k, r in data.items()
+        if k[-2:] == ("y26", "standard") and r["status"] == "closed"
+        for block in ("30", "90")
+    }
+    require(set(panel) == expected, "pressure inference")
+    for k, r in panel.items():
+        near(r["estimate"], data[k[:-1] + ("y26", "standard")]["total"], k)
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -1945,6 +2003,8 @@ def main():
         if include("grid_performance"):
             grid_check()
         standard_groups()
+        if include("pressure_performance"):
+            pressure_check()
         intersections()
         if include("strategy_index"):
             index_crosscheck()
