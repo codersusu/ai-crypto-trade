@@ -1,0 +1,258 @@
+"""Only point TEST_DATABASE_URL at a dedicated, disposable PostgreSQL database."""
+
+import asyncio
+import json
+import os
+import secrets
+
+import httpx
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from paper import BANK, BOOKS, DAY, HOUR
+from paper.db import Store, connect
+from paper.engine import OPEN_GRACE, Engine, account_cards, initial
+from paper.ledger import Incomplete
+from paper.market import Public, seed
+from paper.monitor import cohort, report, sample_depth
+from paper.notify import deliver
+from paper.web import app, attempts
+
+pytestmark = pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="no dedicated test database")
+
+
+class Clock:
+    many = Public.many
+
+    def __init__(self):
+        st = seed()["state"]
+        self.start = st["asof"] + DAY
+        self.clock = self.start + 25
+        self.market = st
+        self.rules = {
+            k: dict(
+                id=a["id"],
+                end=4_000_000_000,
+                status="TRADING",
+                step=0.000001,
+                max=1e10,
+                min=5.0,
+                min_qty=0.000001,
+            )
+            for k, a in st["market"].items()
+        }
+        self.px = {k: a["c"][-1] for k, a in st["market"].items()}
+        self.missing = False
+
+    def now(self):
+        return self.clock
+
+    async def prices(self, rules):
+        return {
+            k: dict(ts=self.clock, price=p, next=(self.clock // (8 * HOUR) + 1) * 8 * HOUR)
+            for k, p in self.px.items()
+        }
+
+    async def rates(self, start, end, allowed):
+        return {
+            (k, start): dict(symbol=k, t=start, ms=1000 * start + 2, rate=0.0001, price=self.px[k])
+            for k in allowed
+            if not self.missing and start % (8 * HOUR) == 0
+        }
+
+    async def opens(self, keys, t):
+        return {k: self.px[k] for k in keys}
+
+    async def ranges(self, keys, t):
+        return {k: dict(low=self.px[k] * 0.99, high=self.px[k] * 1.01, close=self.px[k]) for k in keys}
+
+    async def candles(self, keys, t):
+        assert self.clock >= t + HOUR
+        return {k: dict(price=self.px[k], size=1e13) for k in keys}
+
+    async def depth(self, k):
+        return dict(
+            asks=[[self.px[k] * 1.001, 1e9]],
+            bids=[[self.px[k] * 0.999, 1e9]],
+            seq=self.clock,
+            exchange=self.clock * 1000 - 1,
+            received=self.clock * 1000,
+        )
+
+    async def bars(self, k, t, n, width=HOUR):
+        assert self.clock >= t + n * width
+        p = self.px[k]
+        return [dict(vwap=p, close=p, quote=1e8, buy=5e7) for _ in range(n)]
+
+
+@pytest.fixture
+def runner(monkeypatch):
+    cfg = os.environ["TEST_DATABASE_URL"]
+    # The role is cluster-wide. Use only a dedicated test cluster or existing test password.
+    pwd = os.environ.get("TEST_READER_PASSWORD") or secrets.token_urlsafe(34)
+    api = Clock()
+    run = "test-" + secrets.token_hex(6)
+    monkeypatch.setenv("PAPER_RUN", run)
+    monkeypatch.setenv("DASHBOARD_PASSWORD", secrets.token_urlsafe(30))
+    monkeypatch.setenv("DASHBOARD_ORIGIN", "https://testserver")
+    monkeypatch.setenv(
+        "DASHBOARD_DATABASE_URL",
+        psycopg.conninfo.make_conninfo(cfg, user="paper_dashboard", password=pwd),
+    )
+    with connect(cfg) as c:
+        db = Store(c)
+        assert db.elect()
+        s, _ = db.setup(initial(api.clock), api.clock, pwd)
+        e = Engine(db, api, s, api.market)
+        asyncio.run(e.warm(api.rules))
+        yield e
+
+
+def tick(e, h, lag=30):
+    async def step():
+        a = e.api
+        a.clock = a.start + h * HOUR + lag
+        return await e.step(a.rules, await a.prices(a.rules))
+
+    return asyncio.run(step())
+
+
+def test_complete_days_restore_and_delayed_funding(runner):
+    e = runner
+    d = e.api.start
+    assert tick(e, 0) and tick(e, 1) and tick(e, 2)
+    assert e.db.has("intent", d + 2 * HOUR)
+    assert not e.db.has("fills", d + 2 * HOUR)
+    assert not tick(e, 2, 56)
+    for lag in (240, 960, 1860, 2760):
+        e.api.clock = d + 2 * HOUR + lag
+        for _ in range(2):
+            asyncio.run(sample_depth(e.db, e.api, e.state))
+    assert len(e.db.recent("depth")) == 4
+    s, m = e.db.load()
+    e = Engine(e.db, e.api, s, m)
+    assert tick(e, 3)
+    assert e.state["cycles"] == 1 and all(b["trades"] > 0 for b in e.state["books"].values())
+    n = e.db.verify(e.state)
+    assert n > 0
+    assert not tick(e, 3)
+    assert n == e.db.verify(e.state)
+    for h in range(4, 8):
+        tick(e, h)
+    e.api.missing = True
+    with pytest.raises(Incomplete, match="settled"):
+        tick(e, 8)
+    assert e.state["next"] == d + 8 * HOUR and e.db.verify(e.state) == n
+    e.api.missing = False
+    assert tick(e, 8, 150)
+    assert e.db.verify(e.state) > n
+    assert not tick(e, 8, 200)
+    ref = seed()["alpha"]
+    asyncio.run(cohort(e.db, e.api, e.api.rules, d, ref))
+    report(e.db, d, e.state, e.api.now())
+    assert len(e.db.recent("report")) == 1
+    assert not e.db.recent("alpha")
+    for h in range(9, 28):
+        assert tick(e, h)
+    asyncio.run(cohort(e.db, e.api, e.api.rules, d + DAY, ref))
+    assert len(e.db.recent("alpha")) == 3
+    assert e.db.verify(e.state) == e.state["checked"]
+    assert e.db.recent("daily")[0][2]["C_base"]["nav"] < BANK
+    assert all(r["h"] == 1 for _, _, r in e.db.recent("alpha"))
+    saved, _ = e.db.load()
+    assert saved == e.state
+    saved["books"]["C_base"]["cash"] += 1
+    with pytest.raises(Incomplete):
+        e.db.verify(saved)
+
+
+def test_late_cut_blocks_add_without_retroactive_fill(runner):
+    e = runner
+    tick(e, 0)
+    tick(e, 1, OPEN_GRACE + 1)
+    tick(e, 2)
+    tick(e, 3)
+    assert e.state["gaps"] == 2
+    assert not e.db.recent("intent") and not e.db.recent("fills")
+    assert e.state["cycles"] == 0 and e.db.verify(e.state) == 0
+
+
+def test_pg_lock_atomicity_alert_edges(runner):
+    e = runner
+    db = e.db
+    with connect(os.environ["TEST_DATABASE_URL"]) as c:
+        assert not Store(c).elect()
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        with db.atomic():
+            db.add("summary", 111, {})
+            db.add("summary", 111, {})
+    assert not db.has("summary", 111)
+    for i, shown in enumerate((True, True, False, False)):
+        with db.atomic():
+            db.issue("stage", shown, "中断", e.api.start + i)
+    pending = [r for r in db.pending(e.api.start + 5) if "中断" in r[2]]
+    assert len(pending) == 2 and "恢复" in pending[1][2]
+
+
+def test_auth_stale_and_readonly(runner):
+    e = runner
+    tick(e, 0)
+    for h in (1, 2, 3):
+        tick(e, h)
+    with e.db.atomic():
+        e.db.show("status", dict(observed=2, fresh=True), 2)
+        e.db.show("live", dict(cards=account_cards(e.state, e.api.px), ts=2), 2)
+    with connect(os.environ["DASHBOARD_DATABASE_URL"], True) as c:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute("SELECT state FROM sim.runs LIMIT 1")
+        with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
+            c.execute("UPDATE sim.viewdata SET updated=updated")
+    attempts.clear()
+    headers = {"origin": "https://testserver"}
+    with TestClient(app, base_url="https://testserver") as client:
+        assert client.get("/healthz").json() == {"ok": True}
+        assert client.get("/api/overview").status_code == 401
+        assert client.get("/api/book/C_base").status_code == 401
+        assert client.post("/login", json={"password": "bad"}).status_code == 403
+        assert client.post("/login", headers=headers, json={"password": "bad"}).status_code == 401
+        auth = client.post(
+            "/login", headers=headers, json={"password": os.environ["DASHBOARD_PASSWORD"]}
+        )
+        assert auth.status_code == 204
+        assert all(
+            v in auth.headers["set-cookie"].lower() for v in ("secure", "httponly", "samesite=strict")
+        )
+        v = client.get("/api/overview")
+        assert v.status_code == 200 and v.headers["cache-control"] == "no-store"
+        assert not v.json()["health"]["alive"] and not v.json()["health"]["fresh"]
+        for n in BOOKS:
+            z = client.get("/api/book/" + n)
+            assert z.status_code == 200 and len(z.json()["tx"]) > 0
+        assert client.get("/api/book/L_base").status_code == 404
+        assert client.get("/api/alpha").status_code == 200
+        assert client.post("/logout", headers=headers).status_code == 204
+        assert client.get("/api/overview").status_code == 401
+
+
+def test_telegram_retry_without_network(runner, monkeypatch):
+    e = runner
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:" + "T" * 35)
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "123456")
+    calls = []
+
+    def mock(req):
+        calls.append(json.loads(req.content)["text"])
+        assert req.url.host == "api.telegram.org" and req.method == "POST"
+        if len(calls) == 1:
+            return httpx.Response(429, json={"parameters": {"retry_after": 60}})
+        return httpx.Response(200, json={"ok": True})
+
+    async def send():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(mock)) as http:
+            for delta in [0, 20, 61, 62]:
+                await deliver(e.db, http, e.api.clock + delta)
+
+    asyncio.run(send())
+    assert len(calls) == 2 and calls[0] == calls[1]
+    assert not e.db.pending(e.api.clock + 100)

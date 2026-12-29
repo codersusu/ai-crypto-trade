@@ -1,0 +1,11 @@
+**
+!paper/
+!paper/*.py
+!paper/seed.json.gz
+!paper/requirements.txt
+!paper/static/
+!paper/static/*.html
+!paper/static/*.css
+!paper/static/*.js
+!paper/static/*.svg
+!Dockerfile

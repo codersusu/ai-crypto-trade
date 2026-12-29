@@ -19,3 +19,12 @@ research/options/*.csv
 !research/options/summary.csv
 
 research/fundamental/paths.csv.gz
+
+# The paper ledger is external. Never commit runtime credentials or state.
+.railway/
+.paper-local/
+*.dump
+*.pgpass
+*.session
+.pytest_cache/
+.venv/

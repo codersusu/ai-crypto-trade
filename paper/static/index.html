@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>模拟交易 · AI Trade Lab</title>
+<link rel="icon" href="/assets/lab.svg"><link rel="stylesheet" href="/assets/style.css">
+<script src="/assets/dashboard.js" defer></script></head>
+<body>
+<a href="#content" class="skip">跳到数据</a>
+<aside>
+<a class="brand" href="#overview"><img width="36" height="36" src="/assets/lab.svg" alt="">AI Trade Lab</a>
+<div class="caption">模拟交易 <span>R12</span></div>
+<nav aria-label="看板导航" id="nav"></nav>
+<div class="side-info"><div class="exchange"><i id="led"></i>Binance USDⓈ-M</div>
+<small id="source">等待行情</small><button data-action="logout" id="logout">退出登录</button></div>
+</aside>
+<main id="stage">
+<header>
+<div><div class="crumb"><span class="tag">模拟</span> <span id="run">交易研究</span></div>
+<h1 id="page">账户总览</h1></div>
+<div class="statusline"><span id="health" role="status">正在连接</span><time id="clock"></time>
+<button id="update" aria-label="刷新数据" title="刷新数据" data-action="refresh"></button>
+<button id="mobile-logout" aria-label="退出登录" data-action="logout"></button></div>
+</header>
+<div id="warning" role="alert" hidden></div>
+<div id="content" tabindex="-1"><section class="panel empty">正在连接只读数据库…</section></div>
+<footer><span id="foot">模拟研究 · 无实盘交易权限</span><span>全站时间 UTC &nbsp;·&nbsp; 每 15 秒刷新</span></footer>
+</main></body></html>
