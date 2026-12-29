@@ -28,9 +28,11 @@ URL = BASE + "premiumIndexKlines?symbol={}&interval=5m&limit={}"
 assert len(TIMES) == 28 and FIRST % BLOCK == 0
 
 
-def fetch(s, boundary, target):
-    size = 5 if target >= 0 else len(TIMES) + 6
-    url = URL.format(s, size)
+def fetch(s, boundary, target, interval=5):
+    assert interval in (1, 5)
+    period = interval * 60000
+    size = (5 if interval == 5 else 18) if target >= 0 else len(TIMES) + 6
+    url = URL.replace("interval=5m", f"interval={interval}m").format(s, size)
     sent = now()
     ts = time.monotonic_ns()
     body = b""
@@ -54,8 +56,8 @@ def fetch(s, boundary, target):
             for row in raw:
                 stamp, value = int(row[0]), str(row[4])
                 if (
-                    stamp % BLOCK
-                    or int(row[6]) != stamp + BLOCK - 1
+                    stamp % period
+                    or int(row[6]) != stamp + period - 1
                     or not abs(float(value)) < 1
                 ):
                     raise ValueError("invalid row")
