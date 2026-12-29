@@ -114,3 +114,22 @@
 ### 本机提前合成分钟线 · 10:21
 
 首小时预览 660 根终结线与事后 REST 均一致，但冷门合约的终结消息常在 2 秒后才到达。在看到这次延迟后，加做一个可直接检验的数据改进。以 09:15–次日 08:15 事前窗口为准，分钟终点后分别等 100、250、500、1,000、2,000、5,000 毫秒。用当时本机已收到、交易时间 T 落在该分钟内的聚合成交，按 T、聚合号排序还原开高低收、主动买额、总量及首尾原始成交号。与最终 REST 逐项核对，另比较方向、高低点、主动买卖净额符号。缺成交、原生终结消息未到或到齐后仍有差别的分钟单列。不假设聚合成交组不会跨界。主口径按最近已知低 RTT 的估计时差，同时用可能时差两端。该检验不使用下一分钟的成交，也不把更早能读到的价格变动记成个人可得利润。
+
+## 新一批具体的公开视频与交易脚本 · 10:23
+
+另查到 2021–23 年间的脚本和相关频道。主组 21 条永续策略的完整盈亏仍未计算。已知慢策略、旧账户及月首五档统计。以下为额外的 8 个版本，分别在 BTC、ETH 的 USDT 合约上跑。默认条件沿用主组，总体统计再把 42 和 16 合在一起做一次下界校正。不与第一批争夺原来的检验名额，所有参数一次固定。行情原文和源码未必完全一致，选取 [TradingView 开源脚本的固定归档](https://github.com/theonetrade/pynecore-strategies/tree/13f6388d7d95144bb828f8881bede77cf2008ea7/assets/strategy/bit-exact)逐项核对，只独立实现逻辑。不能从部分开源复刻推断视频作者本人赚了多少。下列止盈止损默认触发后市价执行，和平台中限价成交有差别。统一 25% 预算，除慢对照均 4 小时上限，不允许反手覆盖现有仓位。
+
+|代码与依据|触发与退出|
+|---|---|
+|[JOEL](https://www.tradingview.com/script/qN11DuKy/) 与 JOEL_LIVE，Zippy111，2022-02-14，参照 [Joel on Crypto](https://www.youtube.com/channel/UCrRIGXx4L5hlU3YX0_dXEuQ) 的[说明](https://www.tradingview.com/script/6hgl54FX/)|5 分钟 EMA50 和 EMA200 上穿后至多 350 根且前者不低于后者。MACD(12,26,9) 柱为负且绝对值为近 10 根最大，**或前根绝对值为其近 10 根最小**，仍要求当前为负。空头下穿，快线严格更低，柱正且本根或前根为各自近 10 根最大。保留脚本多空的不对称。成交价止损 0.4%，止盈 0.5%。JOEL 按历史代码。JOEL_LIVE 按实时分支持续运行时的近似，MACD 输入延一根，EMA 不延。刚加载图表时的初始化差异没法完整还原|
+|[ICHIMOKU](https://github.com/PeetCrypto/freqtrade-stuff/blob/f6c38def0b2fe01d8d42e47740cdeab53511527b/Obelisk_TradePro_Ichi_v1_1.py) 2021-03-25，Trade Pro [视频](https://www.youtube.com/watch?v=8gWIykJgMNY) 的 Obelisk 版|1h 仅多，20、60、120、位移 30。转换线高于基准线，收盘高于云，未位移 A>B，迟行线高于对应位置云，所有条件从假变真。按[技术库](https://github.com/freqtrade/technical/blob/11dd899048b01fd167e3eae32d19bd58e496064b/technical/indicators/indicators.py)以 29 根移云，迟行过滤等价于上一收盘对 30 根前的云。没有负索引取未来。转换线或收盘下穿基准线，或 −1.5% 离场。样例日期按文件自述|
+|[TRIPLE](https://www.tradingview.com/script/FUnOi1Nx/) 2021-05-05，mel0n 改编 [Trade Pro](https://www.youtube.com/watch?v=HpNZ2VpZzSE)|15m 收盘 > EMA200，Stoch RSI(14,14,3,3) K 在 20 下上穿 D，三条 Supertrend(10,1)、(11,2)、(12,3) 至少两条看多。全多取中速下止损线，两多取慢速下线。1.5R 目标以信号收盘为基准。空头对称用 80。只看闭合线|
+|[PIVOT_VW](https://www.tradingview.com/script/wmJ1ovZQ/) 2021-06-10，Bogdan Vaida 改编 EmperorBTC|15m，昨日高低收均值 P、P 下方 0.382、0.618、1 倍昨日振幅为支撑。前一根从下刺穿任一支撑并收回。前一或前两根发生 Stoch RSI K 严格上穿 D，前一或前两根阳线跨日内 OHLC4 量加权均价。最近两根收阳。空头在相同四档对称，按脚本保留支撑档。反向信号或 15 分钟收盘严格获利超过 1% 退出|
+|[CORAL](https://www.tradingview.com/script/kc6Itas8/) 2022-09-20，TradeIQ 视频的公开化版本|1h Coral(25,0.4) 向上，上次上破后至少一根完全在其上，再回落到线下，本根向上收复。回落不得早于最近一次 Coral 翻多。依源码计 barssince，保留严格小于的条件。DI+ 大于 DI−，DX 的 14 根简单均值 >20 且上升。近 5 根极值定止损距离，目标 1.5R，空头对称。不开视频事后推荐的调整|
+|[PRO_STOCH](https://www.tradingview.com/script/BUsgoYjm/) 2023-03-09，PtGambler 改编 TradePro|15m 为补全。前根 EMA50 > EMA200、收盘 < EMA50、Stoch RSI K<20。当前 K 上穿 D，最近两次已确认的单根低点对应的确认日 K 走高。空头对称。止损为触发根低点减 TR 的 14 期 EMA 的 0.7 倍，目标为以触发收盘算出的 2R。持仓期间已闭合 15m 最高价触及信号 1R 后移至开仓价保护。开仓根不借用成交前极值。止损和止盈以实际逐秒成交触发|
+|[EMP_HA](https://www.tradingview.com/script/gI1unZGv/) EmperorBTC 2021-04-27|1h 仅多，前一根 EMA13 上穿 EMA21 且已收于两线上，HA 首次翻阳，后一根 HA 仍阳、最高价更高，实际收盘不低于过去 24 根最高回撤区间的 23.6% 位置下界。把主观 swing 固化为最近 24 根最高到最低，阈值为最高减 0.236 倍振幅。下穿或超时退出。山寨币版另列|
+
+**时间和交易范围的独立检验**
+
+- 慢对照在两种永续上按原来的进出条件放开 EMA3 和 ICHIMOKU 的四小时上限，计真实资金费和最大持仓时间。同一组合参数只比较时间约束，不用增加杠杆补足收益。另参考 [TradingView 版块的 EMA20/200 贴](https://www.reddit.com/r/TradingView/comments/1p4ykll/)及[配套视频](https://www.youtube.com/watch?v=OXXlcgOKEVI)的 4h BTC 图，记录交叉到交叉的原方向性收益与实际持有时间，按 25% 预算记录 4h 对照。帖子以 100% 权益持有且即时反手，不把这种风险口径当作可交易建议。
+- 扩展至每日可见的山寨币。沿用第一轮已锁定的按历史身份、流动性、公告、缺失和退市处理的 36 名表，去 BTC、ETH，保留不再交易的合约。登记 SPIKE、MACD15、TRIPLE、PIVOT_VW、EMP_HA、ICHIMOKU 六条，检验跨资产的**入场方向**，同一交易程序按预定持有期退出，非原作者完整退出。15m 信号拿 60 分钟，1h 信号拿 240 分钟。指标按同一上市身份连续数据段重启，跳过预热不足的窗口。每个规则独立 1,000 USDT，沿用第一轮敞口和容量、最低额日历近似，1 分钟后分散成交的 VWAP、单边 5+3 bp。另报只有 5、0、4.5、6、12 bp，及第一轮 2 分钟等待和较差一端成本。不跨版本合并挑选收益。结果按 2021–23、2024、其后 699 日、全期与发布后出示。联合按日校正并列出只有最好的几笔或少数币贡献的风险。
