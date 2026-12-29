@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import hypergeom
 from public_fills import COINS, MONTHS
-from fill_collect import read_month
+from fill_tables import annotated
 from fill_tables import descriptive, grouped, follow, progression
 from fill_cohorts import transfer
 from market import csv
@@ -126,7 +126,7 @@ def panel(c):
     clean = []
     eligible = []
     for d in MONTHS:
-        x = read_month(c, d)
+        x = annotated(c, d)
         if d.month not in (5, 7):
             eligible.append(x[x.primary])
         if lag is not None:

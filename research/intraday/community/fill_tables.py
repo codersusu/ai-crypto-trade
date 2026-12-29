@@ -3,14 +3,42 @@
 from __future__ import annotations
 
 import argparse
+import json
 import numpy as np
 import pandas as pd
 
 from fill_collect import read_month
 from fill_cohorts import transfer
 from public_fills import COINS, MONTHS
-from public_data import T
+from public_data import T, sha, ROOT
+from public_fills import OUT
 from market import csv
+
+
+def align_risk(x, hits):
+    """The trade's liquidation_method is shared by BOTH sides.
+
+    The dedicated liquidation export contains only the party actually
+    liquidated. This ex-post annotation must never enter leader selection.
+    """
+    assert hits.key.is_unique and x.key.is_unique
+    count = hits.set_index("key")[["market", "backstop"]].sum(axis=1)
+    assert count.index.isin(x.key).all()
+    liquidated = count.reindex(x.key, fill_value=0).to_numpy()
+    both = x.liquidated.to_numpy()
+    assert (liquidated <= both).all()
+    assert both.sum() == 2 * liquidated.sum()
+    return x.assign(both_roles=both, liquidated=liquidated)
+
+
+def annotated(c, d):
+    tag = d.strftime("%Y-%m")
+    p = OUT / f"risk_{tag}.parquet"
+    receipt = json.loads((OUT / f"risk_{tag}.json").read_bytes())
+    assert receipt[1:] == [sha(ROOT / "public_risk.py"), sha(p)]
+    hits = pd.read_parquet(p)
+    x = read_month(c, d)
+    return align_risk(x, hits[hits.coin.eq(c)])
 
 
 def fraction(a):
@@ -72,6 +100,7 @@ def descriptive(x):
         flat=len(flat),
         capital_known=int(x.equity.notna().sum()),
         liquidation_flags=int((x.liquidated > 0).sum()),
+        both_roles=int((x.both_roles > 0).sum()),
         cycles=int(x.q_n.sum()),
         overnight=int(x.joined.sum()),
         winning_cycles=int(x.q_win.sum()),
@@ -209,7 +238,7 @@ def reduce(c, months):
     lag = None
     triple = []
     for d in months:
-        x = read_month(c, d)
+        x = annotated(c, d)
         assert not x.key.duplicated().any()
         assert (x.primary <= x.continuous).all()
         label = d.strftime("%Y-%m")
