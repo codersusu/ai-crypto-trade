@@ -156,8 +156,20 @@ def run():
             ) and step > 0
             start = time.monotonic()
             try:
-                rec = get(p, d, s, group, scanner)
-                q = measure(p, d, s, group, rank, step, rec)
+                for attempt in range(3):
+                    try:
+                        rec = get(p, d, s, group, scanner)
+                        q = measure(p, d, s, group, rank, step, rec)
+                        break
+                    except ValueError as exc:
+                        # CRC, short reads and truncated lines fail closed.
+                        # Each retry creates a fresh temporary archive.
+                        if attempt == 2:
+                            raise
+                        print(
+                            "rescan", p, d, s, attempt + 1, repr(exc)[:96], flush=True
+                        )
+                        time.sleep(2 ** (attempt + 1))
             except (OSError, ValueError) as e:
                 fails.append([p, d, s, str(e)])
                 print("error", fails[-1], flush=True)
