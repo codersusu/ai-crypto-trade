@@ -15,6 +15,7 @@ from bfarchive import reduce_trades
 from queue_data import snapshots, AT2
 from maker import model, stats
 from venues import sums
+from live_rebuild import rebuild, classify
 
 
 class Books(unittest.TestCase):
@@ -187,6 +188,44 @@ class AlternateSources(unittest.TestCase):
         x = schedule(b, WARM)
         self.assertGreater(len(x.tickets), 100)
         np.testing.assert_array_equal(ref.tickets, x.tickets)
+
+
+class Minutes(unittest.TestCase):
+    def test_arrival_cutoff_and_empty_bucket(self):
+        x = {
+            k: np.asarray(v)
+            for k, v in dict(
+                minute=[0, 0, 2],
+                p=[99.0, 101.0, 105.0],
+                q=[2.0, 4.0, 0.5],
+                m=[0, 1, 1],
+                f=[2, 4, 5],
+                l=[3, 4, 9],
+            ).items()
+        }
+        early = rebuild(x, 3, np.array([True, False, True]))
+        ref = rebuild(x, 3, np.ones(3, bool))
+        self.assertEqual(ref["n"][0], 3)
+        self.assertEqual(ref["V"][0], 2.0)
+        self.assertEqual(ref["q"][0], 602.0)
+        self.assertEqual(ref["Q"][0], 198.0)
+        self.assertTrue(np.isnan(ref["c"][1]))
+        self.assertEqual(early["c"][0], 99.0)
+        final = dict(**ref, f=ref["first"], L=ref["last"])
+        use = classify(ref, final, early, np.zeros(3, bool))
+        self.assertEqual(use["active"], 2)
+        self.assertEqual(use["close_exact"], 1)
+        self.assertEqual(use["diff_imbalance"], 1)
+        self.assertEqual(use["mixed_exact"], 1)
+        use = classify(ref, final, early, np.array([True, False, False]))
+        self.assertEqual(use["mixed_exact"], 2)
+        self.assertEqual(use["added"], 1)
+
+    def test_no_future_tick(self):
+        x = {k: np.array([], dtype=int) for k in ("minute", "p", "q", "m", "f", "l")}
+        empty = rebuild(x, 8, np.zeros(0, dtype=bool))
+        self.assertTrue(np.isnan(empty["o"]).all())
+        self.assertFalse(empty["n"].any())
 
 
 if __name__ == "__main__":
