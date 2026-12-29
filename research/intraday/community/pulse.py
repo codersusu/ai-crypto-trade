@@ -15,7 +15,7 @@ import websockets
 from forward import milliseconds, now
 
 START = milliseconds("2026-12-29T10:15:00+00:00")
-END = milliseconds("2026-12-30T07:15:00+00:00")
+END = milliseconds("2026-12-29T20:15:00+00:00")
 BF = "wss://api-pub.bitfinex.com/ws/2"
 BN = "wss://fstream.binance.com/public/stream?streams="
 COINS = ("BTC", "ETH")

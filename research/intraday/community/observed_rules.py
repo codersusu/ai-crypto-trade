@@ -13,10 +13,10 @@ from recipes import crossed, emit, trend_strength, pullback
 M = 60_000
 BEG = milliseconds("2026-12-29T14:45:00+00:00")
 NY = milliseconds("2026-12-29T14:30:00+00:00")
-CUTOFF = milliseconds("2026-12-30T02:00:00+00:00")
-END = milliseconds("2026-12-30T06:15:00+00:00")
+CUTOFF = milliseconds("2026-12-29T16:46:00+00:00")
+END = milliseconds("2026-12-29T21:00:00+00:00")
 COLUMNS = ("o", "h", "l", "c", "v", "q", "n", "V", "Q")
-assert A % (15 * M) == 0 and (END - A) == 1260 * M and BEG == NY + 15 * M
+assert A % (15 * M) == 0 and (END - A) == 705 * M and BEG == NY + 15 * M
 
 
 @dataclass

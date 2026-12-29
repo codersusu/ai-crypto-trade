@@ -32,7 +32,7 @@ RANKS = {
 }
 SYMS = [x + "USDT" for x in RANKS.values()]
 START = "2026-12-29T09:15:00+00:00"
-END = "2026-12-30T08:15:00+00:00"
+END = "2026-12-29T21:00:00+00:00"
 DEPTH = ("bid", "ask")
 COLUMNS = dict(
     book=["recv", "E", "T", "s", "U", "u", "prev"]
