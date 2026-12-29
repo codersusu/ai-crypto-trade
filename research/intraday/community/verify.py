@@ -372,7 +372,7 @@ def old_paths():
 
 
 def multiple(label):
-    alts = label == "alts"
+    alts = label in ("alts", "open_peers")
     tags = "rule period" if alts else "asset source rule hold period"
     data = unique(label + "_performance", tags + " scenario")
     require(len(data) == (300 if alts else 120), label)
@@ -624,7 +624,7 @@ def main():
     if not opt.hash:
         source_rules()
         old_paths()
-        for label in ("alts", "cascade_alt"):
+        for label in ("alts", "cascade_alt", "open_peers"):
             multiple(label)
         other_books()
         venue()
