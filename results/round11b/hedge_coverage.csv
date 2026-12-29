@@ -1,0 +1,13 @@
+tier,rule,period,mondays,universe,same_spot,liquid,aligned,clears,active_weeks,full_weeks,selected,distinct,restored
+front,positive,whole,312,11232,10698,10612,10609,7880,312,309,1243,154,80
+front,positive,late,104,3744,3268,3220,3219,2182,104,104,416,66,1
+front,cover_cost,whole,312,11232,10698,10612,10609,1004,47,39,166,64,18
+front,cover_cost,late,104,3744,3268,3220,3219,2,2,0,2,2,0
+outside,positive,whole,312,31291,27677,19081,19078,15258,304,304,1216,267,90
+outside,positive,late,104,14544,11549,7285,7283,5135,104,104,416,128,1
+outside,cover_cost,whole,312,31291,27677,19081,19078,1316,48,30,138,64,16
+outside,cover_cost,late,104,14544,11549,7285,7283,13,13,0,13,8,0
+thin,positive,whole,312,22020,15955,309,309,230,106,18,216,64,0
+thin,positive,late,104,20546,14643,267,267,195,80,18,181,59,0
+thin,cover_cost,whole,312,22020,15955,309,309,4,4,0,4,3,0
+thin,cover_cost,late,104,20546,14643,267,267,1,1,0,1,1,0

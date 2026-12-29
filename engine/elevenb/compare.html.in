@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>换到小币池，旧策略会更好吗？ · AI Trade Lab 11B</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light dark;--paper:#f6f7f5;--ink:#172635;--surface:#fff;--line:#dbe2e4;--dim:#516274;--plus:#076859;--minus:#a93626;--a:#165abb;--b:#ba5809;--c:#047c66}
+@media(prefers-color-scheme:dark){:root{--paper:#10181d;--ink:#eef3f8;--surface:#172329;--line:#35434d;--dim:#b3c2d0;--plus:#5ee1bd;--minus:#ff9887;--a:#89b9ff;--b:#f9ad54;--c:#47d4b8}}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 system-ui,"PingFang SC","Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1024px,94%);margin:32px auto 68px}header{margin-bottom:20px}h1,h2,p{margin:0}h1{font-size:clamp(23px,3.8vw,34px);line-height:1.35;letter-spacing:-.03em;margin:8px 0}
+h2{font-size:19px}small,.hint{color:var(--dim);font-size:13px}
+section{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;margin-top:16px}
+.brand{font-size:12px;font-weight:650;letter-spacing:.13em;color:var(--plus)}
+.head,.tools,#legend{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}.head{justify-content:space-between;margin-bottom:12px}
+select,button{font:inherit;color:inherit;font-weight:550;cursor:pointer;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+button:focus-visible,select:focus-visible{outline:2px solid var(--a)}table{font-size:14px;width:100%;border-spacing:3px;text-align:right}
+td,th{white-space:nowrap;padding:6px 9px;border-radius:4px}thead th{font-weight:500;color:var(--dim)}tbody th,thead th:first-child{text-align:left}
+tbody th button{text-align:left;border:0;padding:3px 4px;background:none;color:var(--ink)}
+tbody tr:hover th{background:var(--paper)}
+tr.sel th{background:color-mix(in srgb,var(--a) 10%,transparent)}
+tr.sel button{color:var(--a);text-decoration:underline;text-underline-offset:4px}
+.scroll{overflow-x:auto;margin:6px -4px 10px}th:first-child{position:sticky;left:0;background:var(--surface)}
+tr.sel th:first-child{background:color-mix(in srgb,var(--a) 10%,var(--surface))}
+#refs,#detail{margin-top:12px;line-height:1.9;font-weight:500}
+svg{display:block;width:100%;height:258px;overflow:visible;margin:10px 0 0}
+#legend span{display:inline-flex;gap:6px;align-items:center;font-size:13px;font-weight:550}
+#legend i{width:17px;height:3px;display:inline-block}
+.note{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+footer{margin:16px 3px;color:var(--dim);font-size:13px}
+@media(max-width:700px){main{margin-top:18px}section{padding:13px}th,td{font-size:13px;padding:5px 6px}table{border-spacing:2px}svg{height:210px}#legend{gap:4px 14px}tbody th button{min-height:36px}}
+</style>
+</head>
+<body><main>
+<header>
+<div class="brand">AI TRADE LAB　/　11B　·　BINANCE USDⓈ-M</div>
+<h1>换到小币池，旧策略会更好吗？</h1>
+<p>第 73 名起的 11 组原方向策略中，只有相对强弱和动量全段盈利。把相对强弱配给核心账户两成预算后，49 次重启中有 19 次跑赢核心。</p>
+</header>
+<section>
+<div class="head"><h2>同一策略，换池再交易</h2><div class="tools">
+<label>指标 <select id="metric">
+<option value="whole">全段年化</option><option value="late">2025 年起年化</option><option value="restart">重启年化中位数</option><option value="whole_dd">全段最大回撤</option><option value="whole_joint">成本翻倍加延迟年化</option><option value="whole_none">无资金费年化</option>
+</select></label></div></div>
+<p class="hint">前四列按 30 日成交额中位数排名。薄池的日成交额中位数为 100 万至不足 500 万 USDT。最右列用 80% C 加 20% 第 73 名起的原方向策略。</p>
+<div class="scroll"><table aria-label="各策略在不同币池的结果"><thead><tr><th>策略</th><th>前 36</th><th>73–108</th><th>73 起</th><th>151 起</th><th>薄池</th><th>组合</th></tr></thead><tbody id="grid"></tbody></table></div>
+<div id="refs" aria-live="polite"></div><p class="hint">回撤取正值，越低越好。颜色深浅表示数值大小。点击策略名查看净值，窄屏可左右滑动表格。</p>
+</section>
+<section>
+<div class="head"><h2 id="charttitle">净值</h2><div class="tools">
+<label>比较 <select id="group"><option value="mixed">加入核心</option><option value="pool">大池与小池</option><option value="sides">拆开多空</option></select></label>
+<label>起点 <select id="when"><option value="whole">2021 年初</option><option value="late">2025 年初</option></select></label></div></div>
+<div id="legend"></div>
+<svg id="chart" role="img" aria-label="每周抽样净值"></svg>
+<p id="detail" aria-live="polite"></p>
+<p class="hint">以 1,000 USDT 空仓起步，曲线取每七日末和终点。回撤使用每日末净值。多空单侧各自建账，不能把两个净值或年化直接相加。</p>
+<div class="note"><p id="method"></p><p id="risk" class="hint"></p></div>
+</section>
+<footer>2021-01-01 至 2026-12-26 UTC。49 个重启窗口每月开始、各 720 日，彼此重叠。模拟计入资金费、交易摩擦、最小下单额、容量及退市损失。按成交额分组，不代表市值。历史样本已复用，极端行情中仍可能无法退出或被强平。只供研究。</footer>
+</main>
+<script>
+'use strict';
+const data=__DATA__;
+const strategies={
+ residual:['BTC 调整强弱','从 30 日涨幅扣除过去 45 日估算的 BTC 贝塔乘以 BTC 同期涨幅。做多前两只、做空后两只，按波动率分配，七批平滑。'],
+ momentum:['动量','跳过最近两日，比较此前 30 日涨幅。多强空弱，各六只，七批平滑。'],
+ reversal:['反转','过去五日多跌幅较大的六只、空涨幅较大的六只，三批平滑。'],
+ funding:['异号资金费','按七日平均费率筛选，在负费率一侧做多，在正费率一侧做空，最多六对。'],
+ relative:['相对资金费','七日平均费率最低六只做多，最高六只做空，三批平滑。'],
+ trend:['趋势跟踪','池内成交额最靠前的十只，按过去 60 日涨跌决定方向。'],
+ bear:['弱市做空','弱市仅空负动量后六只。没有独立多头。'],
+ legacy:['旧多因子','沿用第五轮的相对强弱、短期费率与价格形态、波动稳定性配方，三多三空。'],
+ lowvol:['低波动','过去 21 日波动较小的六只做多，较大的六只做空。'],
+ breakout:['突破','用收盘价除以前 55 日最高收盘价的比值排序，多强空弱。'],
+ impact:['低冲击','用每天绝对收益除以成交额，再取 14 日均值衡量冲击，做多冲击较低者，做空较高者。']
+};
+const by=id=>document.getElementById(id);
+const pct=x=>(x<0?'−':'')+Math.abs(x*100).toFixed(2)+'%';
+const money=x=>Math.round(x).toLocaleString('zh-CN');
+let current='residual';
+function grid(){
+ const m=by('metric').value,dd=m==='whole_dd';
+ by('grid').innerHTML=Object.entries(strategies).map(([k,[name]])=>{
+ const cols=['front','equal36','outside','tail','thin'].map(p=>k+'_'+p+'_B').concat('mix_'+k+'_outside_B');
+ return '<tr class="'+(k===current?'sel':'')+'"><th scope="row"><button data-key="'+k+'" aria-pressed="'+(k===current)+'">'+name+'</button></th>'+cols.map(id=>{
+ const x=data[id][m],color=dd?'--minus':x>=0?'--plus':'--minus';
+ return '<td style="background:color-mix(in srgb,var('+color+') '+(3+Math.min(1,Math.abs(x)/(dd?1:.6))*20)+'%,transparent)">'+pct(x)+'</td>';
+ }).join('')+'</tr>';
+ }).join('');
+ by('refs').textContent='同口径对照　C '+pct(data.C[m])+'　·　E '+pct(data.E[m])+'　·　80% C 留现金 '+pct(data.cash80[m]);
+}
+function draw(){
+ const name=current+'_outside_B',p=by('when').value,kind=by('group').value;
+ const ids=kind==='mixed'?['mix_'+name,'C','cash80']:kind==='pool'?[name,current+'_front_B',current+'_equal36_B']:current==='bear'?[name]:[name,current+'_outside_L',current+'_outside_S'];
+ const labels=kind==='mixed'?['80/20 组合','核心 C','80% C 留现金']:kind==='pool'?['73 起','前 36','73–108']:['73 起原方向','仅多','仅空'];
+ const series=ids.map(i=>data[i][p+'Path']),colors=['var(--a)','var(--b)','var(--c)'];
+ const svg=by('chart'),w=svg.clientWidth,h=svg.clientHeight,l=49,r=w-12,b=h-27,t=16;
+ const max=Math.max(...series.flat()),step=Math.pow(10,Math.floor(Math.log10(max/4))),unit=Math.ceil(max/4/step)*step;
+ const count=Math.ceil(max/unit),top=count*unit;
+ const x=i=>l+(r-l)*Math.min(i*7,p==='whole'?2186:725)/(p==='whole'?2186:725),y=v=>b-(b-t)*v/top;
+ let html='';
+ for(let i=0;i<=count;i++){
+   const h0=y(unit*i);
+   html+='<path stroke="var(--line)" d="M'+l+' '+h0+'H'+r+'"/><text x="'+(l-7)+'" y="'+(h0+4)+'" fill="var(--dim)" font-size="11" text-anchor="end">'+money(unit*i)+'</text>';
+ }
+ const start=p==='whole'?2021:2025,years=2027-start;
+ for(let i=0;i<=years;i++){
+  if(w<470&&years>3&&i%2)continue;
+  const stamp=i===years?'12/26':String(start+i);
+  html+='<text x="'+(l+(r-l)*i/years)+'" y="'+(b+21)+'" fill="var(--dim)" font-size="11" text-anchor="'+(i===0?'start':i===years?'end':'middle')+'">'+stamp+'</text>';
+ }
+ for(let j=series.length-1;j>=0;j--){
+  const path=series[j].map((v,i)=>(i?'L':'M')+x(i).toFixed(2)+','+y(v).toFixed(2)).join('');
+  html+='<path d="'+path+'" stroke="'+colors[j]+'" stroke-width="'+(j?1.7:2.5)+'" stroke-linejoin="round" fill="none" '+(j===2?'stroke-dasharray="4 3"':'')+'/>';
+ }
+ svg.innerHTML=html;
+ by('charttitle').textContent=strategies[current][0]+' · 净值 (USDT)';
+ by('legend').innerHTML=series.map((s,j)=>'<span><i style="background:'+colors[j]+'"></i>'+labels[j]+' '+money(s[s.length-1])+'</span>').join('');
+ const a=data[ids[0]];
+ by('detail').textContent=labels[0]+'年化 '+pct(a[p])+'　·　最大回撤 '+pct(a[p+'_dd'])+'　·　双倍成本加延迟年化 '+pct(a[p+'_joint']);
+ by('method').textContent=strategies[current][1];
+ by('risk').textContent=labels[0]+'在 49 次重启中有 '+a.wins_C+' 次胜过 C，'+a.over50+' 次年化至少 50%。'+(a.pass_margin?'通过预定维保与逼空压力门槛，仍有尾部风险。':'未通过预定维保或逼空压力门槛，曲线未模拟强平后清算。');
+}
+by('metric').onchange=grid;
+by('grid').onclick=e=>{const key=e.target.dataset.key;if(!key)return;current=key;grid();draw();by('grid').querySelector('[data-key="'+key+'"]').focus({preventScroll:true})};
+by('when').onchange=by('group').onchange=draw;
+grid();draw();new ResizeObserver(draw).observe(by('chart'));
+</script></html>
