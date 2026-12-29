@@ -82,7 +82,7 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div class="stamp">AI TRADE LAB　/　INTRADAY　/　02</div>
 <h1>日内交易的盈利空间</h1>
 <p>从 1,000 USDT 出发，拆开每笔交易的价格收益、佣金、成交差与资金费。切换同一条规则的成本和延迟，看看剩下多少。</p>
-<nav aria-label="报告目录"><a href="#accounts">01　策略回放</a><a href="#venues">02　低费场所</a><a href="#queue">03　挂单与追价</a><a href="#people">04　真实成交</a><a href="#original">05　前轮复核</a><a href="#latency">06　实测时差</a></nav>
+<nav aria-label="报告目录"><a href="#accounts">01　策略回放</a><a href="#venues">02　低费场所</a><a href="#queue">03　挂单与追价</a><a href="#people">04　真实成交</a><a href="#original">05　前轮复核</a><a href="#latency">06　实测时差</a><a href="#sample">07　选样影响</a><a href="#events">08　宏观公告</a></nav>
 </div></header>
 <noscript>本地互动需要 JavaScript。全部数字也收录在同目录的 CSV 表中。</noscript>
 <main class="wrap">
@@ -128,6 +128,19 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div class="caption">没有对未回放的费率做插值。2 bp 情景仅测算成本门槛，未假设挂单必成。4 bp 是统一历史敏感性。3.6 与 4.5 bp 分别假定早期与现行 BNB 折扣，不计持币成本。0 + 0 仍保留资金费、手数及实际成交门槛。日终回撤按每天余额，压力回撤计入持仓期间的不利标记价。剔除最佳五笔只减去原账本的净利，不改变后续仓位。部分历史早于规则发表，任何短期排名均有筛选偏差。</div>
 </div>
 </section>
+<section id="bbo">
+<h3>如果直接用历史买卖报价呢</h3>
+<p>2023 年 5 月 18 日到 2024 年 3 月 30 日。逐秒成交档可能没有交易，盘口上仍可能有挂单。用两种方法重新决定能否下单、能买多少，及何时退出。</p>
+<div class="box">
+<div class="controls">
+<label>合约<select id="bboSymbol"><option value="ETHUSDT">ETHUSDT</option><option value="BTCUSDT">BTCUSDT</option></select></label>
+<label>策略<select id="bboRule"></select></label>
+</div>
+<div class="scroll" id="bboTable" role="region" aria-label="比较逐秒成交和买卖报价" tabindex="0"></div>
+<div class="caption">均从 1,000 USDT 出发。默认等 2 秒，盘口取对手第一档可见量的一半，报价最多滞后 5 秒。报价已经包含买卖价差。触发止损后仍需另行成交。不同假设会改变后续可用仓位。</div>
+</div>
+</section>
+
 <section id="venues">
 <h2><span>02</span>换市场能省多少</h2>
 <p>2026 年 1 月至 11 月，334 天。每个市场用自己当时的行情重新产生交易，额外成交差固定为每边 1 bp。横向看同一市场的佣金变化，纵向看市场间订单数量和回撤的差异。</p>
@@ -233,6 +246,65 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 </div>
 </section>
 
+<section id="sample">
+<h2><span>07</span>三个流动性排名为什么看上去特别好</h2>
+<p>此前抽查盘口时固定了历史成交额第 6、18、36 名。只对这三个位置交易溢价反转，结果明显好于相邻排名。把第 3 至第 36 名中任取三个的选择全部列出，看早期优势在后来能保留多少。</p>
+<div class="box">
+<div class="controls"><label>按 2021 至 2024 年累计回报分组<select id="rankGroup"><option value="all">所有组合</option><option value="pre_top_tenth">排名前 10%</option><option value="pre_other">其余组合</option></select></label></div>
+<div class="summary" id="rankStats" aria-live="polite"></div>
+<div class="focus">
+<div>
+<div class="song"><h3>前后两段累计回报</h3><span>分钟成交模型</span></div>
+<div id="rankCloud"></div>
+<p class="note">每个点为一个组合。横轴是前四年，纵轴是随后 699 天，正值表示赚钱。橙色圆点标出原组合，切换分组后仍保留供比较。</p>
+</div>
+<div>
+<div class="song"><h3>第 6、18、36 名</h3><span>全段连续账户</span></div>
+<div class="money" id="rankGrowth"></div>
+<dl class="metrics" id="rankFacts"></dl>
+<p class="note">日成交额排名至少滞后两天，约 5% 仓位，持有四小时，等待一分钟后取整分钟均价，单边合计 8 bp。组合大量共用交易，排名百分位不能当作显著性。</p>
+</div>
+</div>
+<div class="scroll" id="rankTable" tabindex="0" role="region" aria-label="三名次组合分布"></div>
+<div class="caption">后段是同一账户接续运行的回报。排名对结果很敏感。12 个组合与信号同步校正后，原组合的单侧检验在 30 和 90 日区块下均未通过 5% 门槛。</div>
+</div>
+<div id="secondBlock" hidden>
+<p>再看原组合的逐秒版本。仓位用前一日末净值确定，在同一时间段内分别从 1,000 USDT 开始。每行都重走下单和结算流程。</p>
+<div class="box">
+<div class="controls">
+<label>测试区间<select id="rankPeriod"></select></label>
+<label>可参照的成交<select id="rankSource"><option value="aggregate">聚合成交</option><option value="raw">原始逐笔</option><option value="aggressor">仅同向主动成交</option></select></label>
+<label>单边费用和执行损耗<select id="rankScene"><option value="net">5 + 3 bp</option><option value="fee_only">5 + 0 bp</option><option value="stress">5 + 7 bp</option><option value="adverse">秒内不利价再加 5 + 3 bp</option><option value="frictionless">0 + 0 bp</option></select></label>
+</div>
+<div id="rankSecond" class="scroll" role="region" tabindex="0" aria-label="逐秒对照"></div>
+<div class="caption">价格列按首笔价，成交差包括额外滑点或秒内不利取价。计入历史资金费。每次至多使用该秒 1% 的成交额，退出逐秒重试五分钟。如仍有余量，按以后分钟的较差价格另加 12 bp 估值。有缺口的账户不能确认能照此退出。</div>
+</div></div>
+<div id="premBlock" hidden>
+<p>下单前能收到已收线的溢价吗？2026 年 12 月 29 日 17:45 至 20:00 UTC，实际请求了 28 个五分钟边界的公开指数。</p>
+<div class="box">
+<div class="controls">
+<label>合约组<select id="premGroup"><option value="ranks">HYPE、WLD、QNT</option><option value="major">BTC、ETH</option><option value="all">五个合约合计</option></select></label>
+<label>预留发单时间<select id="premSend"><option value="100">100 毫秒</option><option value="500">500 毫秒</option><option value="0">不预留</option></select></label>
+</div>
+<div id="premTable" class="scroll" role="region" aria-label="溢价收线时点可见性" tabindex="0"></div>
+<div class="caption">只看截止前收到的最近版本。三根齐全看目标收盘值是否已返回。确认跨界还要求接口已出现下一根 K 线。差异数按各自口径与稍后取得的历史版逐一核对，计数单位为合约和时点。取样间隔较宽，无法精确定位交易所定稿时刻。</div>
+</div></div>
+</section>
+<section id="events">
+<h2><span>08</span>经济公告后能否顺势或反做</h2>
+<p>CPI 取美国劳工统计局标示的解禁时间，利率决议取美联储声明时间，按纽约夏令时换算。根据公告后已结束的首分钟、十五分钟或首小时判断方向。两个合约各自持有 25% 目标仓位。</p>
+<div class="box">
+<div class="controls">
+<label>合约<select id="macroAsset"><option value="BTC">BTCUSDT</option><option value="ETH">ETHUSDT</option></select></label>
+<label>区间<select id="macroPeriod"><option value="after">公开讨论后</option><option value="whole">2021 年初至 2026 年 11 月</option></select></label>
+<label>持有时间<select id="macroHold"><option value="60">1 小时</option><option value="15">15 分钟</option><option value="240">4 小时</option></select></label>
+<label>单边假设<select id="macroScene"></select></label>
+</div>
+<div class="scroll" id="macroTable" role="region" tabindex="0" aria-label="公告后方向和反向交易"></div>
+<div class="caption">收益为 1,000 USDT 账户的累计损益。帖子时间分别从 2022 年 11 月 11 日与 2023 年 6 月 15 日算起。对照提前七天、使用同一纽约时间，当时无本次利率信息。每行单独计算，最佳五笔按原仓位扣除。公开说法经量化补足，未复现发帖者的实际账户。</div>
+</div>
+</section>
+
 </main>
 <footer><div class="wrap"><p>离线结果浏览器　·　数据来自本次研究的汇总表　·　无实时交易、账户或网络连接</p>
 <p>联网时可查阅 GitHub 上的 <a id="notes" href="https://github.com/codersusu/ai-trade-lab/tree/intraday-research/research/intraday/community">研究结论与复现实验</a>　<a href="https://github.com/codersusu/ai-trade-lab/blob/intraday-research/research/intraday/community/PLAN.md">事前登记</a>　<a href="https://github.com/codersusu/ai-trade-lab/blob/intraday-research/research/intraday/community/sources/references.csv">来源登记</a></p>
@@ -250,7 +322,8 @@ const color=n=>n==null||Math.abs(n)<1e-8?"":n>0?"up":"dn";
 const signed=(n,f=num)=>'<span class="'+color(n)+'">'+(n>0?"+":"")+f(n)+"</span>";
 const rows=(heads,lines,cls="")=>'<table class="'+cls+'"><thead><tr>'+heads.map(h=>"<th scope=\"col\">"+h+"</th>").join("")+"</tr></thead><tbody>"+lines.join("")+"</tbody></table>";
 const row=(values,attrs="")=>"<tr "+attrs+">"+values.map(x=>"<td>"+x+"</td>").join("")+"</tr>";
-const v=id=>$(id).value;
+const controls=new Map(Array.from(document.querySelectorAll("select"),s=>[s.id,s]));
+const v=id=>(controls.get(id)||$(id)).value;
 function options(id,map,current){
  $(id).innerHTML=Object.entries(map).map(([k,t])=>'<option value="'+k+'"'+(k===current?' selected':'')+'>'+t+"</option>").join("");
 }
@@ -504,6 +577,82 @@ function livePanel(){
  changes(["timingRule","timingWhen","timingLag","timingDepth"],book);book();
 }
 livePanel();
+
+function bboPanel(){
+ const labels={standard:"逐秒成交 · 5 + 1 bp",fee_only:"逐秒成交 · 仅 5 bp",touch:"盘口 · 仅 5 bp",full:"盘口 · 全量",fresh:"盘口 · 一秒内",exclude_ties:"盘口 · 排除同毫秒",one_more:"盘口 · 5 + 1 bp",seven_more:"盘口 · 5 + 7 bp",four:"盘口 · 仅 4 bp",no_commission:"盘口 · 免佣",wait10:"盘口 · 等 10 秒",wait120:"盘口 · 等 120 秒"};
+ const sym=v("bboSymbol"),rule=v("bboRule");
+ const t=D.tests.touch.filter(r=>r.symbol===sym&&r.rule===rule);
+ $("bboTable").innerHTML=rows(["执行假设","成交笔数","佣金","期末 USDT","压力回撤","去最佳五笔损益"],Object.entries(labels).map(([k,label])=>{
+  const r=t.find(r=>r.scene===k);
+  return row([label,num(r.trades,0),num(r.fee),num(r.final),pct(r.stress),signed(r.outside_top5)]);
+ }));
+}
+function ranksPanel(){
+ const t=D.tests,group=v("rankGroup"),z=t.ranks.filter(r=>r.group===group);
+ const late=z.find(r=>r.period==="later"),find=p=>t.ranks.find(r=>r.group==="all"&&r.period===p);
+ const w=find("whole"),a=find("pre"),b=find("later");
+ $("rankStats").innerHTML=stat("组合个数",num(late.groups,0))+stat("后段盈利占比",pct(late.positive/late.groups,1))+stat("后段回报中位数",signed(late.median,pct))+stat("前后排名相关",num(late.pre_later_spearman,3));
+ $("rankGrowth").innerHTML=num(1000*(1+w.benchmark))+"<small>USDT</small>";
+ $("rankFacts").innerHTML=facts([["年化净收益",signed(Math.pow(1+w.benchmark,365/2160)-1,pct)],["全段名次",num(w.above+1,0)+" / 5,984"],["前段回报",signed(a.benchmark,pct)],["后段回报",signed(b.benchmark,pct)],["前段名次",num(a.above+1,0)],["后段名次",num(b.above+1,0)]]);
+ const fields={whole:"全段",pre:"2021 至 2024",later:"2025 起"};
+ $("rankTable").innerHTML=rows(["区间","盈利数","5% 分位","中位数","95% 分位","原组合"],z.map(m=>row([fields[m.period],num(m.positive,0),...[m.p05,m.median,m.p95,m.benchmark].map(n=>signed(n,pct))])));
+ const L=52,T=14,W=410,H=253;
+ const xx=a=>L+W*(a+3000)/6000,yy=b=>T+H*(3000-b)/6000;
+ let g='<svg viewBox="0 0 488 311" role="img" aria-label="排名组合在两个时间段的累计回报散点图">';
+ for(let p=-3000;p<=3000;p+=1000){
+   const x=xx(p),y=yy(p);
+   g+='<path d="M'+L+' '+y+'h'+W+'M'+x+' '+T+'v'+H+'" stroke="'+(p===0?'#697f89':'#dce6e8')+'" stroke-dasharray="'+(p===0?'0':'3 4')+'"/>';
+   g+='<text x="44" y="'+(y+4)+'" text-anchor="end">'+p/100+'%</text><text x="'+x+'" y="288" text-anchor="middle">'+p/100+'%</text>';
+ }
+ const last=t.points.length-t.ranks.find(r=>r.group==="pre_top_tenth").groups;
+ for(const [lo,hi,top] of [[0,last,false],[last,t.points.length,true]]){
+   const active=group==="all"||top===(group==="pre_top_tenth");
+   if(!active)continue;
+   const layers=Array(20).fill("");
+   t.points.slice(lo,hi).forEach(([a,b],i)=>{layers[i%layers.length]+="M"+xx(a).toFixed(1)+" "+yy(b).toFixed(1)+"h.01";});
+   g+='<g stroke="'+(top?'#1e617f':'#148474')+'" stroke-opacity="0.28" stroke-width="3.1" stroke-linecap="round" fill="none">'+layers.map(d=>'<path data-cloud="1" d="'+d+'"/>').join("")+'</g>';
+ }
+ const [px,py]=t.points[t.pick];
+ g+='<circle cx="'+xx(px)+'" cy="'+yy(py)+'" r="5.8" fill="#d67016" stroke="#fff" stroke-width="2"/>';
+ g+='<text x="256" y="307" text-anchor="middle">前段累计回报</text></svg>';
+ $("rankCloud").innerHTML=g;
+}
+function rankSecond(){
+ const period=v("rankPeriod"),feed=v("rankSource"),scene=v("rankScene");
+ const d=D.tests.replay.filter(r=>r.period===period&&r.feed===feed&&r.scene===scene);
+ $("rankSecond").innerHTML=rows(["等待","笔数","期末","年化","压力回撤","价格","资金费","佣金","成交差","去最佳五笔损益","退出缺口"],d.map(r=>row([
+  r.lag+" 秒",num(r.entered,0),num(r.final),signed(r.cagr,pct),pct(r.stress),signed(r.gross),signed(r.funding),num(r.fees),num(r.impact),signed(r.outside_top5),num(r.unresolved,0)
+ ])));
+}
+function indexClock(){
+ const q=D.tests.premiums.filter(r=>r.group===v("premGroup")&&r.outbound===v("premSend"));
+ $("premTable").innerHTML=rows(["等待","观察数","三根齐全","其中有差异","确认跨界","其中有差异","考虑对时误差的跨界数"],q.map(a=>row([
+  num(+a.lag/1000,0)+" 秒",a.n,a.visible,a.visible_revised,a.recognized,a.revised,a.lower+" 至 "+a.upper
+ ])));
+}
+function macroPanel(){
+ const names={CPI_FIRST_FOLLOW:"CPI · 首分钟顺势",CPI_FIRST_FADE:"CPI · 首分钟反做",CPI_WAIT_FOLLOW:"CPI · 等一小时再跟随首分钟",CPI_WAIT_FADE:"CPI · 等一小时再反做首分钟",CPI_HOUR_FOLLOW:"CPI · 首小时顺势",CPI_HOUR_FADE:"CPI · 首小时反做",FED_PAUSE:"联储 · 利率不变且涨后做空",FED_UP:"联储 · 涨后做空",FED_FOLLOW:"联储 · 首刻钟顺势",FED_FADE:"联储 · 首刻钟反做"};
+ const asset=v("macroAsset"),hold=v("macroHold"),period=v("macroPeriod"),scene=v("macroScene");
+ const z=D.tests.macro.filter(d=>d[0]===asset&&d[3]===hold&&d[4]===period&&d[5]===scene);
+ $("macroTable").innerHTML=rows(["公告后规则","笔数","累计损益","压力回撤","去最佳五笔损益","提前一周对照损益"],Object.entries(names).map(([k,label])=>{
+   const live=z.find(r=>r[1]===k&&r[2]==="release"),prior=z.find(r=>r[1]===k&&r[2]==="prior");
+   return row([label,live[6],signed(live[7]-1000),pct(live[8]),signed(live[9]),prior?signed(prior[7]-1000):"—"]);
+ }));
+}
+options("bboRule",D.rules,"PIVOT_VW");
+changes(["bboRule","bboSymbol"],bboPanel);bboPanel();
+changes(["rankGroup"],ranksPanel);ranksPanel();
+if(D.tests.replay.length){
+ $("secondBlock").hidden=false;
+ options("rankPeriod",Object.fromEntries(["whole","early","validation","late"].map(p=>[p,D.periods[p]])),"whole");
+ changes(["rankPeriod","rankSource","rankScene"],rankSecond);rankSecond();
+}
+if(D.tests.premiums.length){
+ $("premBlock").hidden=false;
+ changes(["premGroup","premSend"],indexClock);indexClock();
+}
+options("macroScene",Object.fromEntries(["standard","fee_only","stress","gross","wait10","wait120","worst_print"].map(k=>[k,D.cases[k]])),"standard");
+changes(["macroAsset","macroPeriod","macroHold","macroScene"],macroPanel);macroPanel();
 
 $("preview").hidden=!D.preview;
 if(D.accounts.length){

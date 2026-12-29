@@ -451,6 +451,93 @@ def events():
     return data
 
 
+def execution_panels(preview):
+    def optional(name):
+        if preview and not any(
+            (T / (name + suffix)).exists() for suffix in [".csv", ".csv.gz"]
+        ):
+            return []
+        return list(read(name))
+
+    touch = [
+        dict(
+            symbol=r["symbol"],
+            rule=r["rule"],
+            scene=r["scenario"],
+            **convert(r, "final stress trades fee outside_top5"),
+        )
+        for r in read("touch_performance")
+    ]
+    macro = [
+        [
+            r["asset"],
+            r["rule"],
+            r["clock"],
+            r["hold"],
+            r["period"],
+            r["scenario"],
+            *(numeric(r[c]) for c in "trades final stress outside_top5".split()),
+        ]
+        for r in read("macro_performance")
+    ]
+    assert len(touch) == 696 and len(macro) == 1596
+    rank = [
+        dict(
+            group=r["portfolios"],
+            period=r["window"],
+            **convert(
+                r,
+                "groups benchmark above positive p05 p25 median p75 p95 pre_later_spearman",
+            ),
+        )
+        for r in read("rank_distribution")
+    ]
+    choices = sorted(read("rank_triplets"), key=lambda r: float(r["pre"]))
+    assert len(choices) == 5984 and len(rank) == 9
+    points = [
+        [round(float(r["pre"]) * 10000), round(float(r["later"]) * 10000)]
+        for r in choices
+    ]
+    pick = [i for i, r in enumerate(choices) if r["source"] == "True"]
+    assert len(pick) == 1
+    replay = [
+        dict(
+            feed=r["feed"],
+            period=r["period"],
+            lag=r["lag"],
+            scene=r["scenario"],
+            **convert(
+                r,
+                "entered final cagr stress gross funding fees impact outside_top5 unresolved",
+            ),
+        )
+        for r in optional("rank_second_performance")
+    ]
+    clocks = [
+        dict(
+            group=r["group"],
+            lag=r["lag"],
+            outbound=r["outbound"],
+            **convert(
+                r,
+                "n visible recognized lower upper revised visible_revised first_n first_p50",
+            ),
+        )
+        for r in optional("premium_visibility")
+    ]
+    assert len(replay) == 300 or (preview and not replay)
+    assert len(clocks) == 36 or (preview and not clocks)
+    return dict(
+        touch=touch,
+        macro=macro,
+        ranks=rank,
+        points=points,
+        pick=pick[0],
+        replay=replay,
+        premiums=clocks,
+    )
+
+
 def render(preview=False):
     bundle = dict(
         rules=RULES,
@@ -469,6 +556,7 @@ def render(preview=False):
         latency=latency(preview),
         clocks=fast_windows(),
         force=events(),
+        tests=execution_panels(preview),
         goals=goals(),
         legacy=other(),
         preview=preview,
