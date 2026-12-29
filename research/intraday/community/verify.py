@@ -2930,6 +2930,69 @@ def rank_ledger(label, data, names, calendars, fraction, cap):
     return ordered
 
 
+def launch_ledgers():
+    """Only dated public derivative endpoints qualify for the restart windows."""
+    day0 = date(2021, 1, 1).toordinal()
+    anchors = {"ccxt": "2024-05-12", "postman": "2025-03-26", "sdk": "2025-07-17"}
+    cal = {
+        k: (date.fromisoformat(d).toordinal() + 1 - day0, 2160)
+        for k, d in anchors.items()
+    }
+    tags = [q for q in rows("references", "sources") if q["rules"] == "BASIS"]
+    for k, d in anchors.items():
+        wanted = "PyPI" if k != "postman" else "GitHub"
+        require(
+            any(
+                q["platform"] == wanted and q["qualification"].startswith(d)
+                for q in tags
+            ),
+            k,
+        )
+    out = {}
+    for pct, limit in [(5, 0.4), (25, 0.75)]:
+        label = f"rank_launch_{pct}"
+        names = "feed lag period scenario"
+        data = unique(label + "_performance", names)
+        require(
+            set(data)
+            == {
+                (f, d, p, "net")
+                for f in ("aggregate", "raw", "aggressor")
+                for d in ("2", "10", "62", "122", "420")
+                for p in anchors
+            },
+            label,
+        )
+        for k, r in data.items():
+            first, end = cal[k[2]]
+            require(
+                r["last"] == "2026-11-30"
+                and date.fromisoformat(r["start"]).toordinal() == first + day0
+                and num(r, "days") == end - first
+                and num(r, "fraction") == pct,
+                k,
+            )
+            near(
+                r["signals"],
+                total(
+                    r,
+                    "restricted busy capped no_quote no_grid too_small no_print thin entered",
+                ),
+                k,
+            )
+            near(r["funding"], total(r, "charges receipts"), k)
+            near(r["fees"], val(r, "turnover") * 0.0005, k)
+            near(r["pnl"], total(r, "gross funding") - total(r, "impact fees"), k)
+            near(r["final"], 1000 + val(r, "pnl"), k)
+            near(r["cagr"], (val(r, "final") / 1000) ** (365 / (end - first)) - 1, k)
+            near(r["no_funding_fixed"], val(r, "pnl") - val(r, "funding"), k)
+            require(0 <= val(r, "stress") < 1 and val(r, "peak_ratio") >= 0, k)
+            out[(k[2], str(pct), k[0], k[1], "-1")] = val(r, "cagr")
+        rank_ledger(label, data, names, cal, pct / 100, limit)
+        COUNT["paths"] += len(data)
+    return anchors, cal, out
+
+
 def rank_dec():
     """Reconstruct December eligibility, signal clocks, cash and open positions."""
     daily = unique("rank_dec_candidates", "symbol kind", "sources")
@@ -4458,6 +4521,8 @@ def main():
             rank_budget()
         if include("rank_margin"):
             rank_margin()
+        if include("rank_launch_5_performance"):
+            launch_ledgers()
         if include("rank_dec_performance"):
             rank_dec()
         if include("rank_family_bands"):

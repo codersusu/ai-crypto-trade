@@ -12,7 +12,7 @@
 - **TradingView、GitHub 和论文** 第一批九个脚本检索页提供 194 个不同链接。优先找能落实到下单时间、方向、进出价的脚本，例如 [三重 Supertrend](https://www.tradingview.com/script/FUnOi1Nx/)、[Jesse RSI2](https://github.com/jesse-ai/example-strategies/blob/7c91e0a37bf62165790120d730442e4f6eb00364/RSI2/__init__.py)、[Freqtrade Scalp](https://github.com/freqtrade/freqtrade-strategies/blob/0e5ccccd543c2b1311b6efe829f419237cb5a26f/user_data/strategies/berlinguyinca/Scalp.py)。相关代码和文献为研究线索。移植到不同合约、加上执行与持有上限之后，测试的是移植后的规则。
 - **中文社区和配对交易** 加入 [FMZ 的 Dual Thrust](https://www.fmz.com/strategy/12101)、[R-Breaker](https://www.fmz.com/strategy/23531) 及 [VeighNa 的参数版本](https://github.com/vnpy/vnpy_ctastrategy/blob/19ec06309ca982dbc9c3571fb61effe4463ba461/vnpy_ctastrategy/strategies/dual_thrust_strategy.py)。另查 TradingView 配对交易等 8 个主题，读了 6 页作者说明。用 [bratan2 的双时间窗信号](https://www.tradingview.com/script/ubEBOMfJ-statistical-pairs-trading-indicator/)与两个 GitHub 实现做双腿检验。两条 Reddit BTC/ETH 讨论的存档正文已移除，排除。
 
-以上数字描述检索过程。171 条资料记录中有同一方法的不同载体，也有因缺少规则而排除的案例。有限来源不能估计全行业的盈利率。[索引](sources/references.csv)列原帖或出版物、实际检查载体和证据级别。网页 SHA-256 指当时取得并解压后的响应，Reddit 指返回该帖的公开查询页，视频条目指配套网页或代码，GitHub 条目标明文件对象 ID。网页、归档或费率可能在复查时变化。未刊载整篇帖子、视频、脚本或钱包明细。
+以上数字描述检索过程。180 条资料记录中有同一方法的不同载体，也有因缺少规则而排除的案例。有限来源不能估计全行业的盈利率。[索引](sources/references.csv)列原帖或出版物、实际检查载体和证据级别。网页 SHA-256 指当时取得并解压后的响应，Reddit 指返回该帖的公开查询页，视频条目指配套网页或代码，GitHub 条目标明文件对象 ID，PyPI 对应下载的发行包。网页、归档或费率可能在复查时变化。未刊载整篇帖子、视频、脚本或钱包明细。
 
 **五个同市场的例子。** 选同一份 ETHUSDT 数据和 699 天，展示不同来源以及换手频率的差别。每行两种成本都从 1,000 USDT 重新下单。无摩擦列保留资金费。最后一列单独按可核实的版本次日重开至 2026 年 11 月底，时间长短不同。
 
@@ -420,6 +420,8 @@ Reddit 作者给出三小时 BTCUSD 均线趋势规则，75% 本金做多。我�
 
 降低成本或改变等待确实会翻转小幅盈亏。即便在[所有 4,536 条路径](tables/legacy.csv.gz)中事后选择非零费用下后段最漂亮的格子，原门槛、等七分钟、均价、每边 4.5 bp 的 DISLOC 为 +8.36%，但 2024 年 −5.56%。没有一条同一规则、同一执行设定在这两个阶段均为正且承担非零摩擦。这个结论限于这 14 条规则。[分组结果](tables/legacy_groups.csv)及[独立现金复核](tables/legacy_check.csv)可查。
 
+**溢价数据的时间限制。** 本节及前轮涉及合约溢价收盘的全期结果只作历史诊断。交易所提供早年归档不证明当年可实时查询。判断可用性时，优先看下文从 2024 年 5 月中旬可核发行记录之后重开的账户。此限制不涉及仅用公开价格和成交量生成信号的规则。
+
 ### 原规则抵达盘口时有多少机会
 
 同一规则使用前轮持有时长。150 USDT 预算，受上一分钟的千分之一容量和合约门槛限制。全档、五秒新鲜度，原生记录和月首档重叠时取前者。五种延时分别为 0.5、2、10、62、122 秒。只看日内能同时按五种延时进出的[共同机会](tables/legacy_arrival.csv)，资金费按相应小时开头的五分钟标记价近似，每边 5 bp。
@@ -507,6 +509,27 @@ Reddit 作者给出三小时 BTCUSD 均线趋势规则，75% 本金做多。我�
 |90|+2.45% 至 +18.32%|0.009|−5.42%|+27.16%|0.646|
 
 [所有路径](tables/rank_family_bands.csv.gz)在全段有 5,850 个正值。按两种区块长度各有 885 或 1,015 个单条单侧 p < 0.05，[计入挑选后均为零](tables/rank_family_tests.csv)。后段从全期最后 699 天切出，同一 25% 账户年化 12.11%，与空仓重启的 11.77% 不同，单条区间也覆盖零。上下界分别按单侧 95% 计算，不能把它们合称双侧 95% 区间。重抽依赖历史状态具有一定可重复性，未计此前所有研究方向和方法选择，不能证明任何策略永久无效。
+
+### 哪些年份有接口可用的公开证据
+
+币安更新记录的[中文](https://developers.binance.com/docs/zh-CN/derivatives/change-log)和[英文](https://developers.binance.com/docs/derivatives/change-log)版本都能查到标记价格及资金费的 premiumIndex 路径。本次没有找到美元合约 **premiumIndexKlines** 的首发公告。币本位 dapi 和美元合约 fapi 不能混用，日后回填的下载档也不能证明当时可查。
+
+- 较早的[一份代码](https://github.com/yjxiao/ccxt-python/commit/c52324619f105ba1b5d6b51a68bb56f5c76762c3)提交日期是 2024-03-31，[仓库](https://api.github.com/repos/yjxiao/ccxt-python)到 04-04 才创建。无法确认何时公开，不取作依据。
+- 对比两个代码发行包。[CCXT 4.3.20](https://pypi.org/project/ccxt/4.3.20/#files)只找到币本位路径，2024-05-12 的 [4.3.21](https://pypi.org/project/ccxt/4.3.21/#files)明确有美元合约路径，另有[合并说明](https://github.com/ccxt/ccxt/pull/22474)。这是本次查到的带上传时间的公开发行证据。
+- 交易所自己的 [Postman 文件](https://github.com/binance/binance-api-postman/blob/0d68dd8d74772eb6b8093524a011fbcd8bb7e7ce/collections/Binance%20Derivatives%20Trading%20USDS%20Futures%20API.json)在 2025-03-26 包含这一接口，官方 [Python SDK 1.0.0](https://pypi.org/project/binance-sdk-derivatives-trading-usds-futures/1.0.0/#files)在 2025-07-17 也明确列出。以上是证据日期，不能推断上线恰好在当日，也无法追溯每一次响应延迟。
+
+三个日期次日均从 1,000 USDT 空仓重新计算，至 2026 年 11 月 30 日。原来三个名次，等 62 秒，聚合成交，单边 5+3 bp。预算是上限，按成交容量缩量。
+
+|起点|天数|单币预算|成交 / 部分|净资金费|期末 USDT|复合年化|压力回撤|去掉最佳五笔损益|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+|2024-05-13|932|5%|374 / 256|+40.29|1,050.91|1.96%|4.42%|−9.61|
+|2024-05-13|932|25%|374 / 320|+110.41|1,274.90|9.98%|16.84%|−57.22|
+|2025-03-27|614|5%|356 / 255|+39.66|1,036.07|2.13%|4.31%|−23.21|
+|2025-03-27|614|25%|356 / 313|+107.48|1,196.33|11.24%|16.93%|−115.81|
+|2025-07-18|501|5%|341 / 246|+37.91|1,021.99|1.60%|4.33%|−24.52|
+|2025-07-18|501|25%|341 / 301|+101.16|1,095.96|6.90%|17.03%|−134.88|
+
+[小预算](tables/rank_launch_5_performance.csv.gz)和[较集中预算](tables/rank_launch_25_performance.csv.gz)的 62 秒聚合版本都有正收益，都经不起删去最佳五笔。固定已成交数量，最后 501 天都靠资金费才转正。切换逐笔档，六行每行余额相差不到 2 USDT。只看同向主动的版本三段各有 357、340、325 笔，两个预算去最佳五笔后仍为正，最早一段期末分别 1,093.92 和 1,346.19。该参照用发单后才发生的交易推算价格和可成交数量，实际发单者没有办法事先认出这个子集。三段高度重叠，同一批赢家会反复出现。
 
 ### 基差信号要等到什么时候才知道
 
@@ -970,6 +993,9 @@ python3 rank_budget.py
 python3 rank_margin.py
 python3 rank_family.py
 python3 rank_family_bands.py
+python3 rank_launch.py
+python3 rank_launch_seconds.py
+python3 rank_launch_bands.py
 python3 rank_checks.py
 python3 rank_month.py
 python3 rank_month.py --aggregate
