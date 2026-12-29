@@ -66,7 +66,10 @@ def window(b, k):
     return Signals(z, move(b.long_close), move(b.short_close))
 
 
-def assemble(c, v, test):
+def assemble(c, v, test, market=None):
+    if market is not None:
+        assert not test and v == "USDT" and market.symbol == c + v
+        assert market.days == (D1 - D0).days
     if test:
         m = venue_data.load(c, v)
         g = venue_data.venue_grid(m, v)
@@ -84,12 +87,15 @@ def assemble(c, v, test):
             {k: window(h[k], offset) for k in HIST},
         )
     name = c + v
-    m = load(name, collect_seconds=False, rebuild=False)
+    m = load(name, collect_seconds=False, rebuild=False) if market is None else market
     k = (A - D0).days * 1440
     g = trim_minutes(grid(m), k)
     h = m.signals()
     h.update(all_extra(m.bars))
     books = {j: window(h[j], k) for j in HIST}
+    if market is not None:
+        assert market.seconds.shape == ((D1 - D0).days * DAY, 5)
+        return market.seconds[k * 60 :], g, books
     del m, h
     gc.collect()
     seconds = np.empty((N * DAY, 5), dtype="i4")
@@ -161,10 +167,10 @@ def drift(r, sec):
     )
 
 
-def single(name, probe):
+def single(name, probe, *, market=None):
     c, v = name[:3], name[3:]
     start = JAN if probe else A
-    sec, y, plans = assemble(c, v, probe)
+    sec, y, plans = assemble(c, v, probe, market)
     n = len(sec) // DAY
     assert n == (60 if probe else N) and len(y) == n * 1440
     assert assert_clock(y) == n * 3

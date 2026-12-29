@@ -78,8 +78,9 @@ def revise(m):
     return updated, logs
 
 
-def run(sym):
-    m = load(sym, collect_seconds=True, rebuild=False)
+def run(sym, *, market=None):
+    m = load(sym, collect_seconds=True, rebuild=False) if market is None else market
+    assert m.symbol == sym and m.days == N and m.seconds.shape == (N * DAY, 5)
     y = grid(m)
     book = m.signals()
     book.update(all_extra(m.bars))

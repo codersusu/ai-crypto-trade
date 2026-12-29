@@ -1074,6 +1074,123 @@ def choices():
         COUNT.update(paths=len(stats), tickets=len(records), fills=sum(fills.values()))
 
 
+def realtime(minutes=705):
+    bars = unique("field_bars", "symbol")
+    streams = unique("field_streams", "stream symbol")
+    require(len(bars) == 11 and len(streams) == 55, "field symbols")
+    for (s,), r in bars.items():
+        require(num(r, "expected") == minutes and num(r, "rest") <= minutes, s)
+        require(
+            num(r, "any_diff")
+            <= num(r, "paired")
+            <= num(r, "unique")
+            <= num(r, "received"),
+            s,
+        )
+        a = streams["bar", s]
+        require(num(a, "low_over_2s") <= num(a, "over_2s") <= num(a, "high_over_2s"), s)
+    early = unique("early_bars", "symbol clock wait_ms")
+    require(len(early) == 209, "reconstructed bars")
+    for k, r in early.items():
+        require(num(r, "expected") == minutes and num(r, "rest") <= minutes, k)
+        near(r["active"], total(r, "available empty"), k)
+        require(
+            0
+            <= num(r, "all_exact")
+            <= num(r, "ohlc_exact")
+            <= num(r, "close_exact")
+            <= num(r, "available"),
+            k,
+        )
+        require(num(r, "mixed_exact") <= num(r, "mixed_close") <= num(r, "active"), k)
+        require(total(r, "added native") <= num(r, "active"), k)
+    quotes = unique("field_quotes", "symbol delay_ms clock")
+    prices = unique("field_orders", "symbol delay_ms side amount depth")
+    require(len(quotes) == 165 and len(prices) == 440, "live book counts")
+    for k, r in prices.items():
+        near(r["bars"], total(r, "rejected stale_or_missing insufficient paired"), k)
+        require(0 <= num(r, "over7") <= num(r, "over1") <= num(r, "paired"), k)
+        if num(r, "paired"):
+            require(val(r, "mean_cost_bp") >= -1e-8, k)
+    keys = "symbol signal outbound_ms depth policy"
+    costs = unique("timing_live", keys)
+    require(len(costs) == 440, "real-time signal coverage")
+    roll = defaultdict(Counter)
+    sums = "priced sum_net sum_stress positive sum_mid sum_cross sum_fee same entry_saved sum_difference entry_abs".split()
+    for r in rows("timing_blocks"):
+        k = key(r, keys)
+        require(
+            k in costs and val(r, "depth") == 0.5 and val(r, "outbound_ms") == 100, k
+        )
+        roll[k].update({name: val(r, name) for name in sums})
+    require(len(roll) == 110, "matched subsets")
+    for k, r in costs.items():
+        near(
+            r["expected"],
+            total(r, "no_schedule near_funding stale_size rejected eligible"),
+            k,
+        )
+        near(r["eligible"], total(r, "no_direction wanted"), k)
+        near(
+            r["wanted"],
+            total(r, "stale_entry small_entry stale_exit small_exit pairs"),
+            k,
+        )
+        require(
+            num(r, "same") <= num(r, "both") <= num(r, "pairs") == num(r, "priced"), k
+        )
+        near(val(r, "sum_net") - val(r, "sum_stress"), val(r, "sum_fee") / 5, k)
+        require(
+            val(r, "sum_cross") >= -1e-6
+            and abs(val(r, "entry_saved")) <= val(r, "entry_abs") + 1e-6,
+            k,
+        )
+        if k in roll:
+            for name in sums:
+                near(roll[k][name], r[name], (k, name))
+        if r["policy"] == "two":
+            near(r["sum_difference"], 0, k)
+            near(r["entry_saved"], 0, k)
+    COUNT["field_bars"] = sum(num(r, "paired") for r in bars.values())
+    COUNT["timing"] = len(costs)
+
+
+def cross_venue(samples=18000):
+    fees = unique("pulse", "clock asset amount side depth max_age symbol")
+    require(len(fees) == 96, "cost coverage")
+    for k, r in fees.items():
+        require(num(r, "requested") == samples, k)
+        require(
+            0 <= num(r, "matched") <= num(r, "own") <= num(r, "admitted") <= samples, k
+        )
+        require(total(r, "cheaper ties") <= num(r, "matched"), k)
+        if num(r, "matched"):
+            require(val(r, "net_bp_mean") >= val(r, "cross_bp_mean") - 1e-8, k)
+    for name in ("history", "field"):
+        accounts = unique("pair_" + name + "_accounts", "asset date case threshold")
+        require(len(accounts) == (30 if name == "field" else 330), name)
+        orders = Counter()
+        profit = Counter()
+        for r in rows("pair_" + name + "_orders"):
+            k = key(r, "asset date case threshold")
+            orders[k] += 1
+            near(
+                val(r, "arrival") - val(r, "decision"),
+                1000 * val(accounts[k], "delay"),
+                k,
+            )
+            near(r["pnl"], val(r, "gross") - total(r, "fee impact"), k)
+            profit[k] += val(r, "pnl")
+        for k, r in accounts.items():
+            near(r["sent"], total(r, "rounds one_leg miss"), k)
+            near(r["rounds"], total(r, "complete partial_pair"), k)
+            near(r["sent"], orders[k], k)
+            near(r["net"], val(r, "gross") - total(r, "fee impact"), k)
+            near(r["net"], profit[k], k)
+            near(val(r, "net") + 1000, total(r, "end_bn end_bf"), k)
+        COUNT["pair_paths"] += len(accounts)
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -1225,6 +1342,10 @@ def main():
         standard_groups()
         if include("choice_performance"):
             choices()
+        if include("field_bars"):
+            realtime()
+        if include("pulse"):
+            cross_venue()
         if include("observed_performance"):
             observed()
         if include("public_role_costs"):

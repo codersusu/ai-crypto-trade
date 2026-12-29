@@ -88,8 +88,18 @@ def prefixes(sec, x, events):
                         )
 
 
-def single(s, probe):
-    base, seconds, y, raw = get(s, probe)
+def single(s, probe, *, market=None):
+    if market is None:
+        base, seconds, y, raw = get(s, probe)
+    else:
+        assert not probe and s.endswith("USDT") and market.symbol == s
+        assert market.days == (D1 - D0).days
+        base, seconds, y, raw = (
+            D0,
+            market.seconds,
+            grid(market),
+            market.bars[W - 5760 :],
+        )
     n = len(seconds) // DAY
     assert len(y) == 1440 * n and assert_clock(y) == 3 * n
     cases = np.full(len(y), 5.0) if s.endswith("USDT") else curve(base, n)
