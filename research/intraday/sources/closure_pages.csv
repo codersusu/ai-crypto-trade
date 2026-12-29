@@ -1,0 +1,6 @@
+file,sha256,bytes,url
+news/49_24.json,cadb848ef1f9585f14411f048775d91e528bff24ed18d6b439c2b62e38f065f6,9324,https://www.binance.com/bapi/composite/v1/public/cms/article/list/query?type=1&catalogId=49&pageNo=24&pageSize=50
+news/49_37.json,f0630ca7bec958cb089f2c2ca506b2048c6b020f9fb43b0bbf5d3413c6c00eca,9052,https://www.binance.com/bapi/composite/v1/public/cms/article/list/query?type=1&catalogId=49&pageNo=37&pageSize=50
+news/157_2.json,4ae23009ea283d75caf574cb6f388e13516371c49c9e50f21c21338723ab4520,9399,https://www.binance.com/bapi/composite/v1/public/cms/article/list/query?type=1&catalogId=157&pageNo=2&pageSize=50
+news/157_7.json,7d1573548c27c67ad65edd6d287ae718be2d85e8f0d9440b171f70951b09a7b9,9084,https://www.binance.com/bapi/composite/v1/public/cms/article/list/query?type=1&catalogId=157&pageNo=7&pageSize=50
+news/161_9.json,4e06b36896d9d582ff296957bf1c13574f071f913dc8bbb3b52f3a0b420aa32a,8747,https://www.binance.com/bapi/composite/v1/public/cms/article/list/query?type=1&catalogId=161&pageNo=9&pageSize=50
