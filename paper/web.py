@@ -214,7 +214,7 @@ def overview():
             (run,),
         ).fetchall()
         data["delivery"] = c.execute(
-            """SELECT last_sent,pending,attempts FROM sim.delivery
+            """SELECT * FROM sim.delivery
                       WHERE run=%s""",
             (run,),
         ).fetchone()
@@ -227,7 +227,7 @@ def overview():
             data[kind] = dict(time=r["slot"], **r["payload"]) if r else None
         data["daily"] = c.execute(
             """SELECT slot,payload FROM sim.history WHERE run=%s AND kind='daily'
-                        ORDER BY slot DESC LIMIT 366""",
+                        ORDER BY slot DESC LIMIT 367""",
             (run,),
         ).fetchall()[::-1]
         data["hours"] = c.execute(

@@ -19,15 +19,16 @@ MOUNT = "/var/lib/postgresql/data"
 RUN = "r12-trial-01"
 GQL = {
     "scope": """query { apiToken { workspaces { id name } } }""",
+    "account": """query { me { workspaces { id } } }""",
     "workspace": """query($id:String!) { workspace(workspaceId:$id){id name} }""",
     "source": """query($repo:String!) { gitHubRepoAccessAvailable(fullRepoName:$repo){hasAccess isPublic} }""",
     "projects": """query($id:String!){projects(workspaceId:$id){edges{node{id name}}}}""",
     "create": """mutation($input:ProjectCreateInput!){projectCreate(input:$input){id name}}""",
-    "info": """query($id:String!) {project(id:$id){id name primaryEnvironmentId description
+    "info": """query($id:String!) {project(id:$id){id name primaryEnvironmentId description isPublic workspaceId prDeploys
               services{edges{node{id name}}} environments{edges{node{id name}}}}}""",
     "service": """mutation($input:ServiceCreateInput!){serviceCreate(input:$input){id name}}""",
     "instance": """query($env:String!, $sid:String!) {serviceInstance(environmentId:$env, serviceId:$sid){
-                 serviceName region sleepApplication source {repo image} latestDeployment {id status}
+                 serviceName region sleepApplication numReplicas cronSchedule source {repo image} latestDeployment {id status}
                  healthcheckPath watchPatterns }}""",
     "update": """mutation($env:String!, $sid:String!, $input:ServiceInstanceUpdateInput!){
                serviceInstanceUpdate(environmentId:$env,serviceId:$sid,input:$input)}""",
@@ -42,7 +43,8 @@ GQL = {
     "protect": """mutation($id:String!, $kinds:[VolumeInstanceBackupScheduleKind!]!) {
                   volumeInstanceBackupScheduleUpdate(volumeInstanceId:$id,kinds:$kinds)}""",
     "domains": """query($pid:String!, $env:String!, $sid:String!) {
-                  domains(projectId:$pid,environmentId:$env,serviceId:$sid){serviceDomains{domain targetPort}}}""",
+                  domains(projectId:$pid,environmentId:$env,serviceId:$sid){serviceDomains{domain targetPort} customDomains{domain}}}""",
+    "tcp": """query($env:String!, $sid:String!) { tcpProxies(environmentId:$env, serviceId:$sid){id}}""",
     "domain": """mutation($input:ServiceDomainCreateInput!){serviceDomainCreate(input:$input){domain}}""",
     "deploy": """mutation($env:String!, $sid:String!) {
                  serviceInstanceDeployV2(environmentId:$env,serviceId:$sid)}""",
@@ -64,7 +66,7 @@ class Railway:
         self.token, self.execute = token, execute
 
     def call(self, operation, **variables):
-        if not self.execute and GQL[operation].startswith("mutation"):
+        if not self.execute and GQL[operation].lstrip().startswith("mutation"):
             raise Failure("Read-only preflight")
         try:
             r = httpx.post(
@@ -169,10 +171,49 @@ def settings(name, region):
     return z
 
 
-def provision(api, workspace_id, pid, region):
+def perimeter(q, pid, env, sid, name):
+    """The dashboard is the sole public ingress. No raw TCP or custom domains."""
+    public = q("domains", pid=pid, env=env, sid=sid)
+    if q("tcp", env=env, sid=sid) or public["customDomains"]:
+        raise Failure("Review TCP or custom domains on " + name)
+    domains = public["serviceDomains"]
+    if name != WEB and domains:
+        raise Failure("Internal services cannot have public domains")
+    if domains and (len(domains) != 1 or domains[0]["targetPort"] != 8080):
+        raise Failure("Verify dashboard domain")
+    return domains
+
+
+def ensure_existing(name, old):
+    """Fail before changing any existing database layout or account bindings."""
+    if name == DB:
+        if not old.get("POSTGRES_PASSWORD") or any(
+            old.get(k) != v
+            for k, v in (
+                ("POSTGRES_USER", "paper_owner"),
+                ("POSTGRES_DB", "paper"),
+                ("PGDATA", MOUNT + "/pgdata"),
+            )
+        ):
+            raise Failure("Verify existing database identity and storage")
+    elif not old.get("PAPER_RUN") or not old.get(
+        "DB_READER_PASSWORD" if name == WORKER else "DASHBOARD_PASSWORD"
+    ):
+        raise Failure("Verify existing run and credentials")
+    forbidden = {"RAILWAY_API_TOKEN", "RAILWAY_TOKEN", "BINANCE_API_KEY", "BINANCE_API_SECRET"}
+    if name == WEB:
+        forbidden |= {"DATABASE_URL", "DB_READER_PASSWORD", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"}
+    if any(old.get(k) for k in forbidden):
+        raise Failure("Unexpected privileged configuration on " + name)
+
+
+def provision(api, workspace_id, pid, region, verify=False):
     q = api.call
     if not workspace_id and not pid:
-        spaces = q("scope")["workspaces"]
+        try:
+            spaces = q("scope")["workspaces"]
+        except Failure:
+            spaces = q("account")["workspaces"]
         if len(spaces) != 1:
             raise Failure("Choose one Railway workspace with --workspace")
         workspace_id = spaces[0]["id"]
@@ -186,6 +227,8 @@ def provision(api, workspace_id, pid, region):
     if not access["hasAccess"] and not access["isPublic"]:
         raise Failure("Connect the Railway GitHub app to " + REPO)
     if not pid:
+        if verify:
+            raise Failure("Paper project is not deployed")
         if not api.execute:
             print("Ready for a new private project", PROJECT)
             return
@@ -202,6 +245,8 @@ def provision(api, workspace_id, pid, region):
     p = q("info", id=pid)
     if p["name"] != PROJECT:
         raise Failure("This deployer manages only " + PROJECT)
+    if p["isPublic"] or p["prDeploys"] or (workspace_id and p["workspaceId"] != workspace_id):
+        raise Failure("Verify project privacy, workspace and PR deployments")
     envs = nodes(p["environments"])
     if len(envs) != 1:
         raise Failure("Expected a single, dedicated environment")
@@ -210,10 +255,25 @@ def provision(api, workspace_id, pid, region):
     if set(ids) - {DB, WEB, WORKER}:
         raise Failure("Existing unrelated services, refusing to change this project")
     print("Project https://railway.com/project/" + pid)
+    connected = set()
+    zones = set()
+    current_runs = set()
+    dashboard = None
     for name, sid in ids.items():
+        domains = perimeter(q, pid, env, sid, name)
+        if name == WEB and domains:
+            dashboard = domains[0]["domain"]
         instance = q("instance", env=env, sid=sid)
         src = instance.get("source") or {}
         if src.get("repo") or src.get("image"):
+            connected.add(name)
+            zones.add(instance["region"])
+            if (
+                instance.get("cronSchedule")
+                or instance.get("sleepApplication")
+                or instance.get("numReplicas") != 1
+            ):
+                raise Failure("Expected one always-on replica per service")
             if name == DB and src.get("image") != "postgres:17-alpine":
                 raise Failure("Different database image")
             if name != DB and src.get("repo") != REPO:
@@ -222,7 +282,34 @@ def provision(api, workspace_id, pid, region):
                 triggers = nodes(q("triggers", pid=pid, env=env, sid=sid))
                 if not triggers or any(t["branch"] != BRANCH for t in triggers):
                     raise Failure("Verify deployment branch")
+                if verify and instance["healthcheckPath"] != "/healthz":
+                    raise Failure("Verify health probe")
+            if api.execute or verify:
+                old = q("vars", pid=pid, env=env, sid=sid)
+                ensure_existing(name, old)
+                if name != DB:
+                    current_runs.add(old["PAPER_RUN"])
+            if verify and (instance.get("latestDeployment") or {}).get("status") != "SUCCESS":
+                raise Failure("Deployment not healthy for " + name)
         print(name, instance["region"], (instance.get("latestDeployment") or {}).get("status", "NEW"))
+    if len(current_runs) > 1:
+        raise Failure("Web and worker run IDs differ")
+    if len(zones) > 1 or (region and zones and region not in zones):
+        raise Failure("Verify service regions before applying changes")
+    if DB in connected:
+        storage = [
+            v for v in nodes(q("volumes", id=env)["volumeInstances"]) if v["serviceId"] == ids[DB]
+        ]
+        if len(storage) != 1 or storage[0]["mountPath"] != MOUNT or storage[0]["region"] not in zones:
+            raise Failure("Unexpected existing database volume")
+        if verify:
+            kinds = {b["kind"] for b in q("backups", id=storage[0]["id"])}
+            if not {"DAILY", "WEEKLY"} <= kinds:
+                raise Failure("Check daily and weekly backups")
+    if verify:
+        if not dashboard or connected != {DB, WORKER, WEB}:
+            raise Failure("Not all services are connected")
+        print("Service configuration and deployment status verified. Dashboard https://" + dashboard)
     if not api.execute:
         return
     if not region or region not in {a["region"] for a in q("regions", pid=pid)}:
@@ -249,9 +336,7 @@ def provision(api, workspace_id, pid, region):
     if len(volumes) != 1 or volumes[0]["mountPath"] != MOUNT or volumes[0]["region"] != region:
         raise Failure("Check persistent volume path and region before starting database")
     for name in (DB, WORKER, WEB):
-        domains = q("domains", pid=pid, **params(name))["serviceDomains"]
-        if name != WEB and domains:
-            raise Failure("Internal services cannot have public domains")
+        domains = perimeter(q, pid, env, ids[name], name)
     if not domains:
         domain = q("domain", input=dict(serviceId=ids[WEB], environmentId=env, targetPort=8080))[
             "domain"
@@ -303,7 +388,9 @@ def provision(api, workspace_id, pid, region):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--apply", action="store_true", help="Provision billed Railway resources")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="Provision billed Railway resources")
+    mode.add_argument("--verify", action="store_true", help="Read-only deployment and backup checks")
     parser.add_argument("--workspace", default=os.getenv("RAILWAY_WORKSPACE_ID"))
     parser.add_argument("--project", default=os.getenv("RAILWAY_PROJECT_ID"))
     parser.add_argument("--region", default=os.getenv("RAILWAY_REGION"))
@@ -312,7 +399,7 @@ def main():
         parser.error("--apply requires --region")
     try:
         api = Railway(os.getenv("RAILWAY_API_TOKEN", "").strip(), args.apply)
-        provision(api, args.workspace, args.project, args.region)
+        provision(api, args.workspace, args.project, args.region, args.verify)
     except Failure as err:
         raise SystemExit(str(err)) from None
 

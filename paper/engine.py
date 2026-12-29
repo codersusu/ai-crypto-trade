@@ -44,6 +44,8 @@ def initial(now):
         last_check=None,
         last_ts=0,
         checked=0,
+        rate_checked=0,
+        late_rates=0,
         money={name: dict(funding=0.0, fees=0.0, terminal=0.0) for name in BOOKS},
     )
 
@@ -148,6 +150,11 @@ def apply_rates(s, ts, rates, due):
     if missing:
         raise Incomplete("Funding not yet settled " + ",".join(sorted(missing)[:4]))
     s["credits"] = {}
+    s["expected"] = {k: t for k, t in s["expected"].items() if t > ts}
+    return post_rates(s, ts, rates)
+
+
+def post_rates(s, ts, rates):
     events = []
     for name, b in s["books"].items():
         credit = 0.0
@@ -157,9 +164,35 @@ def apply_rates(s, ts, rates, due):
                 e = funding(b, k, r["rate"], r["price"], ts)
                 events.append((name, e))
                 credit += max(0.0, e["cashflow"])
-        s["credits"][name] = credit
-    s["expected"] = {k: t for k, t in s["expected"].items() if t > ts}
+        s["credits"][name] = s["credits"].get(name, 0.0) + credit
     return events
+
+
+async def confirm_rates(db, api, s, ts):
+    """Check the closed hour against the actual inventory at its opening.
+
+    Pending trades have not yet been applied. Unannounced settlements can be
+    booked once without changing committed intents. A correction to an already
+    used amount is a reconciliation incident, never an in-place history edit.
+    """
+    symbols = held(s)
+    if not symbols:
+        return [], []
+    known = {
+        (r["symbol"], ts): r
+        for _, _, rows in db.recent("rates", ts, ts)
+        for r in rows
+        if r["symbol"] in symbols
+    }
+    complete = await api.rates(ts, ts + HOUR, symbols)
+    for key, r in known.items():
+        new = complete.get(key)
+        if not new or (new["rate"], new["price"]) != (r["rate"], r["price"]):
+            raise Incomplete(f"Funding history changed {key[0]} {ts}")
+    late = {k: r for k, r in complete.items() if k not in known}
+    s["rate_checked"] = ts
+    s["late_rates"] = s.get("late_rates", 0) + len(late)
+    return post_rates(s, ts, late), list(late.values())
 
 
 def finalize(s, previous, candles, ranges):
@@ -347,9 +380,15 @@ class Engine:
         day = daily(t)
         events, records, notices = [], [], []
         previous = t - HOUR
+        late = []
         if t > s["start"]:
+            delayed, late = await confirm_rates(self.db, self.api, s, previous)
+            events.extend(delayed)
             bars = await self.api.candles(requested(s), previous)
             ranges = await self.api.ranges(held(s) | requested(s), previous)
+            if ranges or bars:
+                marks = {k: [r["low"], r["high"], r["close"]] for k, r in ranges.items()}
+                records.append(("hour_input", previous, dict(bars=bars, marks=marks, late=late)))
             dealt, fills, risks = finalize(s, previous, bars, ranges)
             events.extend(dealt)
             if fills:
@@ -435,6 +474,11 @@ class Engine:
                 self.db.add(kind, slot, data, now=now)
             for key, alarm, detail, level in notices:
                 self.db.issue(key, alarm, detail, now, level)
+            if late:
+                symbols = ", ".join(sorted(r["symbol"] for r in late))
+                self.db.notify(
+                    f"delayed-{previous}", f"🟠 上一整点资金费迟到，已按原持仓补记 · {symbols}", now
+                )
             for name, event in retirements:
                 self.db.notify(
                     f"terminal-{name}-{t}-{event['symbol']}",

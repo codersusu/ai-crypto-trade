@@ -56,8 +56,13 @@ CREATE OR REPLACE VIEW sim.transactions AS
            event->'price' AS price,event->'units' AS units,event->'fee' AS fee
       FROM sim.journal;
 CREATE OR REPLACE VIEW sim.delivery AS
-    SELECT run, max(delivered) AS last_sent, count(*) FILTER(WHERE delivered IS NULL) AS pending,
-           max(attempts) FILTER(WHERE delivered IS NULL) AS attempts FROM sim.outbox GROUP BY run;
+    SELECT run, max(delivered) AS last_sent,
+           count(*) FILTER(WHERE delivered IS NULL AND created>=extract(epoch from now())-172800) AS pending,
+           max(attempts) FILTER(WHERE delivered IS NULL AND created>=extract(epoch from now())-172800) AS attempts,
+           count(*) FILTER(WHERE delivered IS NULL AND created<extract(epoch from now())-172800) AS expired,
+           min(created) FILTER(WHERE delivered IS NULL AND created>=extract(epoch from now())-172800) AS oldest,
+           max(retry) FILTER(WHERE delivered IS NULL AND created>=extract(epoch from now())-172800) AS retry
+           FROM sim.outbox GROUP BY run;
 """
 
 
@@ -263,10 +268,13 @@ class Store:
 
     def pending(self, now):
         return self.conn.execute(
-            """SELECT id,created,body,attempts FROM sim.outbox
-                   WHERE run=%s AND delivered IS NULL AND retry<=%s AND created>=%s
-                   ORDER BY id LIMIT 8""",
-            (self.run, int(now), int(now) - 2 * DAY),
+            """WITH queue AS (
+                 SELECT id,created,body,attempts,retry FROM sim.outbox
+                  WHERE run=%s AND delivered IS NULL AND created>=%s)
+               SELECT id,created,body,attempts FROM queue
+                  WHERE NOT EXISTS (SELECT 1 FROM queue WHERE retry>%s)
+                  ORDER BY id LIMIT 8""",
+            (self.run, int(now) - 2 * DAY, int(now)),
         ).fetchall()
 
     def delivery(self, i, ok, now, delay):

@@ -64,7 +64,14 @@ const allCards=()=>data?.live?.cards||{};
 const current=()=>allCards()[book]||{};
 const bookSelect=()=>`<div class="selector">${names.map(k=>`<button data-action="book" data-value="${k}" aria-pressed="${k===book}">${idLabel(k)}<span>${esc(namesOf()[k].title)}</span></button>`).join("")}</div>`;
 const sumSide=(weights,side)=>Object.values(weights||{}).reduce((a,v)=>a+Math.max(0,side*v),0);
-const mainSignal=()=>first()?data.upcoming:data.decision;
+const mainSignal=()=>first()?data.upcoming:(sameDay(data.decision?.time,now())?data.decision:null);
+function deliveryStatus(){
+ const d=data.delivery;
+ if(!data.status.telegram)return badge("未配置","amber");
+ if(d?.attempts>0)return badge("退避重试","amber");
+ if(d?.pending)return badge("待发送","amber");
+ return d?.last_sent?badge("已获回执","soft"):badge("待首个回执","amber");
+}
 const weightsFor=k=>mainSignal()?.targets?.[k]||{};
 const share=(x,total)=>total>0&&valid(x)?x/total:null;
 const sameDay=(ts,t)=>Math.floor(ts/86400)===Math.floor(t/86400);
@@ -110,7 +117,7 @@ function targetBars(){
  if(!sig)return empty("等待完整收盘数据和合约规则");
  const pairs=names.map(k=>[sumSide(weightsFor(k),1),sumSide(weightsFor(k),-1)]);
  const width=Math.max(1,...pairs.map(p=>p[0]))+.44;
- return `<div class="legend"><span><i class="lg long"></i>多头</span><span><i class="lg short"></i>空头</span><span>占账户净值</span></div>
+ return `<div class="legend"><span><i class="lg short"></i>空头</span><span><i class="lg long"></i>多头</span><span>占账户净值</span></div>
  <div class="bars">${names.map((k,i)=>{
   const [l,s]=pairs[i],left=100*.43/width;
   return `<button class="barrow" data-action="detail" data-value="${k}" title="${esc(namesOf()[k].title)}">${idLabel(k)}
@@ -153,21 +160,22 @@ function plot(series,meta,unit){
 }
 function history(){
  const available=data.daily;
- const unit=available.length?"按 UTC 日末净值比较":"按已核对的小时净值比较";
- const items=(available.length?available.slice(-range):data.hours).map(r=>Object.fromEntries([
-   ["t",r.slot+(available.length?86400:3600)-1],...names.map(k=>[k,r.payload[k].nav])
+ const hourly=!available.length||range===1;
+ const unit=hourly?"按最近 24 小时已核对的整点净值比较":"按 UTC 日末净值比较";
+ const points=hourly?data.hours:available.slice(-(range+1));
+ const items=points.map(r=>Object.fromEntries([
+   ["t",r.slot+(hourly?3600:86400)-1],...names.map(k=>[k,r.payload[k].nav])
  ]));
- const t0=available.length&&!first()?Math.max(data.status.start,items[0]?.t-86400):data.status.start;
- if(items.length&&items.length===available.length&&available.length<=range||!available.length&&items.length>0&&items.length<24){
-   items.unshift(Object.fromEntries([["t",t0],...names.map(k=>[k,1000])]));
+ if(points.length&&points[0].slot===data.status.start&&(hourly||points.length<=range)){
+   items.unshift(Object.fromEntries([["t",data.status.start],...names.map(k=>[k,1000])]));
  }
  return panel("净值走势",plot(items,names.map((k,i)=>[k,code[k],i]),"u")+sub(unit+"，单位 USDT。滑动查看各期数值。"),
-  tab({7:"7 日",30:"30 日",90:"90 日",366:"1 年"},range,"range"),"plotbox");
+  tab(available.length?{1:"24 小时",7:"7 日",30:"30 日",90:"90 日",366:"1 年"}:{1:"24 小时"},hourly?1:range,"range"),"plotbox");
 }
 function overview(){
  const s=data.status,cards=allCards(),sig=mainSignal();
- const starting=first()||!data.daily.length&&!data.hours.length;
- const hero=starting?panel(first()?"首轮目标敞口":"本轮目标敞口",targetBars(),badge(first()?"预览 · 未锁定":"已锁定","soft")):history();
+ const starting=first()||!data.daily.length&&!s.settled&&!data.hours.some(x=>names.some(k=>Math.abs(x.payload[k].nav-1000)>1e-8));
+ const hero=starting?panel(first()?"首轮目标敞口":"本轮目标敞口",targetBars(),badge(first()?"预览 · 未锁定":sig?"已锁定":"待核对",sig?"soft":"amber")):history();
  const equity=names.map(k=>cards[k]?.nav).filter(valid);
  const rows=names.map(k=>{
    const z=cards[k]||{},w=weightsFor(k);
@@ -193,7 +201,7 @@ function overview(){
    ${kv("C 多空强度 · 前期中位数",`${pct(sig.strength,3)} · ${pct(sig.prior,3)}`)}
    ${kv("C+ 与 CF 加仓开关",badge(cs(sig),sig.strong?"soft":""))}</div>`:empty("等待有效信号"),jump("alpha","看预测力"))}
  ${panel("运行摘要",`<div class="rows">${kv("账本重建",`${s.journal} 条事件`)}${kv("最近核对",time(s.checked))}
- ${kv("Telegram",s.telegram?data.delivery?.last_sent?"已送达":"等待回执":badge("待配置","amber"))}
+ ${kv("Telegram",deliveryStatus())}
  ${kv("未恢复告警",data.alerts.filter(x=>!x.closed).length+" 项")}</div>`,jump("logs","查看记录"))}</div>`;
 }
 function account(){
@@ -207,7 +215,7 @@ function account(){
   const windows=exit?.status==="ok"?exit.windows+" 次":exit?.status==="blocked"?"无容量":"—";
   if(pendingOnly)return tr([`<b>${coin(k)}</b>`,badge(w[k]>0?"拟做多":"拟做空",w[k]>0?"soft":"red"),pct(w[k],2,true),fmt((z.nav||0)*Math.abs(w[k]))]);
   return tr([`<b>${coin(k)}</b>`,p?badge(p.qty>0?"多":"空",p.qty>0?"soft":"red"):"—",units(p?.qty),units(p?.cost),units(p?.price),
-    cash(p?.pnl),pct(share(p?.value,z.nav),2,true),`<span class="${color(w[k])}">${pct(w[k]||0,2,true)}</span>`,windows]);
+    cash(p?.pnl),pct(share(p?.value,z.nav),2,true),`<span class="${color(w[k])}">${pct(shadow?(w[k]||0):null,2,true)}</span>`,windows]);
  });
  const cases={room5:"5% 维持保证金",room10:"10% 维持保证金",single:"最大空头上涨 500%",pair:"前两大空头各涨 500%",broad:"全部空头上涨 200%",joint:"多头跌 50% 且空头涨 100%",extreme:"最大空头上涨 1,131%"};
  const worst=data.hours.filter(r=>r.payload[book]).reduce((a,r)=>Math.min(a,r.payload[book].room10),Infinity);
@@ -221,7 +229,7 @@ function account(){
   ${stat("新增融资额度",fmt(z.limit,1)+"×",z.stopped?"冻结加仓":`待结算指令 ${z.awaiting??0} 笔`)}
  </section>
  ${panel(pendingOnly?"待执行目标":"仓位与目标",table(pendingOnly?["合约","方向","目标权重","名义额 / USDT"]:["合约","方向","数量","成本均价","标记价","未实现损益","当前权重",first()?"预览权重":"目标权重","预计退出"],rows,"尚无仓位或有效目标")+
-  sub(`${shadow?time(shadow.signal,"date")+" 收盘信号 · ":""}${pendingOnly?"当前空仓。名义额按当前净值估算，尚未成交。":"按标记价估值。正值为多头，负值为空头。"}实际交易受步长、容量和保证金额度约束。${!pendingOnly&&data.exit?"退出次数按 "+time(data.exit.day,"date")+" 已完成的减仓窗口容量估算。":""}`),badge(first()?"首轮待锁定":time(data.live?.ts,"time")+" UTC"))}
+  sub(`${shadow?time(shadow.signal,"date")+" 收盘信号 · ":"今日尚无锁定目标。"}${pendingOnly?"当前空仓。名义额按当前净值估算，尚未成交。":"按标记价估值。正值为多头，负值为空头。"}实际交易受步长、容量和保证金额度约束。${!pendingOnly&&data.exit?"退出次数按 "+time(data.exit.day,"date")+" 已完成的减仓窗口容量估算。":""}`),badge(first()?"首轮待锁定":time(data.live?.ts,"time")+" UTC"))}
  <div class="split">
  ${panel("累计损益归因",`<div class="rows">${kv("已实现价差",cash(z.realized))}${kv("未实现价差",cash(z.unreal))}
  ${kv("已结算资金费",cash(z.funding))}${kv("综合交易摩擦",cash(costs))}${kv("终止损失",cash(-z.terminal))}
@@ -340,9 +348,11 @@ function logs(){
  ${kv("模拟进程",esc(phase[s.phase]||s.phase))}${kv("最近心跳",time(data.health.heartbeat))}
  ${kv("公开标记价",time(s.observed))}${kv("秒级流覆盖",s.stream?s.stream.recent+" / "+s.stream.expected+(s.stream.recent<s.stream.expected?" · REST 补充":""):"—")}${kv("最近完整日线",time(s.complete,"date"))}
  ${kv("已处理整点",time(s.last))}${kv("账本重建",`${s.journal} 条事件`)}
- ${kv("全量对账时间",time(s.checked))}${kv("试运行起点",time(s.start))}</div>`)}
- ${panel("通知与保护",`<div class="rows">${kv("Telegram",s.telegram?data.delivery?.last_sent?badge("已送达","soft"):badge("待首个回执","amber"):badge("未配置","amber"))}
- ${kv("最近送达",time(data.delivery?.last_sent))}${kv("通知待发",fmt(data.delivery?.pending??0,0))}
+ ${kv("全量对账时间",time(s.checked))}${kv("费率二次核对",time(s.rate_checked))}
+ ${kv("迟到结算",`${s.late_rates??0} 笔`)}${kv("试运行起点",time(s.start))}</div>`)}
+ ${panel("通知与保护",`<div class="rows">${kv("Telegram",deliveryStatus())}
+ ${kv("最近回执",time(data.delivery?.last_sent))}${kv("通知待发",fmt(data.delivery?.pending??0,0))}
+ ${kv("超过 48 小时未发",fmt(data.delivery?.expired??0,0))}${kv("下次重试",data.delivery?.retry?time(data.delivery.retry):"—")}
  ${kv("独立心跳",s.watchdog?time(s.pinged):badge("未配置","amber"))}
  ${kv("实盘接口",badge("未接入","soft"))}${kv("行情来源","Binance USDⓈ-M")}
  ${kv("运行编号",esc(s.run))}${kv("策略版本",esc(s.version))}</div>`)}

@@ -256,3 +256,66 @@ def test_telegram_retry_without_network(runner, monkeypatch):
     asyncio.run(send())
     assert len(calls) == 2 and calls[0] == calls[1]
     assert not e.db.pending(e.api.clock + 100)
+
+
+def test_late_payment_uses_original_inventory_and_corrections_pause(runner, monkeypatch):
+    e = runner
+    for hour in range(4):
+        assert tick(e, hour)
+    db, api = e.db, e.api
+    stamp = api.start + 3 * HOUR
+    name = "C_base"
+    b = e.state["books"][name]
+    key = sorted(b["qty"])[0]
+    opening = b["qty"][key]
+    initial_funding = b["funding"]
+    original = api.rates
+    late = dict(symbol=key, t=stamp, ms=stamp * 1000, rate=0.005, price=api.px[key])
+    changed = False
+
+    async def revised(start, end, allowed):
+        result = await original(start, end, allowed)
+        if start == stamp and key in allowed:
+            result[key, start] = late
+        if changed and key in allowed and (key, start) in result:
+            result[key, start].update(rate=0.009)
+        return result
+
+    monkeypatch.setattr(api, "rates", revised)
+    assert tick(e, 4)
+    assert e.state["late_rates"] == 1 and e.state["rate_checked"] == stamp
+    assert e.state["books"][name]["funding"] == pytest.approx(
+        initial_funding - opening * late["rate"] * late["price"]
+    )
+    assert db.recent("hour_input", stamp, stamp)[0][2]["late"] == [late]
+    assert not tick(e, 4)
+    s, st = db.load()
+    e = Engine(db, api, s, st)
+    for hour in range(5, 9):
+        assert tick(e, hour)
+    n = db.verify(e.state)
+    changed = True
+    with pytest.raises(Incomplete, match="Funding history changed"):
+        tick(e, 9)
+    assert e.state["last_ts"] == stamp + 5 * HOUR and db.verify(e.state) == n
+    assert not db.has("hour_input", stamp + 5 * HOUR)
+    changed = False
+    assert tick(e, 9, 130)
+    assert e.state["late_rates"] == 1 and db.verify(e.state) == n
+
+
+def test_outbox_respects_chat_backoff_and_expiration(runner):
+    db = runner.db
+    start = runner.api.clock
+    first = db.pending(start)[0]
+    with db.atomic():
+        db.delivery(first[0], False, start, 70)
+        db.notify("alert", "告警", start + 1)
+        db.notify("resolved", "已恢复", start + 2)
+    assert db.pending(start + 65) == []
+    queue = db.pending(start + 70)
+    assert [r[2] for r in queue] == [first[2], "告警", "已恢复"]
+    with db.atomic():
+        db.delivery(first[0], True, start + 70, 0)
+    assert [r[2] for r in db.pending(start + 71)] == ["告警", "已恢复"]
+    assert db.pending(start + 2 * DAY + 5) == []

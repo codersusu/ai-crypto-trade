@@ -274,7 +274,12 @@ class Public:
         async def fetch(k):
             a, b = await self.bars(k, start - HOUR, 2)
             return dict(
-                price=b["vwap"], size=min(a["volume"], b["volume"]), quote=b["quote"], start=start
+                price=b["vwap"],
+                size=min(a["volume"], b["volume"]),
+                quote=b["quote"],
+                start=start,
+                prior_size=a["volume"],
+                current_size=b["volume"],
             )
 
         return await self.many(symbols, fetch)
