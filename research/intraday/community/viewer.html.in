@@ -279,6 +279,39 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div id="rankSecond" class="scroll" role="region" tabindex="0" aria-label="逐秒对照"></div>
 <div class="caption">价格列按首笔价，成交差包括额外滑点或秒内不利取价。计入历史资金费。每次至多使用该秒 1% 的成交额，退出逐秒重试五分钟。如仍有余量，按以后分钟的较差价格另加 12 bp 估值。有缺口的账户不能确认能照此退出。</div>
 </div></div>
+<div id="billBlock" hidden>
+<p>冻结每一笔数量，检查去掉资金费或最大贡献合约后的余额。上面选择全段或 2025 年以来、单边 5 + 3 bp 时显示。</p>
+<div class="box">
+<div id="rankBills" class="scroll" tabindex="0" role="region" aria-label="资金费与集中度"></div>
+<div class="caption">金额均为期末 USDT。结算时点逐次在前后 15 秒内取极端，另外放宽代理标记价。去掉某个合约不重新分配本金，不能用事后筛除作为交易规则。</div>
+</div></div>
+<div id="capacityBlock" hidden>
+<p><strong>把每币预算提高五倍，实际能多成交多少？</strong> 两档都从 1,000 USDT 开始，按每边 5+3 bp 计算。下列三个表共用成交参照。等待时间只适用于前两个表。</p>
+<div class="box">
+<div class="controls">
+<label>成交参照<select id="capacityFeed"><option value="aggregate">聚合成交</option><option value="raw">原始逐笔</option><option value="aggressor">仅同向主动成交</option></select></label>
+<label>等待时间<select id="capacityDelay"></select></label>
+<label>重抽样区块长度<select id="capacityBlockDays"><option value="30">30 天</option><option value="90">90 天</option></select></label>
+</div>
+<div class="scroll" id="capacityTable" tabindex="0" role="region" aria-label="预算和容量"></div>
+<div class="caption">最近 699 天单独从空仓重启。5% 版和 25% 版的合计下单上限分别为 40% 和 75%。压力敞口取持仓的保守名义价值与同期净值下沿之比。最弱空仓一列表示假定维持保证金为 5%，单独一币瞬时再涨多少会触线。跳空、临时调高维保和平台处置可能让实际情况更差。</div>
+<div class="scroll" id="bandTable" tabindex="0" role="region" aria-label="排名、预算和成交来源的联合检验"></div>
+<div class="caption">5,000 次按相同日期区块一起重抽，覆盖 11,998 个相关账户。最后两列检验年化是否高于零，考虑整个候选集后要看最后一列。两侧各给出 95% 单侧同时界限。这里的后段从全程账户直接延续，结果与上表的独立重启会有差异。未计入尚未记录的研究选择，不能视作样本外保证。</div>
+<div class="scroll" id="decemberTable" tabindex="0" role="region" aria-label="十二月补充试验"></div>
+<div class="caption">2026 年 12 月 1 至 27 日锁定规则，固定等待 62 秒。开仓集中在少数日期。聚合成交 5% 版有 14.18 USDT 净利来自 BTW 的三笔交易。没有把这段短样本折成年化。</div>
+</div>
+</div>
+
+<div id="gridBlock" hidden>
+<p>原来没交易的时刻也保留。把基差信号的输入时间提前，看看漏掉多少次，又新增多少次。</p>
+<div class="box">
+<div class="controls">
+<label>区间<select id="gridPeriod"><option value="whole">2021 年至 2026 年 11 月</option><option value="late">2025 年至 2026 年 11 月</option></select></label>
+<label>账户的可用数据<select id="gridScope"><option value="own">各自能看到的输入</option><option value="common">四种输入同时完整</option></select></label>
+</div>
+<div id="gridVariants" class="scroll" tabindex="0" role="region" aria-label="分钟溢价输入误差"></div>
+<div class="caption">左侧变动数在各周期和原 5 分钟值均可用的时刻比较，符合条件且两边有数才计。右侧账户固定在刻钟后等 1 分钟，按整分钟均价模拟，每边 5 + 3 bp，持有四小时。提前读取仅改变信号，不让订单提前成交。</div>
+</div></div>
 <div id="premBlock" hidden>
 <p>下单前能收到已收线的溢价吗？2026 年 12 月 29 日 17:45 至 20:00 UTC，实际请求了 28 个五分钟边界的公开指数。</p>
 <div class="box">
@@ -288,7 +321,13 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 </div>
 <div id="premTable" class="scroll" role="region" aria-label="溢价收线时点可见性" tabindex="0"></div>
 <div class="caption">只看截止前收到的最近版本。三根齐全看目标收盘值是否已返回。确认跨界还要求接口已出现下一根 K 线。差异数按各自口径与稍后取得的历史版逐一核对，计数单位为合约和时点。取样间隔较宽，无法精确定位交易所定稿时刻。</div>
-</div></div>
+</div>
+<div id="suppBlock" hidden>
+<p>把 18:15 至 20:00 的 22 个边界单列。1 分钟与 5 分钟分别轮询，采用上方合约组及 100 或 500 毫秒发单预留。</p>
+<div class="box">
+<div id="premExtra" class="scroll" tabindex="0" role="region" aria-label="溢价指数两种读取流程"></div>
+<div class="caption">1 分钟请求计划在 3、13、24、38、54、72 秒，5 分钟额外查询在 16、30、45 秒。两种轮询节奏不同。确认要求看到下一根起始时间，差异指与事后核对版至少一个数值不同。等待时间已包含查询及网络耗时。</div>
+</div></div></div>
 </section>
 <section id="events">
 <h2><span>08</span>经济公告后能否顺势或反做</h2>
@@ -620,11 +659,47 @@ function ranksPanel(){
 function rankSecond(){
  const period=v("rankPeriod"),feed=v("rankSource"),scene=v("rankScene");
  const d=D.tests.replay.filter(r=>r.period===period&&r.feed===feed&&r.scene===scene);
+ const bills=D.tests.shifts.filter(r=>r.period===period&&r.feed===feed&&scene==="net");
+ $("billBlock").hidden=!bills.length;
+ $("rankBills").innerHTML=bills.length?rows(["等待","结算数","去资金费","只付不收","结算时间下界","叠加标记价下界","去最大盈利合约","去资金费收入最多合约"],bills.map(r=>row([
+  r.lag+" 秒",num(r.count,0),num(r.zero),num(r.pay_only),num(r.worst),num(r.stress_low),r.top_asset+"　"+num(r.less_top),r.credit_asset+"　"+num(r.less_credit_asset)
+ ]))):"";
  $("rankSecond").innerHTML=rows(["等待","笔数","期末","年化","压力回撤","价格","资金费","佣金","成交差","去最佳五笔损益","退出缺口"],d.map(r=>row([
   r.lag+" 秒",num(r.entered,0),num(r.final),signed(r.cagr,pct),pct(r.stress),signed(r.gross),signed(r.funding),num(r.fees),num(r.impact),signed(r.outside_top5),num(r.unresolved,0)
  ])));
 }
+function capacityTable(){
+ const feed=v("capacityFeed"),lag=v("capacityDelay"),block=v("capacityBlockDays");
+ const z=D.tests.capacity.filter(r=>r.feed===feed&&r.lag===lag);
+ const b=D.tests.bands.filter(r=>r.feed===feed&&r.lag===lag&&r.block===block);
+ const d=D.tests.december.filter(r=>r.feed===feed);
+ const bySize=(a,b)=>a.period===b.period?a.fraction-b.fraction:a.period==="whole"?-1:1;
+ $("capacityTable").innerHTML=rows(["重开区间","单币预算","开仓 / 部分成交","成交总额","期末","年化","压力回撤","压力敞口","最弱空仓","去最佳五笔损益","退出缺口"],z.sort(bySize).map(r=>row([
+  r.period==="whole"?"全段":"近 699 天",r.fraction+"%",num(r.entered,0)+" / "+num(r.partial,0),num(r.turnover,0),num(r.final),signed(r.cagr,pct),pct(r.stress),pct(r.peak_ratio),r.weakest+"　+"+pct(r.shock,0),signed(r.outside_top5),num(r.unresolved,0)
+ ])));
+ $("bandTable").innerHTML=rows(["连续账户","单币预算","年化","同时下界","同时上界","单独 p 值","联合 p 值"],b.sort(bySize).map(r=>row([
+  r.period==="whole"?"全段":"后 699 天",r.fraction+"%",signed(r.estimate,pct),signed(r.simultaneous_lower,pct),signed(r.simultaneous_upper,pct),num(r.p_individual,4),num(r.p_joint,4)
+ ])));
+ $("decemberTable").innerHTML=rows(["12 月补充","单币预算","开仓 / 部分成交","成交总额","净资金费","期末","压力回撤","去最佳五笔损益"],d.map(r=>row([
+  "27 天",r.fraction+"%",num(r.entered,0)+" / "+num(r.partial,0),num(r.turnover),signed(r.funding),num(r.final),pct(r.stress),signed(r.outside_top5)
+ ])));
+}
+
+function gridItems(){
+ const span=v("gridPeriod"),scope=v("gridScope");
+ const label={reference:"原 5 分钟值",aligned:"1 分钟同刻",last_early:"最后一项提前",all_early:"三项全提前"};
+ const items=D.tests.variants.filter(r=>r.span===span&&r.scope===scope);
+ $("gridVariants").innerHTML=rows(["输入","可比时点","消失","改向","新增","账户信号","交易","期末","压力回撤","去最佳五笔损益"],items.map(r=>{
+  const c=D.tests.changes.find(a=>a.kind===r.kind&&a.span===span);
+  return row([label[r.kind],num(c.overlap,0),num(c.missed,0),num(c.switched,0),num(c.added,0),num(r.intended,0),num(r.entries,0),num(r.final),pct(r.stress_dd),signed(r.outside_top5)]);
+ }));
+}
 function indexClock(){
+ const z=D.tests.extra.filter(r=>r.group===v("premGroup")&&r.outbound===v("premSend")).sort((a,b)=>a.lag-b.lag||a.interval-b.interval);
+ $("suppBlock").hidden=!z.length;
+ $("premExtra").innerHTML=z.length?rows(["时间预算","查询周期","时点","已确认","确认后有差异","仅看数值有差异","仅看数值改判","对时误差内确认范围"],z.map(a=>row([
+   (+a.lag/1000)+" 秒",a.interval+" 分钟",a.n,a.recognized,a.revised,a.visible_revised,a.visible_switch,a.lower+" 至 "+a.upper
+ ]))):"";
  const q=D.tests.premiums.filter(r=>r.group===v("premGroup")&&r.outbound===v("premSend"));
  $("premTable").innerHTML=rows(["等待","观察数","三根齐全","其中有差异","确认跨界","其中有差异","考虑对时误差的跨界数"],q.map(a=>row([
   num(+a.lag/1000,0)+" 秒",a.n,a.visible,a.visible_revised,a.recognized,a.revised,a.lower+" 至 "+a.upper
@@ -646,6 +721,16 @@ if(D.tests.replay.length){
  $("secondBlock").hidden=false;
  options("rankPeriod",Object.fromEntries(["whole","early","validation","late"].map(p=>[p,D.periods[p]])),"whole");
  changes(["rankPeriod","rankSource","rankScene"],rankSecond);rankSecond();
+}
+if(D.tests.capacity.length&&D.tests.bands.length&&D.tests.december.length){
+ $("capacityBlock").hidden=false;
+ options("capacityDelay",Object.fromEntries(["2","10","62","122","420"].map(n=>[n,n+" 秒"])),"62");
+ changes(["capacityFeed","capacityDelay","capacityBlockDays"],capacityTable);capacityTable();
+}
+
+if(D.tests.variants.length){
+ $("gridBlock").hidden=false;
+ changes(["gridPeriod","gridScope"],gridItems);gridItems();
 }
 if(D.tests.premiums.length){
  $("premBlock").hidden=false;

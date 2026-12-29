@@ -525,6 +525,111 @@ def execution_panels(preview):
         )
         for r in optional("premium_visibility")
     ]
+    shifts = [
+        dict(
+            feed=r["feed"],
+            period=r["period"],
+            lag=r["lag"],
+            top_asset=r["top_asset"],
+            credit_asset=r["biggest_credit"],
+            **convert(
+                r,
+                "zero pay_only less_top less_credit_asset worst best stress_low stress_high count affected",
+            ),
+        )
+        for r in optional("rank_shift")
+    ]
+    for item in shifts:
+        for key in ("top_asset", "credit_asset"):
+            assert item[key].rstrip("@").isalnum()
+    extra = [
+        dict(
+            group=r["group"],
+            lag=r["lag"],
+            interval=r["interval"],
+            outbound=r["outbound"],
+            **convert(
+                r,
+                "n recognized lower upper revised visible_revised visible_switch recognized_switch",
+            ),
+        )
+        for r in optional("premium_extra")
+    ]
+    variants = [
+        dict(
+            span=r["period"],
+            scope=r["coverage"],
+            kind=r["scenario"],
+            **convert(r, "intended entries final outside_top5 stress_dd"),
+        )
+        for r in optional("premium_grid_performance")
+    ]
+    changes = [
+        dict(
+            span=r["period"],
+            kind=r["scenario"],
+            **convert(r, "eligible overlap missed switched added unpaired_ref unknown"),
+        )
+        for r in optional("premium_grid_counts")
+    ]
+    room = {
+        (r["feed"], r["lag"], r["period"], r["fraction"]): r
+        for r in optional("rank_margin")
+    }
+    capacity = []
+    for f, source in [
+        ("5", "rank_second_performance"),
+        ("25", "rank_budget_performance"),
+    ]:
+        for r in optional(source):
+            if r["scenario"] != "net" or r["period"] not in ("whole", "late"):
+                continue
+            k = r["feed"], r["lag"], r["period"], f
+            if preview and k not in room:
+                continue
+            risk = room[k]
+            capacity.append(
+                dict(
+                    feed=k[0],
+                    lag=k[1],
+                    period=k[2],
+                    fraction=f,
+                    **convert(
+                        r,
+                        "entered partial final cagr stress peak_ratio turnover outside_top5 unresolved",
+                    ),
+                    weakest=risk["identity"],
+                    **convert(risk, "shock one_days"),
+                )
+            )
+    bands = [
+        dict(
+            fraction=r["fraction"],
+            feed=r["source"],
+            lag=r["lag"],
+            period=r["period"],
+            block=r["block"],
+            **convert(
+                r, "estimate simultaneous_lower simultaneous_upper p_individual p_joint"
+            ),
+        )
+        for r in optional("rank_family_bands")
+        if r["source"] != "minute"
+    ]
+    december = [
+        dict(
+            feed=r["feed"],
+            fraction=r["fraction"],
+            **convert(r, "entered partial final funding stress turnover outside_top5"),
+        )
+        for r in optional("rank_dec_performance")
+    ]
+    assert len(capacity) == 60 or (preview and not capacity)
+    assert len(bands) == 120 or (preview and not bands)
+    assert len(december) == 6 or (preview and not december)
+    assert len(extra) == 60 or (preview and not extra)
+    assert len(shifts) == 30 or (preview and not shifts)
+    assert (len(variants) == 16 and len(changes) == 8) or (preview and not variants)
     assert len(replay) == 300 or (preview and not replay)
     assert len(clocks) == 36 or (preview and not clocks)
     return dict(
@@ -535,6 +640,13 @@ def execution_panels(preview):
         pick=pick[0],
         replay=replay,
         premiums=clocks,
+        shifts=shifts,
+        extra=extra,
+        variants=variants,
+        changes=changes,
+        capacity=capacity,
+        bands=bands,
+        december=december,
     )
 
 
