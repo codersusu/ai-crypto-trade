@@ -2904,6 +2904,122 @@ def rank_seconds():
             )
 
 
+def rank_challenges():
+    sources = unique("rank_quotes", "identity day", "sources")
+    require(len(sources) == 68, "rank book coverage")
+    for k, r in sources.items():
+        require(r["status"] in ("ok", "absent"), k)
+        if r["status"] == "ok":
+            require(
+                num(r, "accepted") > 0 and re.fullmatch("[0-9a-f]{64}", r["sha256"]), k
+            )
+    checks = unique("rank_checks", "feed lag period scenario mask")
+    require(len(checks) == 105, "timing and adverse days")
+    primary = unique("rank_second_performance", "feed lag period scenario")
+    labels = ("aggregate", "raw", "aggressor")
+    grouped = defaultdict(list)
+    for r in rows("rank_book_orders"):
+        k = key(r, "feed lag period scenario") + ("",)
+        require(k in checks, k)
+        grouped[k].append(r)
+        f, lag, period, scene, _ = k
+        require(
+            period == "book"
+            and num(r, "entry") % 900 == int(lag)
+            and 867 <= num(r, "entry") // 86400 <= num(r, "done") // 86400 < 1185,
+            k,
+        )
+        sign = num(r, "side")
+        slip = {"quote": 1, "net": 3, "fee_only": 0}[scene] * 1e-4
+        near(val(r, "px") * (1 + sign * slip), r["opening"], k)
+        near(val(r, "out") * (1 - sign * slip), r["closing"], k)
+        near(r["fees"], val(r, "qty") * total(r, "opening closing") * 0.0005, k)
+        near(
+            r["pnl"],
+            sign * val(r, "qty") * (val(r, "closing") - val(r, "opening"))
+            + val(r, "funding")
+            - val(r, "fees"),
+            k,
+        )
+    require(len(grouped) == 45, "quotes and prints")
+    for k, r in checks.items():
+        f, lag, p, scene, mask = k
+        near(r["final"], 1000 + val(r, "pnl"), k)
+        near(r["pnl"], total(r, "gross funding") - total(r, "impact fees"), k)
+        near(r["fees"], val(r, "turnover") * 0.0005, k)
+        near(r["cagr"], (val(r, "final") / 1000) ** (365 / num(r, "days")) - 1, k)
+        if p == "book":
+            require(num(r, "signals") == 562 and num(r, "days") == 318, k)
+            require((f in labels and scene == "net") or f in ("half", "full"), k)
+            near(r["entered"], len(grouped[k]), k)
+            near(r["pnl"], sum(val(t, "pnl") for t in grouped[k]), k)
+        else:
+            require(
+                mask in ("shock", "disputed")
+                and f in labels
+                and p in ("whole", "late")
+                and scene == "net",
+                k,
+            )
+            near(r["baseline"], primary[k[:4]]["pnl"], k)
+            near(r["flash_change"], primary[k[:4]]["shock"], k)
+            require(num(r, "touched") >= num(r, "on_date"), k)
+    signal = unique("rank_book_signals", "event lag")
+    require(len(signal) == 562 * 5, "quote opportunities")
+    for k, r in signal.items():
+        if r["quoted"] == "True":
+            require(
+                0 <= val(r, "age_ms") <= 5000
+                and val(r, "amount") > 0
+                and val(r, "spread") > 0,
+                k,
+            )
+        else:
+            near(r["amount"], 0, k)
+    for k, g in grouped.items():
+        if k[0] in ("half", "full"):
+            for t in g:
+                sample = signal[(t["event"], k[1])]
+                require(
+                    sample["quoted"] == "True" and sample["symbol"] == t["symbol"], k
+                )
+                near(t["px"], sample["price"], k)
+                require(
+                    val(t, "px") * val(t, "qty")
+                    <= (0.5 if k[0] == "half" else 1.0) * val(sample, "amount") + 1e-5,
+                    k,
+                )
+    diffs = unique("rank_book_matches", "feed quote lag")
+    require(len(diffs) == 30, "rank matched books")
+    for (f, b, lag), r in diffs.items():
+        x = checks[(f, lag, "book", "net", "")]
+        y = checks[(b, lag, "book", "quote", "")]
+        near(x["entered"], total(r, "both only_trades"), f)
+        near(y["entered"], total(r, "both only_quotes"), b)
+        near(x["pnl"], total(r, "common_trades extra_trades"), f)
+        near(y["pnl"], total(r, "common_quotes extra_quotes"), b)
+    conflicts = unique("rank_conflicts", "identity day")
+    require(len(conflicts) == 617, "trade day conflicts")
+    counts = Counter()
+    for r in rows("rank_legs"):
+        k = key(r, "symbol day")
+        col = conflicts[k]
+        for c, name in (
+            ("raw_diff", "abs_ratio_raw"),
+            ("agg_diff", "abs_ratio_agg"),
+            ("raw_weight", "coverage_raw"),
+        ):
+            if r[c] or col[name]:
+                near(r[c], col[name], k)
+        counts[r["feed"], r["lag"], r["leg"]] += 1
+    for (f, d, p, s), r in primary.items():
+        if p == "whole" and s == "net":
+            near(counts[f, d, "open"], r["entered"], f)
+            near(counts[f, d, "exit"], r["entered"], f)
+    COUNT["paths"] += len(checks)
+    COUNT["rank_quote_orders"] += sum(map(len, grouped.values()))
+
+
 def premium_time():
     """Reconstruct scheduled poll availability and interval-clock checks."""
     raw = list(rows("premium_sync"))
@@ -3261,6 +3377,8 @@ def main():
             rank_daily()
         if include("rank_second_performance"):
             rank_seconds()
+        if include("rank_checks"):
+            rank_challenges()
         if include("premium_visibility"):
             premium_time()
         if include("macro_performance"):
