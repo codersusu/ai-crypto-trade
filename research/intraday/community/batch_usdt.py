@@ -16,8 +16,9 @@ import level_replay
 import pivot_charts
 import post_replay
 import repair_replay
+import stake
 
-STEPS = ("cascade", "chart", "level", "post", "grid", "repair")
+STEPS = ("cascade", "chart", "level", "post", "grid", "stake", "repair")
 
 
 def signature(m):
@@ -51,6 +52,8 @@ def run(sym, steps):
             level_replay.single(sym, False, market=m)
         elif name == "post":
             post_replay.single(sym, False, market=m)
+        elif name == "stake":
+            stake.run(sym, market=m)
         elif name == "repair":
             repair_replay.run(sym, market=m)
         else:

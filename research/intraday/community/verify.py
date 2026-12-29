@@ -1487,6 +1487,42 @@ def standard_groups():
         label = "cascade_" + symbol
         if include(label + "_performance"):
             account(label, "asset source rule hold period")
+    if include("stake_performance"):
+        labels = "symbol rule period budget"
+        sizes = account("stake", labels, count=464)
+        hashes = unique("stake_accounting", labels + " scenario")
+        for coin in ("btc", "eth"):
+            base = {}
+            for suffix in ("", "_extra"):
+                base.update(
+                    unique(coin + suffix + "_accounting", "rule period scenario")
+                )
+            for k, row in sizes.items():
+                sym, rule, period, pct, s = k
+                if not sym.startswith(coin.upper()):
+                    continue
+                require(pct in ("25", "75"), k)
+                if pct == "25":
+                    require(
+                        s == "standard"
+                        and hashes[k]["movement_hash"]
+                        == base[rule, period, s]["movement_hash"],
+                        k,
+                    )
+                require(
+                    val(row, "ordered") <= val(row, "desired_before_liquidity") + 1e-5,
+                    k,
+                )
+                near(
+                    row["fee"],
+                    val(row, "turnover") * (0 if s == "gross" else 0.0005),
+                    k,
+                )
+                require(
+                    (num(row, "buffer_cross_days") > 0)
+                    == (val(row, "min_buffer") <= 0),
+                    k,
+                )
     if include("chart_performance"):
         chart = account("chart", "symbol tf capped period", count=120)
         ledger = unique("chart_accounting", "symbol tf capped period scenario")
