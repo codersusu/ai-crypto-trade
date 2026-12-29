@@ -465,6 +465,8 @@ python3 order_quality.py
 python3 touch_replay.py
 python3 snapshots.py history
 python3 post_replay.py BTCUSDC ETHUSDC BTCUSDT ETHUSDT combine
+python3 through_data.py
+python3 through_replay.py
 python3 level_replay.py BTCUSDC ETHUSDC BTCUSDT ETHUSDT combine
 for venue in USDC USDT Bitfinex combine
 do

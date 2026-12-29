@@ -1471,6 +1471,57 @@ def index_crosscheck():
     require(COUNT["indexed"] == 58, "rule names")
 
 
+def through_check():
+    archives = list(rows("through_archives", "sources"))
+    require(
+        len(archives) == 20 and sum(num(x, "minutes") for x in archives) == 609 * 1440,
+        "raw months",
+    )
+    for x in archives:
+        require(x["symbol"] == "ETHUSDC" and num(x, "rows") > 0, x["month"])
+        require(
+            all(
+                re.fullmatch(r"[a-f0-9]{64}", x[k])
+                for k in ("digest", "sha256", "scanner")
+            ),
+            x["month"],
+        )
+        require(num(x, "rpi_field") or not num(x, "excluded_rpi"), x["month"])
+    cols = "symbol rule period"
+    data = account(
+        "through",
+        cols,
+        count=232,
+        only=lambda r: r["scenario"] in ("posted", "signed_second"),
+    )
+    matches = unique("through_matches", cols)
+    require(len(matches) == 58, "ETHUSDC matches")
+    for k, r in matches.items():
+        w = data[k + ("posted",)]
+        near(r["trades"], w["trades"], k)
+        near(r["trades"], total(r, "earlier same later no_signed"), k)
+        require(
+            0
+            <= num(r, "same_full_ms")
+            <= num(r, "same_full")
+            <= num(r, "same_any")
+            <= num(r, "same"),
+            k,
+        )
+        require(0 <= num(r, "same_supported_lots") <= num(r, "original_lots"), k)
+    for k, r in data.items():
+        near(r["submitted"], total(r, "last_stale post_cross rested"), k)
+        near(r["rested"], total(r, "expired first_penetration"), k)
+        near(r["first_penetration"], total(r, "trades no_capacity"), k)
+        require(k[-1] in ("posted", "signed_second", "signed_ms", "all_printed"), k)
+    if include("post_performance"):
+        originals = unique("post_accounting", cols + " scenario")
+        for r in rows("through_accounting"):
+            if r["scenario"] == "posted":
+                k = key(r, cols + " scenario")
+                require(r["movement_hash"] == originals[k]["movement_hash"], k)
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -1689,6 +1740,8 @@ def main():
         standard_groups()
         if include("strategy_index"):
             index_crosscheck()
+        if include("through_performance"):
+            through_check()
         if include("uncertainty_whole"):
             pivot_check()
         if include("choice_performance"):
