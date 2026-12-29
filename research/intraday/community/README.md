@@ -527,9 +527,11 @@ python3 touch_replay.py
 python3 snapshots.py history
 python3 post_replay.py BTCUSDC ETHUSDC BTCUSDT ETHUSDT combine
 python3 through_data.py
+python3 through_audit.py history
 python3 through_replay.py
 python3 candidate_data.py
 python3 candidate_replay.py
+python3 through_audit.py held
 python3 level_replay.py BTCUSDC ETHUSDC BTCUSDT ETHUSDT combine
 for venue in USDC USDT Bitfinex combine
 do

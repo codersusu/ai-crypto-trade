@@ -14,6 +14,7 @@ from promo_model import curve
 from research import stat
 from through_data import COIN, load, START
 from through_model import MODES, run, conditions, flow_for
+from through_audit import historical, impact
 from uncertainty import weights, logret, inference
 
 
@@ -78,6 +79,8 @@ def main():
     costs = curve(A, N)
     raw = load()
     print("assembled", len(y), len(raw), flush=True)
+    bad = historical()
+    hits = []
     records, checks, daily, match = [], [], [], []
     for name, b in plans.items():
         for label, (left, right) in {"prior": (0, K), "year": (K, N)}.items():
@@ -97,6 +100,7 @@ def main():
                         b, sec, y, costs, left, right, raw, mode
                     )
                 tag = dict(**env, scenario=mode)
+                hits.append(dict(**tag, **impact(b, flags, r, f, bad)))
                 row = stat(d, r)
                 row.update(
                     start=str(A + date.resolution * left),
@@ -119,6 +123,7 @@ def main():
         ("accounting", pd.DataFrame(checks)),
         ("daily", days),
         ("matches", pd.DataFrame(match)),
+        ("intersection", pd.DataFrame(hits)),
         ("uncertainty", bands(days)),
     ):
         csv(data, T / f"through_{k}.csv.gz")

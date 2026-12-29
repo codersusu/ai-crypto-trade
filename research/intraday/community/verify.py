@@ -1657,6 +1657,59 @@ def through_check():
                 require(r["movement_hash"] == originals[k]["movement_hash"], k)
 
 
+def intersections():
+    for label, cols, size in (
+        ("through", "symbol rule period scenario", 232),
+        ("candidate", "symbol rule scenario", 8),
+    ):
+        if not include(label + "_intersection"):
+            continue
+        data = unique(label + "_performance", cols)
+        rows_ = unique(label + "_intersection", cols)
+        require(len(rows_) == size, label)
+        for k, r in rows_.items():
+            m = data[k]
+            near(r["submitted"], m["submitted"], k)
+            near(r["trades"], m["trades"], k)
+            near(r["net"], val(m, "final") - 1000, k)
+            require(
+                num(r, "sent_bad") >= num(r, "accepted_bad") >= num(r, "entry_bad"), k
+            )
+            near(r["accepted_bad"], total(r, "entry_bad no_size_bad expired_bad"), k)
+            require(
+                num(r, "trades")
+                >= num(r, "day_bad")
+                >= num(r, "overlap_bad")
+                >= max(num(r, "entry_bad"), num(r, "exit_bad")),
+                k,
+            )
+            require(
+                val(r, "discount_day")
+                <= val(r, "discount_minute") + 1.0e-7
+                <= val(r, "net") + 2.0e-7,
+                k,
+            )
+        anomalies = list(rows(label + "_anomalies"))
+        if label == "candidate":
+            ref = list(rows("candidate_precision"))
+            near(
+                len(anomalies),
+                sum(total(r, "raw_diff raw_activity missing") for r in ref),
+                label,
+            )
+        else:
+            ref = list(rows("through_archives", "sources"))
+            near(
+                len(anomalies),
+                sum(
+                    total(r, "diff_bars inconsistent_activity minutes")
+                    - val(r, "valid")
+                    for r in ref
+                ),
+                label,
+            )
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -1873,6 +1926,7 @@ def main():
         if include("grid_performance"):
             grid_check()
         standard_groups()
+        intersections()
         if include("strategy_index"):
             index_crosscheck()
         if include("arrival_paired"):
