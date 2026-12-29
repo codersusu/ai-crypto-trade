@@ -3121,6 +3121,14 @@ def premium_time():
                 for item, actual in counts.items():
                     near(target[item], actual, (key_, item))
     require(len(totals) == 36, "premium clock summaries")
+    segments = unique("premium_segments", "group lag outbound window")
+    require(len(segments) == 72, "premium timing windows")
+    for k, r in totals.items():
+        initial = segments[k + ("earlier",)]
+        final = segments[k + ("last_seven",)]
+        near(3 * num(final, "n"), initial["n"], k)
+        for column in "n attempts errors visible recognized lower upper revised visible_revised first_n".split():
+            near(r[column], num(initial, column) + num(final, column), k)
     COUNT["premium_polls"] += len(samples)
 
 

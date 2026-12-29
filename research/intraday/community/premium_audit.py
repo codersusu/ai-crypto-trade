@@ -38,6 +38,14 @@ def compare(r, ref, probes):
     assert all(j in final for j in target)
     errors = [abs(float(data[j]) - float(final[j])) for j in target if j in data]
     bars = sum(e > 1e-12 for e in errors)
+
+    def threshold(bars):
+        avg = np.mean([float(bars[j]) for j in target])
+        return int(-np.sign(avg)) if abs(avg) >= 0.003 else 0
+
+    error = (
+        np.mean([float(data[j]) - float(final[j]) for j in target]) if value else np.nan
+    )
     return dict(
         boundary=t,
         symbol=s,
@@ -57,6 +65,10 @@ def compare(r, ref, probes):
         visible=int(value),
         recognized=int(certified),
         revisions=bars,
+        average_delta_bp=1e4 * error,
+        live_rule=threshold(data) if value else None,
+        final_rule=threshold(final),
+        quarter=int(t % (3 * BLOCK) == 0),
         max_error_bp=1e4 * max(errors, default=0.0),
     )
 
@@ -89,7 +101,7 @@ def decision(rows, lag, outbound):
     )
 
 
-def measure(samples):
+def measure(samples, times=TIMES):
     grouped = defaultdict(list)
     for r in samples:
         grouped[r["boundary"], r["symbol"]].append(r)
@@ -104,7 +116,7 @@ def measure(samples):
                 x = pd.DataFrame(
                     [
                         decision(grouped[t, s], lag, outbound)
-                        for t in TIMES
+                        for t in times
                         for s in symbols
                     ]
                 )
@@ -182,6 +194,20 @@ def main():
         T / "premium_requests.csv.gz",
     )
     csv(results, T / "premium_visibility.csv")
+    intervals = []
+    for label, ts in (("earlier", TIMES[:-7]), ("last_seven", TIMES[-7:])):
+        q = pd.DataFrame(
+            [r for r in samples if r["boundary"] in ts and r["status"] == "ok"]
+        )
+        dur = q.recv - q.sent if not q.empty else pd.Series(dtype=float)
+        intervals.append(
+            measure(samples, ts).assign(
+                window=label,
+                combined_p50=dur.quantile(0.5),
+                combined_p95=dur.quantile(0.95),
+            )
+        )
+    csv(pd.concat(intervals), T / "premium_segments.csv")
     print(results.query("group=='all' and outbound==100").to_string(index=False))
 
 
