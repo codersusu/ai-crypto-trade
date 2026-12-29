@@ -484,6 +484,172 @@ def venue():
     require(sum(num(r, "fills") for r in rows("halt")) == 0, "halted trades")
 
 
+def touch_paths():
+    a = account(
+        "touch",
+        "symbol rule",
+        only=lambda r: r["scenario"] in ("standard", "fee_only", "touch", "one_more"),
+        count=696,
+    )
+    pairs = unique("touch_matching", "symbol rule")
+    require(len(pairs) == 58, "touch")
+    for k, r in pairs.items():
+        old = a[(*k, "standard")]
+        new = a[(*k, "touch")]
+        near(old["trades"], total(r, "shared lost"), k)
+        near(new["trades"], total(r, "shared added"), k)
+        near(r["added"], total(r, "absent size other_new"), k)
+        near(r["lost"], total(r, "missing tiny other_old"), k)
+        near(
+            val(new, "final") - val(old, "final"),
+            total(r, "added_net same_difference") - val(r, "lost_net"),
+            k,
+        )
+    require(sum(1 for _ in rows("touch_bands")) == 348, "touch bands")
+
+
+def spreads():
+    scores = unique("spread_audit", "section other alignment part")
+    require(len(scores) == 48, "spread scores")
+    for k, r in scores.items():
+        if r["alignment"] == "utc":
+            require(num(r, "mismatched") == 0, k)
+        if r["alignment"] == "row" and r["section"] == "default":
+            near(r["published"], r["sharpe"], k, 5.1e-7)
+            require(num(r, "count") == (60 if r["part"] == "train" else 58), k)
+            require(
+                num(r, "max_offset_days") == dict(ETH=432, LTC=0, XRP=868)[r["other"]],
+                k,
+            )
+    if not include("spread_performance"):
+        return
+    a = unique("spread_performance", "rule period scenario")
+    require(len(a) == 240, "spread paths")
+    for k, r in a.items():
+        near(
+            1000 + total(r, "price funding") - total(r, "fee execution"), r["final"], k
+        )
+        near(r["signals"], total(r, "blocked skips empty trades"), k)
+        near(r["trades"], total(r, "paired single"), k)
+        require(0 <= num(r, "single") <= num(r, "unwind") <= num(r, "trades"), k)
+        for col in ("funding_error", "cash_error", "capacity_error"):
+            near(r[col], 0, k)
+        near((val(r, "final") / 1000) ** (365 / num(r, "days")) - 1, r["cagr"], k)
+        COUNT["paths"] += 1
+
+    def series(r):
+        return key(r, "rule period")
+
+    seen = set()
+    for k, stream in groupby(rows("spread_daily"), series):
+        ref = a[(*k, "standard")]
+        require(k not in seen, k)
+        seen.add(k)
+        peak = 1000.0
+        draw = 0.0
+        n = 0
+        start = (date.fromisoformat(ref["start"]) - date(2021, 1, 1)).days
+        for row in stream:
+            require(num(row, "day") == start + n, k)
+            balance = val(row, "nav")
+            peak = max(peak, balance)
+            draw = max(draw, 1 - balance / peak)
+            n += 1
+        near(n, ref["days"], k)
+        near(balance, ref["final"], k)
+        near(draw, ref["drawdown"], k)
+        COUNT["days"] += n
+    require(len(seen) == 30, "spread daily")
+    trades = unique("spread_trades", "rule period id")
+    visited = set()
+    totals = defaultdict(Counter)
+    last = {}
+    for group, stream in groupby(
+        rows("spread_fills"), lambda r: key(r, "rule period id")
+    ):
+        require(group in trades and group not in visited, group)
+        visited.add(group)
+        r = trades[group]
+        ident = group[:2]
+        ref = a[(*ident, "standard")]
+        ta, tb = ref["leg_a"], ref["leg_b"]
+        prior, previous, balance = last.get(ident, (-1, -1, 1000.0))
+        require(num(r, "id") == prior + 1 and num(r, "minute") > previous, group)
+        near(r["before"], balance, group)
+        require(
+            num(r, "entry") == num(r, "minute") + 1
+            and num(r, "entry") < num(r, "request") <= num(r, "entry") + 240,
+            group,
+        )
+        side = num(r, "side")
+        require(abs(side) == 1, group)
+        la = lb = 0
+        for j, x in enumerate(stream):
+            sa, sb = num(x, "da"), num(x, "db")
+            now = num(x, "t")
+            require(now > previous and (sa or sb), group)
+            if j == 0:
+                require(
+                    now == num(r, "entry")
+                    and sa == side * num(r, "qty_a")
+                    and sb == -side * num(r, "qty_b"),
+                    group,
+                )
+            else:
+                require(
+                    now >= num(r, "request") and side * sa <= 0 and side * sb >= 0,
+                    group,
+                )
+            previous = now
+            la += sa
+            lb += sb
+            require(la * side >= 0 and lb * side <= 0, group)
+            p, q = val(x, "raw_a"), val(x, "raw_b")
+            require(
+                (p * sa < 0 or p == sa == 0) and (q * sb < 0 or q == sb == 0), group
+            )
+
+            def friction(coin, usd):
+                return abs(usd) * (0.0001 if coin in ("BTC", "ETH") else 0.0003)
+
+            ca, cb = friction(ta, p), friction(tb, q)
+            near(ca + cb, x["impact"], group)
+            near(abs(p - ca) * 0.0005, x["fee_a"], group)
+            near(abs(q - cb) * 0.0005, x["fee_b"], group)
+            near(abs(p - ca) + abs(q - cb), x["turnover"], group)
+            balance += p + q + val(x, "funding") - total(x, "fee_a fee_b impact")
+            near(balance, x["cash"], group)
+            totals[ident].update(
+                {
+                    "orders": 1,
+                    "legs": int(sa != 0) + int(sb != 0),
+                    "execution": ca + cb,
+                    "fee": total(x, "fee_a fee_b"),
+                    "price": p + q,
+                    "funding": val(x, "funding"),
+                }
+            )
+        require(la == lb == 0 and previous == num(r, "exit"), group)
+        near(balance, r["after"], group)
+        last[ident] = (num(r, "id"), previous, balance)
+        totals[ident]["trades"] += 1
+    require(visited == set(trades), "spread tickets")
+    for k, r in a.items():
+        if k[1] in ("late", "whole") and k[2] == "standard":
+            near(last.get(k[:2], (0, 0, 1000.0))[2], r["final"], k)
+            for col in (
+                "trades",
+                "orders",
+                "legs",
+                "price",
+                "execution",
+                "fee",
+                "funding",
+            ):
+                near(totals[k[:2]][col], r[col], k, 1e-5)
+    COUNT["tickets"] += len(visited)
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -633,6 +799,10 @@ def main():
         if include("grid_performance"):
             grid_check()
         standard_groups()
+        if include("touch_performance"):
+            touch_paths()
+        if include("spread_audit"):
+            spreads()
     if opt.seal:
         hashes(True)
     print(
