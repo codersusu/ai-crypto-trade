@@ -122,3 +122,65 @@ class TestMoney(unittest.TestCase):
             np.array([[0.5, 0.5], [0.5, 0.5]]),
         )
         self.assertEqual(df, dict(p_low=2.0, p_high=2.0))
+
+
+class TestRaw(unittest.TestCase):
+    def test_sides(self):
+        from first_raw import read
+
+        t = ORIGIN
+        raw = (
+            "id,price,qty,quoteQty,time,isBuyerMaker\n"
+            f"8,10.01,2,20.02,{t},false\n"
+            f"9,10.00,1,10.00,{t + 10},true\n"
+            f"10,10.02,1,10.02,{t + 11},false\n"
+            f"11,10.04,3,30.12,{t + 1000},True\n"
+        )
+        out = subprocess.run(
+            [compile_tool("first_raw"), str(t)],
+            input=raw.encode(),
+            capture_output=True,
+            check=True,
+        )
+        a, c = read(out.stdout)
+        self.assertEqual(c["rows"], 4)
+        np.testing.assert_allclose(a[0, 0], [10.01, 10.02, 10.0, 40.04])
+        np.testing.assert_allclose(a[0, 1], [10.01, 10.02, 10.01, 30.04])
+        np.testing.assert_allclose(a[0, 2], [10.0, 10.0, 10.0, 10.0])
+        self.assertEqual(a[1, 2, 0], 10.04)
+        self.assertEqual(a[1, 1, 0], 0.0)
+
+    def test_round_trip_opposite_side(self):
+        from first_replay import evaluate
+        from types import SimpleNamespace
+
+        g = pd.DataFrame(
+            dict(
+                symbol=["DOGE"] * 2,
+                asset=["alts"] * 2,
+                row=[0, 0],
+                event=[0, 1],
+                day=[0, 0],
+                stamp=[200, 230],
+                close=900,
+                side=[1, -1],
+                notional=50.0,
+                lots=5,
+                step=1.0,
+            )
+        )
+        a = SimpleNamespace(
+            info=np.array([[0, 1]]),
+            fund=np.full((1, 24, 2), np.nan),
+            hours=np.full((1, 2), 9999),
+        )
+        [(s, day, time)] = list(targets(g))
+        p = np.zeros((len(time), 3, 4))
+        p[:, 1, :] = [10.0, 10.0, 10.0, 10000.0]
+        p[:, 2, :] = [9.0, 9.0, 9.0, 10000.0]
+        df = pd.DataFrame(evaluate(a, g, time, p, same_aggressor=True))
+        self.assertEqual(len(df), 20)
+        self.assertTrue(df.net.lt(0).all())
+        self.assertTrue(df.px[df.side.eq(1)].eq(10).all())
+        self.assertTrue(df.out[df.side.eq(1)].eq(9).all())
+        self.assertTrue(df.out[df.side.eq(-1)].eq(10).all())

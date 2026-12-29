@@ -98,7 +98,7 @@ def effects(side, px, out, worse, worse_out, carry, bp):
     )
 
 
-def evaluate(a, g, time, book):
+def evaluate(a, g, time, book, *, same_aggressor=False):
     records = []
     for lag, seconds in arrivals(g).items():
         for r, t in zip(g.itertuples(), seconds):
@@ -107,7 +107,7 @@ def evaluate(a, g, time, book):
             assert t // 60 < a.hours[row, 0], "known or surprise restriction"
             i = np.searchsorted(time, t)
             assert time[i] == t
-            tick = book[i]
+            tick = book[i, 1 if r.side == 1 else 2] if same_aggressor else book[i]
             units = min(int(r.lots), capacity(tick, r.step))
             for hold in EXITS:
                 d = dict(
@@ -133,9 +133,10 @@ def evaluate(a, g, time, book):
                 due = t + hold * 60
                 lo = np.searchsorted(time, due)
                 assert time[lo] == due and time[lo + RETRY - 1] == due + RETRY - 1
-                left, out, wo, done = exits(
-                    units, r.step, r.side, book[lo : lo + RETRY]
-                )
+                view = book[lo : lo + RETRY]
+                if same_aggressor:
+                    view = view[:, 2 if r.side == 1 else 1]
+                left, out, wo, done = exits(units, r.step, r.side, view)
                 if left:
                     d.update(status="unresolved", residual=left * r.step * tick[0])
                     continue
