@@ -1274,6 +1274,54 @@ def realtime(minutes=705):
     COUNT["timing"] = len(costs)
 
 
+def timing_guard(hours=9, decisions=523):
+    """Match the two clocks by hour; do not impute unpriced event returns."""
+    cols = "symbol signal policy hour_utc"
+    ref = unique("timing_blocks", cols)
+    parts = unique("timing_guard", "clock " + cols)
+    require(len(parts) == 4 * len(ref) == 4 * 110 * hours, "receipt clocks")
+    counts = "same opposite a_only_quiet a_only_unpriced b_only_quiet b_only_unpriced neither"
+    clips = Counter()
+    for k, r in parts.items():
+        clock, s, flag, method, hour = k
+        require(clock in {"low", "center", "high", "reported"} and k[1:] in ref, k)
+        clips[k[:-1]] += num(r, "expected")
+        base = parts[clock, s, flag, "two", hour]
+        require(all(num(r, c) >= 0 for c in counts.split()), k)
+        near(r["eligible"], total(r, counts), k)
+        require(0 <= num(r, "removed") <= num(r, "expected") - num(r, "eligible"), k)
+        for c in ("eligible", "expected", "removed", "b_n", "b_net"):
+            near(r[c], base[c], (k, c))
+        for side in ("a", "b"):
+            q = side + "_only_quiet"
+            u = side + "_only_unpriced"
+            near(r[side + "_n"], total(r, "same opposite " + q + " " + u), k)
+            pieces = ("same_" + side, "opposite_" + side, q, u)
+            near(r[side + "_net"], math.fsum(val(r, c + "_net") for c in pieces), k)
+            for tag, c in zip(pieces, ("same", "opposite", q, u), strict=True):
+                if not num(r, c):
+                    near(r[tag + "_net"], 0, k)
+        if method == "two":
+            near(r["same"], r["a_n"], k)
+            near(r["same"], r["b_n"], k)
+            near(r["a_net"], r["b_net"], k)
+        if clock == "reported":
+            actual = ref[k[1:]]
+            near(r["a_net"], actual["sum_net"], k)
+            near(r["a_n"], actual["priced"], k)
+            near(r["same"], actual["same"], k)
+            near(total(r, "same opposite"), actual["both"], k)
+            delta = val(r, "same_a_net") - val(r, "same_b_net")
+            near(delta, actual["sum_difference"], k)
+            near(
+                delta + val(r, "opposite_a_net") - val(r, "opposite_b_net"),
+                actual["sum_unconditional"],
+                k,
+            )
+    require(len(clips) == 440 and set(clips.values()) == {decisions}, "clock durations")
+    COUNT["clock_blocks"] += len(parts)
+
+
 def pulse_timestamps():
     """Rebuild the six receipt masks and link hourly totals to the paired costs."""
     start = 1798539300000
@@ -4948,6 +4996,8 @@ def main():
             cross_venue()
         if include("pulse_ages"):
             pulse_timestamps()
+        if include("timing_guard"):
+            timing_guard()
         if include("observed_performance"):
             observed()
         if include("public_role_costs"):

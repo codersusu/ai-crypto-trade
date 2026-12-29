@@ -1165,6 +1165,7 @@ python3 pair_replay.py field
 python3 field.py
 python3 live_rebuild.py
 python3 live_timing.py
+python3 timing_guard.py
 python3 snapshots.py field
 python3 byforce.py field
 python3 observed_replay.py
