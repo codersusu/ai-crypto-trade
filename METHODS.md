@@ -520,6 +520,7 @@ bash reproduce10.sh
 
 [入口脚本](reproduce11.sh)默认全程离线，不需要密钥。建议 Linux、12–16 GB 内存和至少 2 GB 可写空间。核对时使用 Python 3.12.14、NumPy 2.3.5、pandas 2.2.3、SciPy 1.17.0 和 g++ 14.2 的 C++17 模式。每次在独立的可写副本运行。脚本会重新生成本轮结果，其他时段行情或数值环境可能改变最后几位和文件摘要。
 
-1. 只需核验公开成果时，在 Git 仓库根目录安装 [依赖](requirements.txt) 后运行 `bash reproduce11.sh --verify`。它核对发布表、曲线、判据、压力、预警、补充实验、报告和 [136 个文件的 SHA-256](research/data11/outputs.sha256)。此步骤无需原始行情。
+1. 只需核验公开成果时，在 Git 仓库根目录安装 [依赖](requirements.txt) 后运行 `bash reproduce11.sh --verify`。它核对发布表、曲线、判据、压力、预警、补充实验、报告和 [137 个文件的 SHA-256](research/data11/outputs.sha256)。此步骤无需原始行情。
 2. 完整重放使用随报告单独提供的压缩复算包和 `ai-trade-lab-r11-hours.npz`。将小时文件放在解压出的项目根目录旁或根目录内，进入根目录运行 `bash reproduce11.sh`。也可在相同 Git 版本放入 [三份行情输入](research/data11/inputs.sha256)，其中 `calendar.npz`、`alternate.npz` 和改名后的 `hours.npz` 都放在 `research/data11/inputs/`。复算从冻结的日历、处理好的小时行情和官方诊断窗口开始，不需重新下载数万份原始压缩档。用于追溯原始抓取的脚本依赖前几轮的原始缓存，不属于离线运行步骤。
 3. 如需分段先运行 `bash reproduce11.sh --main`，完成后在同一目录运行 `bash reproduce11.sh --appendix`。主程序检查冻结指令，重建主账户和压力路径。补充程序读取预先记录的时钟与期限指令摘要，检查分钟窗口、未平仓量、预警和交易，重建额外账户、离线报告并核对最终摘要。精简复算包省略可生成的大表，首次请完整运行再单独使用 `--verify`。
+4. 完整重放后，可另运行 `python3 engine/eleven/attribution11.py`，专门核对报告中“在热门之前开仓”的结论。[独立归因程序](engine/eleven/attribution11.py)直接从日线、小时档案分别排列成交额，重算 19,783 次候选的冷门与热门条件。只复用冻结的模拟成交流水，按合约逐笔累积持仓期间的真实结算时点、价格损益和摩擦，再将 9,566 笔开仓与预警和交易时钟对齐。该程序不改信号、持仓、结果或报告。
