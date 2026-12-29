@@ -52,8 +52,16 @@ def scatter(m,addr,out,t,data,trade,replace=False):
     good=i>=0
     i=i[good];h=h[good];w=data[good]
     z=slice(0,4) if trade else slice(4,7)
-    if not replace:assert np.isnan(out[i,h,z]).all()
-    out[i,h,z]=w
+    if not replace:
+        assert np.isnan(out[i,h,z]).all()
+        out[i,h,z]=w
+    else:
+        # Never overwrite previously observed volume or narrow independently checked bounds.
+        take=~np.isfinite(out[i,h,3 if trade else 6])
+        i=i[take];h=h[take];w=w[take]
+        if not trade:
+            w[:,0]=np.fmin(w[:,0],out[i,h,4]);w[:,1]=np.fmax(w[:,1],out[i,h,5])
+        out[i,h,z]=w
     return len(i)
 
 def index(m):
@@ -92,6 +100,21 @@ def panel(m):
     rep=pd.DataFrame(records,columns=['symbol','kind','month','bars','invalid','partial','dup','assigned'])
     print(rep.groupby('kind').sum(numeric_only=True))
     put('bar_counts.csv.gz',rep,SRC)
+    # Reuse signed API responses for contracts missing historical monthly mark archives.
+    alt=read(ROOT/'research/data9/new_sources.csv',na_filter=False).set_index('sha256')
+    missing=sources[(sources.kind==types[1])&(sources.status!='ok')].symbol.unique()
+    prior=[]
+    for symbol in sorted(missing):
+        for path in sorted((old/'round9').glob(symbol+'_*_markPriceKlines_1h.json')):
+            raw=path.read_bytes()
+            digest=hashlib.sha256(raw).hexdigest()
+            url=alt.loc[digest,'url']
+            assert isinstance(url,str) and 'markPriceKlines' in url
+            a=parse(raw,'json')
+            t,x,_=interpret(a,False)
+            n=scatter(m,idx[symbol],out,t,x,False,True)
+            prior.append(dict(symbol=symbol,url=url,sha256=digest,valid=len(t),addressed=n))
+    if prior:put('prior_marks.csv',prior,SRC)
     # Published post-audit bounds, including venues where the archive is minute-sampled.
     env=np.load(CACHE/'envelope.npz')
     ix=m.addr.ravel()[env['cells']]
