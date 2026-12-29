@@ -21,8 +21,8 @@ struct Position {
  double units=0, anchor=0, newAnchor=0, sleeve=0, weight=0, left=0, prior=0;
  double before=0, receive=0, flow=0, fee=0, traded=0, pre=0;
  double val=0, assetFund=0, assetFee=0, ln=0, sn=0;
- int budgetDay=-1;
- bool changed=false, retry=false, touched=false, retryCore=false, pending=false, cycle=false;
+ int budgetDay=-1, cycleDay=-1;
+ bool changed=false, retry=false, touched=false, retryCore=false, pending=false;
 };
 extern "C" int run11(const int* adr,const double* day,const double* bars,const double* rules,
  const int* core,const double* wc,int kc,const int* book,const double* ws,int kb,const int* calendar,
@@ -142,7 +142,7 @@ extern "C" int run11(const int* adr,const double* day,const double* bars,const d
      const double initialCash=cash;
      auto price=[&](int j){
        auto& b=p[j];
-       bool legacy=daily||((h==1||h==2)&&b.cycle);
+       bool legacy=daily||((h==1||h==2)&&b.cycleDay==d);
        return legacy?info(j,OPEN):b.pre;
      };
      auto beforeValue=[&](bool start){
@@ -208,11 +208,11 @@ extern "C" int run11(const int* adr,const double* day,const double* bars,const d
      // Track an unfinished daily exit after its target leaves the anchor list.
      // A change in the intraday sleeve cannot make the daily residual disappear.
      if(h==1)for(int j:active){
-       auto& b=p[j];b.cycle=bool(b.anchor||b.newAnchor||b.retryCore);
+       auto& b=p[j];if(b.anchor||b.newAnchor||b.retryCore)b.cycleDay=d;
        b.retryCore=false;
      }
      auto involved=[&](const Position& b){
-       return daily?(h==1||h==2):((h==1||h==2)&&b.cycle)||b.changed||b.retry||b.pending;
+       return daily?(h==1||h==2):((h==1||h==2)&&b.cycleDay==d)||b.changed||b.retry||b.pending;
      };
      auto wanted=[&](int j){auto& b=p[j];return (h==1?b.newAnchor:b.anchor)+b.sleeve;};
      bool canTrade=!(outage && (d==outage || d==outage+1 || d==outage+2));
@@ -226,7 +226,8 @@ extern "C" int run11(const int* adr,const double* day,const double* bars,const d
        if(fabs(budget)<1.e-9)return;
        z[ATTEMPTS]++;z[WANT]+=fabs(budget);
        const double lot=qty(j,1);
-       double cap=min(fabs(budget)*scale,b.left);
+       // The intraday reference can fall below the day open. Apply both limits.
+       double cap=min({fabs(budget)*scale,b.left,qty(j,2)*ref});
        double feeRate=.0012*mult*(1.+min(1.,45.*sqrt(cap/max(1.,info(j,ADV)))));
        double units=copysign(floor(cap/ref/lot+1.e-8)*lot,delta);
        if(reduce&&(fabs(units)>fabs(b.units)||(goal==0.&&cap>=fabs(budget))))units=-b.units;
@@ -266,7 +267,7 @@ extern "C" int run11(const int* adr,const double* day,const double* bars,const d
          if(!involved(b))continue;
          double w=wanted(j);
          bool cut=b.units!=0.&&(w-b.units)*b.units<0;
-         if(!cut && !(h==1&&(daily||b.cycle)) && !b.retry)sum+=fabs(w-b.units)*ref;
+         if(!cut && !(h==1&&(daily||b.cycleDay==d)) && !b.retry)sum+=fabs(w-b.units)*ref;
        }
        const double scale=min(1.,max(0.,equity-gross)/max(1.e-9,sum)/(1.+.0036*mult+.021));
        for(int j:active){
@@ -274,7 +275,7 @@ extern "C" int run11(const int* adr,const double* day,const double* bars,const d
          if(!involved(b))continue;
          const double w=wanted(j),v=b.units,ref=price(j);
          const bool cut=v!=0.&&(w-v)*v<0;
-         const bool scheduled=daily||((h==1||h==2)&&b.cycle);
+         const bool scheduled=daily||((h==1||h==2)&&b.cycleDay==d);
          b.pending=false;
          if(cut && (!scheduled||h==1)){
             double goal=w*v<=0?0.:w;

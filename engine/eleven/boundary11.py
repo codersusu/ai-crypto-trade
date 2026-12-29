@@ -110,5 +110,21 @@ def main():
     z=g.run(c,trace=True)
     np.testing.assert_array_equal(z.trades[:,0],[h+2,h+25,h+26,h+28])
     np.testing.assert_array_equal(np.sign(z.trades[:,X.index('change')]),[-1,1,1,-1])
+    # A falling price cannot expand a fixed maximum order quantity.
+    c,g,h=setup()
+    g.bars[a,0,H.index('last')]=.5
+    g.m.rule[0,2]=60.
+    z=g.run(c,trace=True)
+    assert z.trades[0,X.index('change')]==60. and abs(z.trades[0,X.index('request')]-100.)<1.e-12
+    # An asset that reappears months after leaving the core must use the new hour's reference.
+    c,g,h=setup()
+    g.books['test'].long.fill(-1)
+    g.books['test'].long[49:51,0]=0
+    c=Case('test','test',weight=.80)
+    g.core['C'][0][2]=0
+    g.core['C'][1][2]=.05
+    g.bars[g.m.addr[4,0],1,H.index('last')]=.75
+    z=g.run(c,trace=True)
+    assert z.trades[2,0]==h+50 and z.trades[2,X.index('unit_ref')]==.75
     print('Timing, receipts, capacity, missing bars, margin, forced close and shared budget passed.')
 if __name__=='__main__':main()

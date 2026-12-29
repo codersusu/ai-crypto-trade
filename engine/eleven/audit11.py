@@ -10,7 +10,8 @@ def close(x,y,tol=2.e-6):
     np.testing.assert_allclose(x,y,atol=tol,rtol=5.e-10)
     return np.max(np.abs(np.asarray(x)-np.asarray(y)),initial=0.)
 
-def reconcile(m,h,r):
+def reconcile(m,h,r,test="base"):
+    stress=TESTS[test]; capacity=stress.get("capacity",1.); multiple=stress.get("mult",1.)
     a=r.trades
     n=len(r.y);begin=r.start*24;stop=(r.end+1)*24
     if not len(a):
@@ -29,7 +30,10 @@ def reconcile(m,h,r):
     assert (m.addr[d[gone]-1,j[gone]]>=0).all()
     close(px[gone],m.mark[d[gone]-1,j[gone]],1.e-12)
     close(px[deal],h.px[row[deal],u[deal]],1.e-12)
-    assert (np.abs(change[deal])<=.0001*h.cap[row[deal],u[deal]]+1.e-7).all()
+    if test=='halt':
+        begin_pause=m.date.get_loc('2025-10-10')
+        assert not ((d>=begin_pause)&(d<begin_pause+3)&deal).any()
+    assert (np.abs(change[deal])<=.0001*capacity*h.cap[row[deal],u[deal]]+1.e-7).all()
     close(old+change,after,1.e-7)
     assert not (old*after<0.).any()
     assert (np.abs(after[cut])<np.abs(old[cut])).all()
@@ -37,16 +41,16 @@ def reconcile(m,h,r):
     close(after[gone],0.,1.e-7)
     units=change/m.rule[j,1]
     close(change,np.rint(units)*m.rule[j,1],1.e-7)
-    assert (np.abs(change[add])*px[add]>=np.maximum(5,m.rule[j[add],0])-1.e-7).all()
+    assert (np.abs(change[add])*px[add]>=np.maximum(stress.get("minimum",5),m.rule[j[add],0])-1.e-7).all()
     assert (np.abs(change[deal])<=m.rule[j[deal],2]+1.e-6).all()
     # Try no more than both the previous daily notional and the common 30-day capacity.
     k=d*m.n+j
     keys,inv=np.unique(k[deal],return_inverse=True)
     total=np.bincount(inv,weights=np.abs(change[deal])*ref[deal])
-    assert (total<=m.adv.ravel()[keys]*.0002+1.e-5).all()
+    assert (total<=m.adv.ravel()[keys]*.0002*capacity+1.e-5).all()
     rate=fee/np.abs(change)/px
-    assert (rate[deal]>=.0012-1.e-10).all() and (rate[deal]<=.0024+1.e-10).all()
-    close(rate[gone],.05)
+    assert (rate[deal]>=.0012*multiple-1.e-10).all() and (rate[deal]<=.0024*multiple+1.e-10).all()
+    close(rate[gone],stress.get("penalty",.05))
     # Position runs keyed by contract and fill. A fill's new quantity begins *after* funding.
     order=np.lexsort((hr,j))
     starts=np.r_[True,np.diff(j[order])!=0]
@@ -79,6 +83,11 @@ def reconcile(m,h,r):
     f=np.zeros(len(tt))
     perunit=h.funding[addr,hh]
     f=-perunit*start_units
+    if test=='none':f*=0.
+    if test=='cap':
+        f=np.where(f>0.,np.minimum(f,h.receipt[addr,hh]*abs(start_units)),f)
+    if test=='direct':f[(f>0)&h.est[addr,hh]]=0.
+    if test=='cashstress':f-=abs(f)*.50
     def sums(idx,values):return np.bincount(idx,weights=values,minlength=24*n)
     def days(amount):return amount.reshape(n,24).sum(1)
     cashflow=sums(hr-begin,amount)
@@ -144,6 +153,9 @@ def reconcile(m,h,r):
     for mult,line,k in [(5.,large,'shock'),(5.,pair,'pair'),(2.,sums(rel,short),'all'),(11.31,large,'danger')]:
         close(trigger(mult*line).astype(float),r.series(k))
     close(days((worst<=0.)&present),r.series('breach'))
+    reserve=np.maximum(np.abs(start_units)*np.where(start_units>0,bottom,top),
+                       np.abs(current)*np.where(current>0,bottom,top))
+    close(days((worst<=.05*sums(rel,reserve))&present),r.series('breach10'))
     close(days(sums(rel,(~known).astype(float))),r.series('boundgap'))
     return dict(fills=len(a),hours=int(len(tt)),settlements=int(((p>0)&(start_units!=0.)).sum()),
             nav_err=nav_err,fees_err=fees_err,cash_err=cash_err,funding_err=funds_err,slack_error=slack_error,
