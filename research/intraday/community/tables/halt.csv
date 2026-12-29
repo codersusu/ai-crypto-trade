@@ -1,0 +1,9 @@
+asset,halted_seconds,printed_seconds,notional_floor,group,trades,positions,requests,fills
+BTC,51900,6,741,signals,427,0,0,0
+BTC,51900,6,741,baseline,2,0,0,0
+BTC,51900,6,741,GRID,313,0,0,0
+BTC,51900,6,741,PMM,2795,0,0,0
+ETH,51900,7,22,signals,579,0,0,0
+ETH,51900,7,22,baseline,3,1,0,0
+ETH,51900,7,22,GRID,495,0,0,0
+ETH,51900,7,22,PMM,5188,1,1,0
