@@ -529,6 +529,10 @@ USDC 连续期成交 602 笔，年化 +3.86%，压力回撤 7.21%。免附加滑
 
 后十一月 USDC 成交 268 笔，剔除最佳五笔尚余 19.44 USDC，30 天区块的单项 95% 区间为 +0.48% 至 +15.37%。考虑同一批两币、三市场、三信号、两个方向的 [36 次比较](tables/pressure_uncertainty.csv)，30 天与 90 天区块的同时下界降至 −3.11% 和 −0.88%，校正后 p 为 0.378 和 0.122。Bitfinex 同期只成交 65 笔。三地的交易同受一批强平冲击，不能当作三个独立的验证样本。
 
+**免费归档与实时服务的差别。** [Hydromancer](https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir) 说明免费数据按夜更新。[实时订阅](https://hydromancer.xyz/docs/websocket/trades-data/liquidationfills.md)有时间、价格和强平方向相关字段，能区分市场成交与后备方式。若读节点原始全体成交，必须核对被清算一方，[对手方也可被标记](https://www.dwellir.com/docs/hyperliquid/data-catalog/node-feeds/fills)。
+
+截至本轮查阅，[Hydromancer](https://hydromancer.xyz/pricing) 七天试用后，显示的入门计划为每月 300 美元。[Dwellir](https://www.dwellir.com/docs/hyperliquid/pricing) gRPC 每月另加 299 美元及用量。[CoinGlass](https://docs.coinglass.com/reference/ws-getting-started.md) 的流式访问要求 [Standard 或以上](https://docs.coinglass.com/reference/plans-and-permissions.md)，月付 379 美元，年付折合每月 299 美元，尚未验证能还原同一口径的强平。这些是公开标价，不能证明所需覆盖和时延，也不能证明全网没有其他免费来源。这几种独立新购的方案都超过本策略测出的成本空间。未开通试用、付费或连接个人账户。
+
 ## 数据归属与边界
 
 - 公开行情与费率来自 Binance、Bybit、Bitfinex、Bitstamp、Coinbase 及 Tardis 等。[数据清单](sources/)列字段、时间范围或下载地址。现场观察使用公开行情连接，未提交订单、接入交易账户或读取私有持仓。代码与数据处理在独立日内目录，保持日频冻结配置不变。
