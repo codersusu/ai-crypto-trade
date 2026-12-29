@@ -513,6 +513,23 @@ Reddit 作者给出三小时 BTCUSD 均线趋势规则，75% 本金做多。我�
 
 **更省钱与净盈利分开检验。** 用 30 日分块对 [116 个账户联合校正](tables/post_uncertainty.csv)，前后两段分别有 22 和 26 个挂单优于主动的账户，两个阶段都没有显著跑赢现金的账户。改用 90 日区块，后段 ETHUSDC 枢轴的同时下界 +1.08%，校正 p 为 0.0004。30 日下界 −0.43%，p 为 0.132。334 日只够约四个 90 日区块，加上时期、方法与后续多轮选择，按较弱证据处理。
 
+### 价格穿过挂单，有多少数量真的能用
+
+单独调取 [ETHUSDC 20 个月原始逐笔档](sources/through_archives.csv)，共 824,049,024 条。58 个账户重新核算聚合版，成交指纹全部一致。原先每秒所有成交都可以贡献容量；这次买单只承认晚于到场且在撤单前，真实主动卖方以低于挂价成交的数量，卖单反向。各取第一秒符合条件的量的 1%，并收紧到第一毫秒。**同一秒全量是宽松的数量上限**。缺少明确的 RPI 标记，不能排除与本策略没有同等成交资格的成交，也没有队列优先权或成交回报。
+
+[聚合版的 28,648 笔开仓](tables/through_matches.csv.gz)中，27,480 笔在原秒看到了相反主动方向的穿价，941 笔要再等，227 笔未观察到。在原秒能按 1% 约束覆盖原成交量的仅 11,331 笔（39.55%），可支持的总手数占原来的 59.65%。只算首毫秒，原量有支持的降到 3,129 笔（10.92%）。这是对原开仓的复核，后面账户另行按实际可模拟的较小手数重跑。
+
+|规则与时段|聚合版利润|逐笔首秒 1%|首秒扣最佳五笔|逐笔首毫秒 1%|首秒全量|
+|---|---:|---:|---:|---:|---:|
+|ETH 枢轴，2025 年 4–12 月|+4.30|+4.98|−17.78|−8.93|+8.03|
+|ETH 枢轴，2026 年 1–11 月|+34.50|+14.57|−6.63|+10.37|+20.17|
+|ETH VW_TREND，前段|+9.95|+5.21|−17.87|+4.49|+8.73|
+|ETH VW_TREND，后段|+21.69|+16.66|−12.37|+27.19|+22.84|
+
+[逐笔首秒版](tables/through_performance.csv.gz)前后段各 6/29 赚钱，两段都正的仍只有这两条。后段相对现金，按 29 条[校正](tables/through_uncertainty.csv.gz)后 30、90 日两种区块最小 p 各为 0.895、0.509。此前聚合版在 90 日区块上的显著性消失。
+
+**归档异常是否造就盈利。** 876,960 个官方分钟中，[112 个不符](tables/through_anomalies.csv.gz)，87 个涉及价格；111 个在 2025-10-10，另一个为前一天。首秒版 29 条规则总共在异常分钟提交 10 单，成交 1 单，持仓重叠 4 笔，退出 0 笔。两条候选都没有交易与异常分钟相交。把任何涉及这两整天的正利润都扣掉，前段仍剩 +4.98 与 +5.17 USDC。[交集](tables/through_intersection.csv.gz)只检查直接暴露，不能排除早期数据通过长窗口指标影响之后的交易。
+
 ### 两个挂单候选，十二月再看一次
 
 先看过 2025 年 4–12 月和 2026 年 1–11 月的挂单估计，才挑出两段都盈利的 ETHUSDC 规则。[另行登记](https://github.com/codersusu/ai-trade-lab/commit/66ad926)与[执行代码](https://github.com/codersusu/ai-trade-lab/commit/45bda59)在读取这份十二月成交档前推送。已取得同月 USDT 文件，两种报价强相关。只检查执行对这两条候选的影响。2026 年 12 月 1–27 日，独立从 1,000 USDC 开始，盈利不年化。
@@ -627,6 +644,7 @@ python3 strategy_index.py
 python3 old_usdt.py
 python3 pivot_charts.py BTCUSDT ETHUSDT combine
 python3 stake.py BTCUSDT ETHUSDT combine
+python3 targets.py
 python3 choice_replay.py history
 python3 choice_checks.py
 python3 repair_data.py
@@ -696,6 +714,8 @@ python3 book_evidence.py
 python3 order_quality.py
 python3 touch_replay.py
 python3 snapshots.py history
+python3 byforce_data.py
+python3 byforce.py history
 python3 post_replay.py BTCUSDC ETHUSDC BTCUSDT ETHUSDT combine
 python3 through_data.py
 python3 through_audit.py history
@@ -737,6 +757,7 @@ python3 cascade_replay.py BTC
 python3 cascade_replay.py ETH
 python3 cascade_replay.py combine
 python3 pressure.py BTC ETH combine
+python3 pressure_short.py
 python3 cascade_first.py
 python3 first_data.py
 python3 first_raw.py data
@@ -746,7 +767,7 @@ python3 first_replay.py combine
 python3 first_raw.py report
 ```
 
-**无法事后下载的部分。** [现场行情](forward.py)与[同步跨平台行情](pulse.py)来自当时的云端接收，交易所不会保存这台机器的到达时间。原始流未入库。只有保留本机缓存时才可按下列顺序重算。换时段观察将产生另一份样本。研究期间的临时对照、网页存档和未公开的个人级别中间表同样没有入库。代码提供了规则、汇总输出及检查方式，新下载不保证文件逐字节相同。
+**无法事后下载的部分。** [现场行情](forward.py)、[全量强平](byforce_feed.py)与[同步跨平台行情](pulse.py)来自当时的云端接收，交易所不会保存这台机器的到达时间。原始流未入库。只有保留本机缓存时才可按下列顺序重算。换时段观察将产生另一份样本。研究期间的临时对照、网页存档和未公开的个人级别中间表同样没有入库。代码提供了规则、汇总输出及检查方式，新下载不保证文件逐字节相同。
 
 ```bash
 python3 comparison.py field
@@ -755,6 +776,7 @@ python3 field.py
 python3 live_rebuild.py
 python3 live_timing.py
 python3 snapshots.py field
+python3 byforce.py field
 python3 observed_replay.py
 python3 -I report.py
 ```
