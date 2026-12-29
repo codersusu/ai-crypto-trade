@@ -7,6 +7,7 @@ from positioning import parse
 from signals import cross, oi_classes, ratios, settlement
 from news import matches
 from replay import Account, Scenario, compile_ledger
+from verify import check_fill_cash, check_inventory
 
 
 def tiny(days=2, extra=0):
@@ -846,6 +847,53 @@ class MembershipTests(unittest.TestCase):
         self.assertTrue(result.query("period=='validation'").crosses_end.eq(1).all())
         self.assertTrue(result.query("period!='whole'").valid.eq(0).all())
         self.assertEqual(days.period.tolist(), ["whole"])
+
+
+class PublishedInventoryTests(unittest.TestCase):
+    key = ("FLOW", "whole")
+
+    def test_long_and_short_cash(self):
+        # A long buys 50 and sells 52. A short sells 50 and buys 48.
+        for side in (-1, 1):
+            turnover = 100 + side * 2
+            fee = 0.0012 * turnover
+            rec = dict(
+                symbol="X",
+                start=2,
+                qty=side * 5,
+                turnover=turnover,
+                entry_usdt=50,
+                fund=-0.2,
+                cost=fee,
+                net=1.8 - fee,
+            )
+            check_fill_cash(rec)
+            for change in (dict(cost=0), dict(net=2 - fee), dict(qty=-side * 5)):
+                with self.assertRaises(ValueError):
+                    check_fill_cash({**rec, **change})
+
+    def test_sides_and_exit_priority(self):
+        both = [(2, 62, str(s * i), s) for s in (-1, 1) for i in range(1, 5)]
+        trips = [(62, 122, "X", 1), (66, 126, "1", -1)] + both
+        self.assertEqual(check_inventory(trips, self.key), (4, 4, 4))
+        for s in (-1, 1):
+            with self.assertRaisesRegex(ValueError, "side slots"):
+                check_inventory(both + [(61, 121, "X", s)], self.key)
+
+    def test_no_overlapping_or_immediate_reversal(self):
+        first = (2, 68, "X", -1)
+        for new in [(67, 127, "X", -1), (68, 128, "X", 1)]:
+            with self.assertRaises(ValueError):
+                check_inventory([new, first], self.key)
+
+    def test_inventory_must_clear_before_reset(self):
+        import datetime
+
+        lo = (datetime.date(2024, 1, 1) - datetime.date(2021, 1, 1)).days * 1440
+        hi = lo + 366 * 1440
+        for invalid in [(lo - 1, lo + 59, "X", 1), (hi - 60, hi, "X", -1)]:
+            with self.assertRaisesRegex(ValueError, "holding"):
+                check_inventory([invalid], ("FLOW", "validation"))
 
 
 if __name__ == "__main__":

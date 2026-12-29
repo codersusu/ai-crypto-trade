@@ -161,6 +161,47 @@ def check_summary(names):
     return cases
 
 
+def check_fill_cash(rec):
+    """Reconstruct a fully closed trade without an exit VWAP or order log."""
+    gross = float(rec["entry_usdt"])
+    turnover = float(rec["turnover"])
+    qty = float(rec["qty"])
+    tag = rec["symbol"], rec["start"]
+    require(math.isfinite(qty) and qty != 0 and turnover > gross > 0, tag)
+    cost = turnover * 0.0012
+    near(rec["cost"], cost, ("trade cost", tag), 1e-7)
+    # Exit notional sums all partial fills. A short earns entry minus exit.
+    price = (turnover - 2 * gross) * (1 if qty > 0 else -1)
+    near(rec["net"], price + float(rec["fund"]) - cost, ("trade net", tag), 1e-7)
+
+
+def check_inventory(trips, key):
+    """Reconstruct open slots until the last fill, independently of daily totals."""
+    first, last = window(*key)
+    lo, hi = (first - FIRST).days * 1440, (last + DAY - FIRST).days * 1440
+    previous = {}
+    live = []
+    peaks = Counter()
+    gap = math.inf
+    for start, end, symbol, side in sorted(trips):
+        require(lo <= start < end < hi and side in (-1, 1), ("holding", key, symbol))
+        if symbol in previous:
+            closed, direction = previous[symbol]
+            require(closed <= start, ("overlap", key, symbol, start))
+            require(
+                closed < start or side == direction, ("instant reversal", key, symbol)
+            )
+            gap = min(gap, start - closed)
+        previous[symbol] = end, side
+        # Exits take precedence over new entries in the same minute.
+        live = [(t, s) for t, s in live if t > start]
+        live.append((end, side))
+        used = sum(s == side for _, s in live)
+        require(used <= 4, ("side slots", key, side, start))
+        peaks[side] = max(peaks[side], used)
+    return gap, peaks[1], peaks[-1]
+
+
 def check_path(cases):
     stats = {}
     econ = {(r["rule"], r["period"]): r for r in rows("economics.csv")}
@@ -264,6 +305,7 @@ def check_path(cases):
             near(q["minima"][field], rec[col], (pair, field))
         n_days += q["n"]
     agg = defaultdict(Counter)
+    inventory = defaultdict(list)
     count = 0
     schedule = {rec["symbol"]: rec for rec in rows("closures.csv", "sources")}
     epoch = datetime.combine(FIRST, datetime.min.time())
@@ -297,6 +339,10 @@ def check_path(cases):
                 )
         if rec["terminal"] != "True":
             require(end - start >= HOLD[key[0]], ("early exit", key, start))
+            check_fill_cash(rec)
+        qty = float(rec["qty"])
+        require(math.isfinite(qty) and qty != 0, ("trade quantity", key, start))
+        inventory[key].append((start, end, rec["symbol"], 1 if qty > 0 else -1))
         entries[key, d] -= 1
         gross = float(rec["entry_usdt"])
         near(gross, abs(float(rec["entry_px"]) * float(rec["qty"])), (key, start))
@@ -314,6 +360,12 @@ def check_path(cases):
         agg[key]["terminal"] += int(rec["terminal"] == "True")
         count += 1
     require(all(v == 0 for v in entries.values()), "daily and round-trip entry counts")
+    limits = [check_inventory(trips, key) for key, trips in inventory.items()]
+    gaps, longs, shorts = zip(*limits)
+    print(
+        f"Recreated inventory from {count} trades. Peak longs {max(longs)}, "
+        f"peak shorts {max(shorts)}, shortest same-contract gap {min(gaps)} min."
+    )
     for pair, q in stats.items():
         a = agg[pair]
         near(q["nav"] - 1000, a["net"], pair)
