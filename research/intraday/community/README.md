@@ -311,6 +311,17 @@ Reddit 作者给出三小时 BTCUSD 均线趋势规则，75% 本金做多。我�
 
 [4 + 1 及其基准](tables/old_usdt.csv.gz) · [其他折扣路径与成交量](tables/discount_usdt.csv.gz) · [重算](old_usdt.py)
 
+### 资金费在整点附近会不会翻转盈利
+
+[币安说明](https://www.binance.com/en/support/faq/detail/360033525031)提示实际扣划时点存在 15 秒偏差，例如整点后 5 秒刚开的仓也可能计费。按原有每笔成交数量，在交易所档案时点前后每秒重新算一次旧持仓，部分平仓逐批扣减。同秒先结算再成交。对每次扣划分别取最不利值或最有利值，再合并到账户。不重新调整后续仓位。[结算明细](tables/funding_shift_payments.csv.gz)里的正值表示收到资金。那些只在移动时点后才碰上的仓位也计入候选。
+
+|BTC、ETH USDT 账户各 29 条规则|可能涉及的账户与结算时点|其中计费数量可变|按档案盈利|逐次取最坏 / 最好|免资金费 / 只支出|
+|---|---:|---:|---:|---:|---:|
+|全段 2,160 天|28,363|3,947|1|1 / 1|1 / 1|
+|最近 699 天|12,775|1,700|4|4 / 4|4 / 4|
+
+[116 个固定仓位结果](tables/funding_shift.csv)均未跨过盈亏线。ETH 枢轴回调全期净收 1.32 USDT，档案余额 1,121.81，时点压力范围 1,121.05–1,122.23。另把缺少正式结算标记价时的替代价推到对应分钟高低点，下界为 1,121.03。表内两段有重叠。资金费更频繁、费率更极端的山寨币需要单独核算。
+
 ### 逐笔对照 USDC 合约的历史推广费率
 
 按[公告时间表](PLAN.md#补上-usdc-合约折扣时间表--1246-utc)，单边吃单先后采用 4.5、1.7、5、4、2.75、4 bp。公开公告未确认优惠的 2024 年 7 月至 2025 年 3 月一段以 5 bp 处理。允许过渡延迟，按较高一档复核。每笔开平、分批平仓都按当时的费率扣，下一笔用新余额。USDC 独立估值，不含 USDT 换入换出成本。
@@ -861,6 +872,8 @@ python3 rank_month.py
 python3 rank_month.py --aggregate
 python3 rank_gaps.py --collect
 python3 rank_proxy.py
+python3 credit_timing.py majors
+python3 credit_timing.py ranks
 python3 order_quality.py
 python3 touch_replay.py
 python3 snapshots.py history

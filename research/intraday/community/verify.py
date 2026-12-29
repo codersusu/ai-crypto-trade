@@ -3175,6 +3175,113 @@ def quote_holes():
     COUNT["paths"] += len(summaries)
 
 
+def funding_times(ranks=False):
+    """The extrema are bounds on the original positions, not new account paths."""
+    label = "rank_shift" if ranks else "funding_shift"
+    cols = "feed lag period" if ranks else "asset period rule"
+    data = unique(label, cols)
+    refs = {}
+    groups = defaultdict(list)
+    if ranks:
+        for q in rows("rank_second_performance"):
+            if q["scenario"] == "net" and q["period"] in ("whole", "late"):
+                refs[key(q, cols)] = q
+        for r in rows("rank_contributions"):
+            k = key(r, cols)
+            near(r["pnl"], total(r, "gross funding") - total(r, "fees impact"), k)
+            groups[k].append(r)
+    else:
+        for asset in ("BTC", "ETH"):
+            for extra in ("", "extra_"):
+                for r in rows(asset.lower() + "_" + extra + "performance"):
+                    if r["scenario"] == "standard" and r["period"] in ("whole", "late"):
+                        refs[(asset, r["period"], r["rule"])] = r
+    require(len(data) == (30 if ranks else 116) and data.keys() <= refs.keys(), label)
+    seen = set()
+    paid = defaultdict(Counter)
+    count = 0
+    for r in rows(label + "_payments"):
+        k = key(r, cols)
+        require(k in data, k)
+        value = val(r, "paid_now")
+        if ranks:
+            sec = num(r, "bill")
+            tag = k + (r["symbol"], sec)
+            near(num(r, "ms") // 1000 - 1609459200, sec, k)
+            near(num(r, "entry_distance"), sec - num(r, "entry"), k)
+            near(num(r, "exit_distance"), num(r, "done") - sec, k)
+            price, step = val(r, "mark"), val(r, "step")
+            if r["symbol"] == "RIVER":
+                require(r["proxy"] == "False" and num(r, "interval") > 0, k)
+        else:
+            tag = k + (num(r, "fundingTime"),)
+            price, step = val(r, "px"), 0.001
+        require(tag not in seen and num(r, "covered") == int(val(r, "units") != 0), tag)
+        seen.add(tag)
+        near(-val(r, "units") * price * step * val(r, "rate"), value, k, 2e-7)
+        lo, hi = val(r, "worst"), val(r, "best")
+        require(
+            val(r, "stress_low") <= lo + 1e-8 and val(r, "stress_high") >= hi - 1e-8, k
+        )
+        for col in ("paid_now", "cash_early", "cash_late"):
+            require(lo - 1e-8 <= val(r, col) <= hi + 1e-8, k)
+        if num(r, "timing_changes") == 0:
+            near(lo, hi, k)
+        c = paid[k]
+        c["count"] += num(r, "covered")
+        c["affected"] += num(r, "timing_changes")
+        c["candidates"] += 1
+        c["receipts"] += max(value, 0.0)
+        c["paid"] += max(-value, 0.0)
+        for col in (
+            "cash_early",
+            "cash_late",
+            "worst",
+            "best",
+            "stress_low",
+            "stress_high",
+        ):
+            c[col] += val(r, col)
+        count += 1
+    for k, r in data.items():
+        ref = refs[k]
+        c = paid[k]
+        near(r["final"], ref["final"], k)
+        near(
+            r["cash"],
+            val(ref, "funding") if ranks else val(ref, "received") - val(ref, "paid"),
+            k,
+        )
+        near(r["count"], num(ref, "settled" if ranks else "funding_n"), k)
+        near(r["zero"], val(r, "final") - val(r, "cash"), k)
+        near(r["pay_only"], val(r, "zero") - val(r, "paid"), k)
+        near(r["cash"], val(r, "receipts") - val(r, "paid"), k)
+        for col in ("receipts", "paid", "count", "affected", "candidates"):
+            near(c[col], r[col], k)
+        for col in (
+            "cash_early",
+            "cash_late",
+            "worst",
+            "best",
+            "stress_low",
+            "stress_high",
+        ):
+            near(val(r, "zero") + c[col], r[col], k)
+        if ranks:
+            a = groups[k]
+            near(r["final"], 1000 + sum(val(q, "pnl") for q in a), k)
+            near(r["cash"], sum(val(q, "funding") for q in a), k)
+            near(ref["entered"], sum(num(q, "trades") for q in a), k)
+            for name, col, excluded in [
+                ("pnl", "top_asset", "less_top"),
+                ("funding", "biggest_credit", "less_credit_asset"),
+            ]:
+                top = max(a, key=lambda q: val(q, name))
+                require(r[col] == top["symbol"], k)
+                near(r[excluded], val(r, "final") - val(top, "pnl"), k)
+    COUNT[label + "_bills"] += count
+
+
 def premium_time():
     """Reconstruct scheduled poll availability and interval-clock checks."""
     raw = list(rows("premium_sync"))
@@ -3548,6 +3655,10 @@ def main():
             monthly_locate(True)
         if include("rank_gap_performance"):
             quote_holes()
+        if include("funding_shift"):
+            funding_times()
+        if include("rank_shift"):
+            funding_times(True)
         if include("premium_visibility"):
             premium_time()
         if include("macro_performance"):
