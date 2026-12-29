@@ -184,6 +184,27 @@ def events(name):
     )
 
 
+def sampling_days(history):
+    """Regroup LIQ by the underlying first-day data file.
+
+    A snapshot seen at 23:59 is acted upon the next UTC day. It does
+    not represent another independently sampled liquidation tape.
+    """
+    s = history[history.rule.eq("LIQ")].copy()
+    assert s.date.dt.day.isin([1, 2]).all()
+    s["file_day"] = s.date.dt.to_period("M").dt.to_timestamp()
+    s["next_day"] = s.n.where(s.date.dt.day.eq(2), 0)
+    cols = ["first", "price", "fund", "net"]
+    s[cols] = s[cols].mul(s.n, axis="index")
+    q = s.groupby(["period", "file_day"], as_index=False)[
+        ["n", "next_day", *cols]
+    ].sum()
+    assert (q.n > 0).all()
+    q[cols] = q[cols].div(q.n, axis="index")
+    q.rename(columns={k: k + "_bp" for k in cols}, inplace=True)
+    return q
+
+
 def collate():
     names = list(HORIZONS) + ["IRON"]
     for s, k in [("event", "events"), ("eventday", "event_days")]:
@@ -192,6 +213,8 @@ def collate():
             ignore_index=True,
         )
         write_csv(y, k, k == "event_days")
+        if k == "event_days":
+            write_csv(sampling_days(y), "liquidation_windows")
 
 
 if __name__ == "__main__":

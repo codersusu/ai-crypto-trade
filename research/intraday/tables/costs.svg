@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="851" viewBox="0 0 1200 851" role="img" aria-labelledby="title description">
+<title id="title">后段年化收益与成交假设</title>
+<desc id="description">每行代表一个策略。在分钟首价逐步扣除每边成本，最后加入不利成交差。每格短线左负右正，刻度相同。所有账户在每边 12 个基点时亏损。</desc>
+<g font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif">
+<rect x="0.00" y="0" width="1200.00" height="851" fill="#ffffff"/>
+<rect x="0.00" y="0" width="1200.00" height="6" fill="#115c68"/>
+<text x="30" y="53" font-size="32" fill="#182b3d" font-weight="700" text-anchor="start">不同成交假设下的年化收益</text>
+<text x="1170" y="50" font-size="19" fill="#445a6b" font-weight="400" text-anchor="end">2025-01-01  —  2026-11-30    /    699 天</text>
+<text x="30" y="94" font-size="19" fill="#445a6b" font-weight="400" text-anchor="start">初始权益 1,000 USDT，每列独立重算仓位、成交与资金费。短横条以竖线为零，向左亏损，向右盈利。</text>
+<rect x="24.00" y="118" width="1152.00" height="77" fill="#edf3f7"/>
+<rect x="944.00" y="118" width="232.00" height="77" fill="#dbece8"/>
+<text x="40" y="151" font-size="20" fill="#182b3d" font-weight="700" text-anchor="start">规则</text>
+<text x="40" y="180" font-size="17" fill="#445a6b" font-weight="400" text-anchor="start">盈利账户数</text>
+<rect x="24.00" y="198" width="1152.00" height="40" fill="#f6f8fa"/>
+<text x="40" y="225" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">LIQ</text>
+<text x="140" y="225" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">强平反转</text>
+<text x="40" y="265" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">FLOW</text>
+<text x="140" y="265" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">主动订单流</text>
+<rect x="24.00" y="278" width="1152.00" height="40" fill="#f6f8fa"/>
+<text x="40" y="305" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">ABSORB</text>
+<text x="140" y="305" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">主动流背离</text>
+<text x="40" y="345" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">DROP</text>
+<text x="140" y="345" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">减仓反转</text>
+<rect x="24.00" y="358" width="1152.00" height="40" fill="#f6f8fa"/>
+<text x="40" y="385" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">BUILD</text>
+<text x="140" y="385" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">增仓延续</text>
+<text x="40" y="425" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">OI_CTRL</text>
+<text x="140" y="425" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">持仓量对照</text>
+<rect x="24.00" y="438" width="1152.00" height="40" fill="#f6f8fa"/>
+<text x="40" y="465" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">MOM</text>
+<text x="140" y="465" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">横截面动量</text>
+<text x="40" y="505" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">REV</text>
+<text x="140" y="505" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">横截面反转</text>
+<rect x="24.00" y="518" width="1152.00" height="40" fill="#f6f8fa"/>
+<text x="40" y="545" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">SHOCK</text>
+<text x="140" y="545" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">放量冲击反转</text>
+<text x="40" y="585" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">DISLOC</text>
+<text x="140" y="585" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">冲击与溢价偏离</text>
+<rect x="24.00" y="598" width="1152.00" height="40" fill="#f6f8fa"/>
+<text x="40" y="625" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">LAG</text>
+<text x="140" y="625" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">龙头带动</text>
+<text x="40" y="665" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">FUND</text>
+<text x="140" y="665" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">结算后回补</text>
+<rect x="24.00" y="678" width="1152.00" height="40" fill="#f6f8fa"/>
+<text x="40" y="705" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">BASIS</text>
+<text x="140" y="705" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">永续溢价收敛</text>
+<text x="40" y="745" font-size="17" fill="#445a6b" font-weight="700" text-anchor="start" font-family="DejaVu Sans, Arial, sans-serif">ML</text>
+<text x="140" y="745" font-size="18" fill="#182b3d" font-weight="400" text-anchor="start">梯度提升预测</text>
+<text x="371" y="151" font-size="20" fill="#182b3d" font-weight="700" text-anchor="middle">首价 · 免显式成本</text>
+<text x="371" y="180" font-size="17" fill="#445a6b" font-weight="700" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif">3 / 14</text>
+<rect x="321.35" y="198" width="1.30" height="560" fill="#879aa8"/>
+<rect x="315.62" y="212" width="6.38" height="12" fill="#bd4f39"/>
+<text x="469" y="225" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−4.09%</text>
+<rect x="317.04" y="252" width="4.96" height="12" fill="#bd4f39"/>
+<text x="469" y="265" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−3.18%</text>
+<rect x="320.29" y="292" width="1.71" height="12" fill="#bd4f39"/>
+<text x="469" y="305" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−1.09%</text>
+<rect x="312.91" y="332" width="9.09" height="12" fill="#bd4f39"/>
+<text x="469" y="345" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−5.83%</text>
+<rect x="307.36" y="372" width="14.64" height="12" fill="#bd4f39"/>
+<text x="469" y="385" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−9.38%</text>
+<rect x="285.27" y="412" width="36.73" height="12" fill="#bd4f39"/>
+<text x="469" y="425" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−23.54%</text>
+<rect x="322.00" y="452" width="49.81" height="12" fill="#077965"/>
+<text x="469" y="465" font-size="18" fill="#006d5c" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">+31.93%</text>
+<rect x="285.65" y="492" width="36.35" height="12" fill="#bd4f39"/>
+<text x="469" y="505" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−23.30%</text>
+<rect x="305.04" y="532" width="16.96" height="12" fill="#bd4f39"/>
+<text x="469" y="545" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−10.87%</text>
+<rect x="322.00" y="572" width="9.19" height="12" fill="#077965"/>
+<text x="469" y="585" font-size="18" fill="#006d5c" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">+5.89%</text>
+<rect x="319.48" y="612" width="2.52" height="12" fill="#bd4f39"/>
+<text x="469" y="625" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−1.62%</text>
+<rect x="312.60" y="652" width="9.40" height="12" fill="#bd4f39"/>
+<text x="469" y="665" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−6.03%</text>
+<rect x="322.00" y="692" width="10.61" height="12" fill="#077965"/>
+<text x="469" y="705" font-size="18" fill="#006d5c" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">+6.80%</text>
+<rect x="313.93" y="732" width="8.07" height="12" fill="#bd4f39"/>
+<text x="469" y="745" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−5.17%</text>
+<text x="600" y="151" font-size="20" fill="#182b3d" font-weight="700" text-anchor="middle">首价 · 每边 5 bp</text>
+<text x="600" y="180" font-size="17" fill="#445a6b" font-weight="700" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif">2 / 14</text>
+<rect x="550.35" y="198" width="1.30" height="560" fill="#879aa8"/>
+<rect x="540.32" y="212" width="10.68" height="12" fill="#bd4f39"/>
+<text x="698" y="225" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−6.85%</text>
+<rect x="503.62" y="252" width="47.38" height="12" fill="#bd4f39"/>
+<text x="698" y="265" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.37%</text>
+<rect x="512.44" y="292" width="38.56" height="12" fill="#bd4f39"/>
+<text x="698" y="305" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−24.72%</text>
+<rect x="520.40" y="332" width="30.60" height="12" fill="#bd4f39"/>
+<text x="698" y="345" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−19.62%</text>
+<rect x="515.75" y="372" width="35.25" height="12" fill="#bd4f39"/>
+<text x="698" y="385" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−22.60%</text>
+<rect x="503.53" y="412" width="47.47" height="12" fill="#bd4f39"/>
+<text x="698" y="425" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.43%</text>
+<rect x="509.90" y="452" width="41.10" height="12" fill="#bd4f39"/>
+<text x="698" y="465" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−26.34%</text>
+<rect x="503.62" y="492" width="47.38" height="12" fill="#bd4f39"/>
+<text x="698" y="505" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.37%</text>
+<rect x="502.91" y="532" width="48.09" height="12" fill="#bd4f39"/>
+<text x="698" y="545" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.83%</text>
+<rect x="551.00" y="572" width="0.70" height="12" fill="#077965"/>
+<text x="698" y="585" font-size="18" fill="#006d5c" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">+0.19%</text>
+<rect x="537.54" y="612" width="13.46" height="12" fill="#bd4f39"/>
+<text x="698" y="625" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−8.63%</text>
+<rect x="535.05" y="652" width="15.95" height="12" fill="#bd4f39"/>
+<text x="698" y="665" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−10.23%</text>
+<rect x="551.00" y="692" width="0.70" height="12" fill="#077965"/>
+<text x="698" y="705" font-size="18" fill="#006d5c" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">+0.39%</text>
+<rect x="538.68" y="732" width="12.32" height="12" fill="#bd4f39"/>
+<text x="698" y="745" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−7.90%</text>
+<text x="829" y="151" font-size="20" fill="#182b3d" font-weight="700" text-anchor="middle">首价 · 每边 12 bp</text>
+<text x="829" y="180" font-size="17" fill="#445a6b" font-weight="700" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif">0 / 14</text>
+<rect x="779.35" y="198" width="1.30" height="560" fill="#879aa8"/>
+<rect x="764.15" y="212" width="15.85" height="12" fill="#bd4f39"/>
+<text x="927" y="225" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−10.16%</text>
+<rect x="732.62" y="252" width="47.38" height="12" fill="#bd4f39"/>
+<text x="927" y="265" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.37%</text>
+<rect x="732.58" y="292" width="47.42" height="12" fill="#bd4f39"/>
+<text x="927" y="305" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.40%</text>
+<rect x="732.29" y="332" width="47.71" height="12" fill="#bd4f39"/>
+<text x="927" y="345" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.59%</text>
+<rect x="732.58" y="372" width="47.42" height="12" fill="#bd4f39"/>
+<text x="927" y="385" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.40%</text>
+<rect x="732.57" y="412" width="47.43" height="12" fill="#bd4f39"/>
+<text x="927" y="425" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.40%</text>
+<rect x="732.62" y="452" width="47.38" height="12" fill="#bd4f39"/>
+<text x="927" y="465" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.37%</text>
+<rect x="732.62" y="492" width="47.38" height="12" fill="#bd4f39"/>
+<text x="927" y="505" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.37%</text>
+<rect x="732.61" y="532" width="47.39" height="12" fill="#bd4f39"/>
+<text x="927" y="545" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.38%</text>
+<rect x="769.43" y="572" width="10.57" height="12" fill="#bd4f39"/>
+<text x="927" y="585" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−6.78%</text>
+<rect x="752.06" y="612" width="27.94" height="12" fill="#bd4f39"/>
+<text x="927" y="625" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−17.91%</text>
+<rect x="754.86" y="652" width="25.14" height="12" fill="#bd4f39"/>
+<text x="927" y="665" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−16.12%</text>
+<rect x="765.69" y="692" width="14.31" height="12" fill="#bd4f39"/>
+<text x="927" y="705" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−9.17%</text>
+<rect x="762.15" y="732" width="17.85" height="12" fill="#bd4f39"/>
+<text x="927" y="745" font-size="18" fill="#963924" font-weight="400" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−11.44%</text>
+<text x="1058" y="151" font-size="20" fill="#182b3d" font-weight="700" text-anchor="middle">不利价 · 每边 12 bp</text>
+<text x="1058" y="180" font-size="17" fill="#445a6b" font-weight="700" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif">0 / 14</text>
+<rect x="1008.35" y="198" width="1.30" height="560" fill="#879aa8"/>
+<rect x="986.59" y="212" width="22.41" height="12" fill="#bd4f39"/>
+<text x="1156" y="225" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−14.37%</text>
+<rect x="961.52" y="252" width="47.48" height="12" fill="#bd4f39"/>
+<text x="1156" y="265" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.43%</text>
+<rect x="961.61" y="292" width="47.39" height="12" fill="#bd4f39"/>
+<text x="1156" y="305" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.38%</text>
+<rect x="961.22" y="332" width="47.78" height="12" fill="#bd4f39"/>
+<text x="1156" y="345" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.63%</text>
+<rect x="961.61" y="372" width="47.39" height="12" fill="#bd4f39"/>
+<text x="1156" y="385" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.38%</text>
+<rect x="961.57" y="412" width="47.43" height="12" fill="#bd4f39"/>
+<text x="1156" y="425" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.40%</text>
+<rect x="961.61" y="452" width="47.39" height="12" fill="#bd4f39"/>
+<text x="1156" y="465" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.38%</text>
+<rect x="961.53" y="492" width="47.47" height="12" fill="#bd4f39"/>
+<text x="1156" y="505" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.43%</text>
+<rect x="961.59" y="532" width="47.41" height="12" fill="#bd4f39"/>
+<text x="1156" y="545" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−30.39%</text>
+<rect x="971.07" y="572" width="37.93" height="12" fill="#bd4f39"/>
+<text x="1156" y="585" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−24.32%</text>
+<rect x="967.31" y="612" width="41.69" height="12" fill="#bd4f39"/>
+<text x="1156" y="625" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−26.72%</text>
+<rect x="969.50" y="652" width="39.50" height="12" fill="#bd4f39"/>
+<text x="1156" y="665" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−25.32%</text>
+<rect x="966.86" y="692" width="42.14" height="12" fill="#bd4f39"/>
+<text x="1156" y="705" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−27.01%</text>
+<rect x="977.43" y="732" width="31.57" height="12" fill="#bd4f39"/>
+<text x="1156" y="745" font-size="18" fill="#963924" font-weight="700" text-anchor="end" font-family="DejaVu Sans, Arial, sans-serif">−20.24%</text>
+<rect x="24.00" y="762" width="1152.00" height="1" fill="#b6c4ce"/>
+<text x="31" y="795" font-size="18" fill="#445a6b" font-weight="400" text-anchor="start">不利价取成交分钟首笔与成交均价中较差者。最后一列计入每边手续费 5 bp、半价差 2 bp 和附加滑点 5 bp。</text>
+<text x="31" y="827" font-size="17" fill="#445a6b" font-weight="400" text-anchor="start">最低下单额会使权益跌破约 500 USDT 的账户长期空仓。强平反转仅覆盖每月第一天。首价与成交均价无法预先锁定。</text>
+</g></svg>
