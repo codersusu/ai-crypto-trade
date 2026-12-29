@@ -164,6 +164,14 @@
 
 [事先选择](https://github.com/codersusu/ai-trade-lab/commit/384901505f1d559b96c61c2955c6138c6bc0fd2b) · [逐月账户](tables/choice_months.csv.gz) · [费用与速度](tables/choice_performance.csv) · [区间](tables/choice_bands.csv) · [笔数匹配](tables/choice_frequency.csv)
 
+### 封存选择后的 27 天
+
+先在 [GitHub 留下十二月选择](https://github.com/codersusu/ai-trade-lab/commit/384901505f1d559b96c61c2955c6138c6bc0fd2b)，再取 2026 年 12 月 1 至 27 日的 BTC、ETH 成交归档。42 个合格候选中，按 6 月 3 日至 11 月 29 日 180 天排序的首位是 **ETHUSDT 枢轴**。它不是看完十二月再挑出的赢家。事先知道一部分近期市场背景，归档期也已结束，不能视为完整的前瞻模拟。
+
+- [独立重启](tables/choice_dec_performance.csv)做了 13 笔，价格收益 +6.48，手续费 −2.64，附加成交差 −0.53，净资金费约 −0.002，**1,000 变 1,003.30**。压力回撤 0.71%，扣最佳五笔后 −8.45 USDT。等 10 秒剩 997.10，等 120 秒为 1,004.86。若接续此前 23 个月的 1,004.98，期末 1,008.31。
+- 另外报告全部 58 个账户作为背景。免显性摩擦盈利 31 个，仅收 5 bp 有 14 个，正常 5 + 1 bp 只有 12 个。基准中位数 −0.63%，去掉各自最佳五笔后没有正利润。事后最高是 BTC 三重 Supertrend，累计 +2.30%。不把单月折成年化。
+- [BTC](tables/dec_btc_precision.csv) 与 [ETH](tables/dec_eth_precision.csv) 各 38,880 分钟都能配对，收盘全部相同，无聚合编号跳过。开盘差超过 1 bp 分别有 2 和 1 个。可查[逐笔费用](tables/choice_dec_fills.csv.gz)、[已平交易](tables/choice_dec_trades.csv.gz)和[每日余额](tables/choice_dec_daily.csv.gz)。
+
 ### 进场方向能否推广到历史山寨币
 
 沿用第一轮 D−2 流动性名单，取前 36 中除 BTC、ETH 以外的 34 个名额。2,160 天共有 73,440 个资产日，覆盖 283 个代码，分身份和数据连续段预热，后来的退市币仍在历史表中。比较的是[六套方向信号](tables/alts_signals.csv)，15 分钟信号持有一小时，小时信号持有四小时，退出统一化。每笔目标净值 5%，至多四多四空，目标合计至多 40%，同币不叠加，等待一分钟后按容量约束用分钟成交均价模拟。与 BTC、ETH 原策略的止盈止损和逐秒执行不同。

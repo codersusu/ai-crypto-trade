@@ -1,0 +1,2 @@
+symbol,tag,minutes,between_agg_gap,pairs,official_only,aggregate_only,open,high,low,close,volume,quote,count,buy,buyquote,conflicts,raw_id_gaps,agg_gaps,p99_open_bp,max_open_bp,open_gt1,max_close_bp,close_gt1,p99_quote_bp,total_quote_bp,seconds,inactive,under25000
+ETHUSDT,2026-12,38880,0,38880,0,0,2202,101,95,0,5576,5578,6720,2903,2905,0,13466,0,0.071800676653,5.38276629946,1,0,0,51.3270941664,0,2332800,76434,1187260

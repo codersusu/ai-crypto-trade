@@ -1,0 +1,2 @@
+symbol,tag,minutes,between_agg_gap,pairs,official_only,aggregate_only,open,high,low,close,volume,quote,count,buy,buyquote,conflicts,raw_id_gaps,agg_gaps,p99_open_bp,max_open_bp,open_gt1,max_close_bp,close_gt1,p99_quote_bp,total_quote_bp,seconds,inactive,under25000
+BTCUSDT,2026-12,38880,0,38880,0,0,3238,151,132,0,8124,8152,10320,4173,4184,0,23116,0,0.0230734851293,2.61420673602,2,0,0,60.2041435264,0,2332800,43312,886287

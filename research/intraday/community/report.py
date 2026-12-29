@@ -362,6 +362,33 @@ def provenance():
     return source
 
 
+def goals():
+    compare = {}
+    for z in read("stake_performance"):
+        if z["scenario"] != "standard":
+            continue
+        key = (z["symbol"], z["rule"], z["period"], z["budget"])
+        compare[key] = convert(z, "final cagr stress trades")
+    out = []
+    for r in read("target_bounds"):
+        if r["block"] != "30":
+            continue
+        data = compare[r["symbol"], r["rule"], r["period"], r["budget"]]
+        assert math.isclose(data["cagr"], float(r["annual"]), abs_tol=1.0e-7)
+        out.append(
+            dict(
+                asset=r["symbol"][:3],
+                rule=r["rule"],
+                period=r["period"],
+                budget=int(r["budget"]),
+                **data,
+                **convert(r, "annual_turnover need50 need100"),
+            )
+        )
+    assert len(out) == 232
+    return out
+
+
 def fast_windows():
     """Keep markout intervals separate from capacity-limited trade economics."""
     prices = {
@@ -442,6 +469,7 @@ def render(preview=False):
         latency=latency(preview),
         clocks=fast_windows(),
         force=events(),
+        goals=goals(),
         legacy=other(),
         preview=preview,
     )

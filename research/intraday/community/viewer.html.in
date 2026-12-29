@@ -109,6 +109,12 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div id="curve"></div><p id="risk" class="note"></p>
 </div>
 </div>
+<div id="goalPanel" hidden>
+<div class="strip"><strong>换仓位后，离目标还差多少</strong><small>5 + 1 bp，等待 2 秒</small></div>
+<div class="scroll" id="goalTable" tabindex="0" role="region" aria-label="两种仓位的收益、风险和目标差距"></div>
+<div class="caption">25% 与 75% 是各笔占当时权益的目标比例。前五项来自各自实际重跑。后两项为算术推算，假定每天双边成交额与前日权益之比不变，求每美元成交还需稳定增加多少收益才能达到年化目标。1 bp 等于 0.01%，不能当作交易所给出的折扣。</div>
+</div>
+
 <div class="caption" id="sourcePanel">
 <strong id="idea"></strong>
 <p id="sourceWindow"></p>
@@ -307,6 +313,11 @@ function detail(d){
  focusKey=key(a);
  $("focusName").textContent=a.asset+"　"+D.rules[a.rule];
  $("focusId").textContent=a.rule;
+ const goals=D.goals.filter(t=>t.period===a.period&&t.rule===a.rule&&t.asset===a.asset).sort((a,b)=>a.budget-b.budget);
+ $("goalPanel").hidden=v("scenario")!=="standard"||!goals.length;
+ $("goalTable").innerHTML=rows(["单笔目标","期末 USDT","年化","压力回撤","年均双边换手","到 50% 还需","到 100% 还需"],goals.map(t=>row([
+  t.budget+"%",num(t.final),signed(t.cagr,pct),pct(t.stress),num(t.annual_turnover,1)+" 倍",num(t.need50)+" bp",num(t.need100)+" bp"
+ ])));
  const ref=D.provenance[a.asset+"_"+a.rule];
  $("idea").textContent=ref.idea;
  const post=ref.pub_start
