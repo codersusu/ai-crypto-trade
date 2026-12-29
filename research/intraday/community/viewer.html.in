@@ -109,6 +109,12 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div id="curve"></div><p id="risk" class="note"></p>
 </div>
 </div>
+<div class="caption" id="sourcePanel">
+<strong id="idea"></strong>
+<p id="sourceWindow"></p>
+<a id="sourceUrl" target="_blank" rel="noopener noreferrer">规则出处</a>　
+<a id="sourceMore" target="_blank" rel="noopener noreferrer">相关资料</a>
+</div>
 <div class="strip"><strong id="listLabel">全部账户</strong>
 <label>排序<select id="sort"><option value="source">固定来源顺序</option><option value="total">累计净收益从高到低</option><option value="stress">压力回撤从低到高</option><option value="trades">交易次数从多到少</option><option value="outside_top5">去掉五笔最佳后从高到低</option></select></label>
 </div>
@@ -248,6 +254,19 @@ function detail(d){
  focusKey=key(a);
  $("focusName").textContent=a.asset+"　"+D.rules[a.rule];
  $("focusId").textContent=a.rule;
+ const ref=D.provenance[a.asset+"_"+a.rule];
+ $("idea").textContent=ref.idea;
+ const post=ref.pub_start
+   ? "从 "+ref.pub_start+" 另起 1,000 USDT 至 2026 年 11 月底，基准 5 + 1 bp，"+num(ref.pub_days,0)+" 天内 "+num(ref.pub_trades,0)+" 笔，累计 "+pct(ref.pub_total)+"。"
+   : "截至 2026 年 11 月底，暂无此版本公开后的完整交易日。";
+ $("sourceWindow").textContent="采用的资料版本日期为 "+ref.asof+"。"+post+"该比较不随上面的费率或区间切换。";
+ $("sourceUrl").href=ref.link;
+ $("sourceUrl").textContent=ref.platform==="YouTube"?"作者配套网页":ref.platform+" 上的依据";
+ $("sourceMore").hidden=!ref.related;
+ if(ref.related){
+   $("sourceMore").href=ref.related;
+   $("sourceMore").textContent=ref.related.includes("youtube.com")?"原视频链接（据配文或代码研究）":"对应代码";
+ } else $("sourceMore").removeAttribute("href");
  $("balance").innerHTML=num(x.final)+'<small>USDT　'+signed(x.total,pct)+'</small>';
  $("ledger").innerHTML=facts([
   ["价格盈亏",signed(x.price)],["资金费净额",signed(x.received-x.paid)],
@@ -256,7 +275,7 @@ function detail(d){
   ["中位持有分钟",num(x.median_minutes,1)],["持仓时间占比",pct(x.exposure,1)],
   ["去掉最佳五笔",signed(x.outside_top5)],["可承担单边 bp",signed(x.all_in_budget_bp)]
  ]);
- $("accountNote").textContent="本金 1,000 加价格盈亏及净资金费，再扣佣金与成交差。可承担成本以扣佣金与成交差前的收益除以双边成交额计算。负数表示即便这两项免费仍亏损。";
+ $("accountNote").textContent="本金 1,000 加价格盈亏及净资金费，再扣佣金与成交差。可承担成本以扣佣金与成交差前的收益除以双边成交额计算。负数表示按原有交易数量免去两项成本仍亏损，改变仓位重跑的结果会不同。";
  $("risk").textContent="";
  if(v("scenario")==="standard"){
    $("plotLabel").textContent="每日余额　·　USDT";

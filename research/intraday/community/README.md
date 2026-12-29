@@ -2,7 +2,7 @@
 
 本轮研究还在进行。已经能确定，前次给 BTC、ETH 的成交摩擦留得偏多。普通用户的主动成交佣金有官方费率依据，价差和附加滑点需要分开估算。部分低周转规则在特定年份、特定市场赚到钱。还要检验跨年表现、进入市场的时间，以及别人能不能照着做。
 
-[事前登记与修订](PLAN.md) · [来源与采纳理由](sources/references.csv) · [第一轮日内研究](../README.md) · [日频冻结点](https://github.com/codersusu/ai-trade-lab/tree/9c1f44fc0f92ef8fa174c76b00e8ac259620d24f)
+[29 条规则、出处与实测](tables/strategy_index.csv) · [事前登记与修订](PLAN.md) · [来源与采纳理由](sources/references.csv) · [第一轮日内研究](../README.md) · [日频冻结点](https://github.com/codersusu/ai-trade-lab/tree/9c1f44fc0f92ef8fa174c76b00e8ac259620d24f)
 
 ## 这些规则从哪里来
 
@@ -13,6 +13,18 @@
 - **中文社区和配对交易** 加入 [FMZ 的 Dual Thrust](https://www.fmz.com/strategy/12101)、[R-Breaker](https://www.fmz.com/strategy/23531) 及 [VeighNa 的参数版本](https://github.com/vnpy/vnpy_ctastrategy/blob/19ec06309ca982dbc9c3571fb61effe4463ba461/vnpy_ctastrategy/strategies/dual_thrust_strategy.py)。另查 TradingView 配对交易等 8 个主题，读了 6 页作者说明。用 [bratan2 的双时间窗信号](https://www.tradingview.com/script/ubEBOMfJ-statistical-pairs-trading-indicator/)与两个 GitHub 实现做双腿检验。两条 Reddit BTC/ETH 讨论的存档正文已移除，排除。
 
 以上数字描述检索过程。有限来源不能估计全行业的盈利率。[索引](sources/references.csv)列原帖或出版物、实际检查载体和证据级别。网页 SHA-256 指当时取得并解压后的响应，Reddit 指返回该帖的公开查询页，视频条目指配套网页或代码，GitHub 条目标明文件对象 ID。网页、归档或费率可能在复查时变化。未刊载整篇帖子、视频、脚本或钱包明细。
+
+**五个同市场的例子。** 选同一份 ETHUSDT 数据和 699 天，展示不同来源以及换手频率的差别。每行两种成本都从 1,000 USDT 重新下单。无摩擦列保留资金费。最后一列单独按可核实的版本次日重开至 2026 年 11 月底，时间长短不同。
+
+|来源与本研究的解释|基准笔数|无摩擦累计|每边 5 + 1 bp 累计|基准压力回撤|版本公开后累计|
+|---|---:|---:|---:|---:|---:|
+|[X · 当日 VWAP 带顺势](https://x.com/KoroushAK/status/2102759722160120133)|343|+9.77%|+0.47%|6.74%|+0.21%|
+|[Reddit · 纽约开盘区间突破](https://www.reddit.com/r/algotrading/comments/1j9pxsr/)|251|+3.32%|−3.40%|7.24%|−1.45%|
+|[YouTube 配文 · MACD 回调](https://tradingrush.net/best-bitcoin-trading-strategy-ever-with-proof-tested-100-times/)|934|−3.30%|−21.05%|21.59%|−22.63%|
+|[UT Bot · 跟踪止损](https://quantnomad.com/implementing-ut-bot-strategy-in-python-with-vectorbt/)|4,044|+33.90%|−52.03%|54.94%|无同期观察|
+|[TradingView · 枢轴与 VWAP](https://www.tradingview.com/script/wmJ1ovZQ/)|339|+9.52%|+1.31%|4.59%|+9.24%|
+
+上述例子不能用来比较平台。原作者可能交易不同的市场、方向和时段。所有主账户用相同的下单及风险口径，方便对照。[完整索引](tables/strategy_index.csv)包括全部 58 行、链接、版本日、样本长度、原始全期与近期结果。CSV 中收益与回撤按小数表示，金额与成交额按 USDT 表示。
 
 ## 公开研究怎样影响本轮判断
 
@@ -381,6 +393,7 @@ do
   python3 channel_replay.py history --symbol "$asset"
 done
 python3 uncertainty.py primary extended joint
+python3 strategy_index.py
 python3 old_usdt.py
 python3 pivot_charts.py BTCUSDT ETHUSDT combine
 python3 choice_replay.py history

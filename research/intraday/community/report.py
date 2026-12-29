@@ -34,7 +34,7 @@ RULES = {
     "SQUEEZE": "TradingView · 挤压动量",
     "UT15": "QuantNomad · 跟踪止损",
     "JOEL": "视频改编 · 原始时序",
-    "JOEL_LIVE": "视频改编 · 减少延迟",
+    "JOEL_LIVE": "视频改编 · MACD 延一根",
     "ICHIMOKU": "开源脚本 · 一目均衡",
     "TRIPLE": "视频改编 · 三重趋势",
     "PIVOT_VW": "开源脚本 · 枢轴均价",
@@ -145,13 +145,17 @@ def load_performance(preview):
             if r["benchmark"] == "cash":
                 d = data["late", r["asset"], r["rule"]]
                 d["bands"][r["block"]] = convert(r, "lower upper simultaneous_lower")
+    if (T / "uncertainty_whole.csv").is_file() or not preview:
+        for r in read("uncertainty_whole"):
+            d = data["whole", r["asset"], r["rule"]]
+            d["bands"][r["block"]] = convert(r, "lower upper simultaneous_lower")
     for d in data.values():
         assert len(d["nav"]) == d["n"]
         assert abs(d["nav"][-1] - d["cases"]["standard"][0]) < 0.006
         if not preview:
             assert (
                 {"30", "90"} == set(d["bands"])
-                if d["period"] == "late"
+                if d["period"] in ("late", "whole")
                 else not d["bands"]
             )
             assert set(d["cases"]) == set(CASES) - (
@@ -260,9 +264,28 @@ def latency(preview):
     return dict(bars=early, costs=costs)
 
 
+def provenance():
+    source = {}
+    for r in read("strategy_index"):
+        key = r["asset"] + "_" + r["rule"]
+        assert key not in source and r["title"] == RULES[r["rule"]]
+        assert r["link"].startswith("https://")
+        assert not r["related"] or r["related"].startswith("https://")
+        source[key] = dict(
+            **{
+                k: r[k]
+                for k in ("asof", "pub_start", "idea", "link", "related", "platform")
+            },
+            **convert(r, "pub_days pub_trades pub_total"),
+        )
+    assert len(source) == 58
+    return source
+
+
 def render(preview=False):
     bundle = dict(
         rules=RULES,
+        provenance=provenance(),
         core=CORE,
         metrics=METRICS,
         cases=CASES,

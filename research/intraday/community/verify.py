@@ -1417,6 +1417,60 @@ def pivot_check():
     COUNT["pivot_events"] = sum(map(len, events.values()))
 
 
+def index_crosscheck():
+    data = unique("strategy_index", "asset rule")
+    require(len(data) == 58, "strategy index")
+    links = set()
+    for r in rows("references", "sources"):
+        links.update([r["link"], r["inspected_via"]])
+    for c in ("btc", "eth"):
+        for stem in ("_", "_extra_"):
+            perf = unique(c + stem + "performance", "rule period scenario")
+            for (name, period, scenario), r in perf.items():
+                if (
+                    period != "late"
+                    or scenario != "standard"
+                    or name in {"HOLD", "CLOCK", "EMA20_4H", "ICHI_LONG", "EMA3_LONG"}
+                ):
+                    continue
+                k = (c.upper(), name)
+                a = data[k]
+                require(
+                    a["link"] in links and (not a["related"] or a["related"] in links),
+                    k,
+                )
+                for col in (
+                    "trades",
+                    "total",
+                    "stress",
+                    "turnover",
+                    "cagr",
+                    "fee",
+                    "execution",
+                ):
+                    near(a["late_" + col], r[col], k)
+                near(a["late_ex5"], r["outside_top5"], k)
+                near(a["late_net_funding"], val(r, "received") - val(r, "paid"), k)
+                near(a["late_no_friction"], perf[name, "late", "gross"]["total"], k)
+                for col in ("total", "cagr"):
+                    near(a["whole_" + col], perf[name, "whole", "standard"][col], k)
+                pub = perf.get((name, "published", "standard"))
+                if pub:
+                    require(a["pub_start"] == pub["start"], k)
+                    for col in ("days", "total", "trades"):
+                        near(a["pub_" + col], pub[col], k)
+                else:
+                    require(
+                        not any(
+                            a["pub_" + col]
+                            for col in ("start", "days", "total", "trades")
+                        ),
+                        k,
+                    )
+                COUNT["indexed"] += 1
+    require(COUNT["indexed"] == 58, "rule names")
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -1597,6 +1651,8 @@ def main():
         if include("grid_performance"):
             grid_check()
         standard_groups()
+        if include("strategy_index"):
+            index_crosscheck()
         if include("uncertainty_whole"):
             pivot_check()
         if include("choice_performance"):
