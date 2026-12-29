@@ -1,0 +1,645 @@
+"""Offline reconciliation of public community results with the Python standard library.
+
+No exchange, account credentials, build tool, cache, or research modules are used.
+Checks validate accounting, coverage and published bytes, not market assumptions.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+import csv
+from datetime import date
+import gzip
+import hashlib
+from itertools import groupby
+import math
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parent
+SEAL = ROOT / "checksums.sha256"
+COUNT = Counter()
+STAGE = False
+
+
+def require(ok, where):
+    if not ok:
+        raise ValueError(f"reconciliation failed at {where}")
+
+
+def near(a, b, where, tol=4e-6):
+    require(math.isclose(float(a), float(b), rel_tol=3e-10, abs_tol=tol), (where, a, b))
+
+
+def published():
+    paths = [
+        p
+        for p in ROOT.iterdir()
+        if p.is_file()
+        and p != SEAL
+        and p.suffix
+        in (".md", ".py", ".cpp", ".inc", ".html", ".txt", ".svg", ".in", ".js", ".css")
+    ]
+    for name in ("sources", "tables"):
+        paths.extend(p for p in (ROOT / name).rglob("*") if p.is_file())
+    for p in sorted(paths):
+        require(not p.is_symlink() and p.resolve().is_relative_to(ROOT), p)
+        yield p
+
+
+def hashes(write=False):
+    lines = []
+    for p in published():
+        with p.open("rb") as f:
+            digest = hashlib.file_digest(f, "sha256").hexdigest()
+        lines.append(digest + "  " + p.relative_to(ROOT).as_posix() + "\n")
+    data = "".join(lines)
+    if write:
+        SEAL.write_text(data, encoding="utf-8")
+    else:
+        expected = SEAL.read_text(encoding="utf-8")
+        if data != expected:
+            delta = set(data.splitlines()) ^ set(expected.splitlines())
+            raise ValueError(f"missing, changed or extra files: {sorted(delta)[:8]}")
+    COUNT["files"] = len(lines)
+
+
+def path(label, sub="tables"):
+    a = ROOT / sub / (label + ".csv")
+    b = a.with_suffix(".csv.gz")
+    require(not (a.is_file() and b.is_file()), label)
+    return b if b.is_file() else a
+
+
+def include(label):
+    if path(label).is_file():
+        return True
+    require(STAGE, label)
+    return False
+
+
+def rows(label, sub="tables"):
+    p = path(label, sub)
+    with (gzip.open if p.suffix == ".gz" else open)(
+        p, "rt", encoding="utf-8", newline=""
+    ) as stream:
+        r = csv.DictReader(stream)
+        require(r.fieldnames and len(set(r.fieldnames)) == len(r.fieldnames), p.name)
+        for i, row in enumerate(r, 2):
+            require(None not in row and None not in row.values(), (p.name, i))
+            yield row
+
+
+def val(r, key):
+    x = float(r[key])
+    require(math.isfinite(x), key)
+    return x
+
+
+def num(r, key):
+    x = val(r, key)
+    require(x.is_integer(), key)
+    return int(x)
+
+
+def total(r, names):
+    return math.fsum(val(r, k) for k in names.split())
+
+
+def key(r, cols):
+    return tuple(r[k] for k in cols.split())
+
+
+def unique(label, cols):
+    data = {}
+    for r in rows(label):
+        k = key(r, cols)
+        require(k not in data, (label, k))
+        data[k] = r
+    return data
+
+
+def pnl(r, check_clock=True):
+    end = val(r, "final")
+    n = num(r, "days")
+    if check_clock:
+        require(
+            (date.fromisoformat(r["stop"]) - date.fromisoformat(r["start"])).days == n,
+            r.get("rule"),
+        )
+    require(
+        n > 0 and end > 0 and val(r, "turnover") >= 0 and val(r, "fee") >= 0,
+        r.get("rule"),
+    )
+    near(
+        end,
+        1000 + total(r, "price received") - total(r, "fee execution paid"),
+        "cash",
+        8e-6,
+    )
+    near(end / 1000 - 1, val(r, "total"), "return")
+    if r.get("cagr"):
+        near((end / 1000) ** (365 / n) - 1, val(r, "cagr"), "annual")
+    if "outside_top5" in r:
+        near(end - 1000, total(r, "outside_top5 top5"), "exclude five")
+    if r.get("all_in_budget_bp"):
+        near(
+            (val(r, "price") + val(r, "received") - val(r, "paid"))
+            * 1e4
+            / val(r, "turnover"),
+            val(r, "all_in_budget_bp"),
+            "budget",
+        )
+    if "attempts" in r:
+        near(num(r, "signals"), total(r, "attempts overlap"), "signal count")
+        near(
+            num(r, "attempts"),
+            total(r, "trades stale too_small no_tape no_capacity"),
+            "attempt count",
+        )
+    if "out_stop" in r:
+        near(
+            num(r, "trades"),
+            total(r, "out_time out_indicator out_stop out_target out_end out_gap"),
+            "exits",
+        )
+    COUNT["paths"] += 1
+
+
+def daily(label, data, cols, default=None, only=None):
+    """Daily wealth, trades, drawdowns and stress from the released paths."""
+    seen = set()
+
+    def ident(r):
+        return key(r, cols) + (r.get("scenario", default),)
+
+    for k, stream in groupby(rows(label), key=ident):
+        require(k in data and k not in seen, (label, k))
+        seen.add(k)
+        ref = data[k]
+        p = 1000.0
+        peak = 1000.0
+        draw = stress = 0.0
+        orders = n = 0
+        start = None
+        for r in stream:
+            i = num(r, "step" if "step" in r else "day")
+            if start is None:
+                start = i
+            require(i == start + n, (label, k, i))
+            p = val(r, "nav")
+            require(p > 0, k)
+            peak = max(peak, p)
+            draw = max(draw, 1 - p / peak)
+            stress = max(stress, val(r, "stress"))
+            orders += num(r, "entries")
+            n += 1
+        if "days" in ref:
+            near(n, ref["days"], k)
+        near(orders, ref.get("trades", ref.get("entries")), k)
+        near(p, ref["final"], k)
+        near(draw, ref["drawdown"], k)
+        near(stress, ref.get("stress", ref.get("stress_dd")), k)
+        COUNT["days"] += n
+    if only:
+        expected = {k for k, r in data.items() if only(r)}
+        require(seen == expected, (label, sorted(seen ^ expected)[:3]))
+
+
+def account(label, cols, default="standard", only=None, count=None):
+    """Check all fee scenarios, including explicitly unclosed paths."""
+    data = unique(label + "_performance", cols + " scenario")
+    if count is not None:
+        require(len(data) == count, (label, len(data)))
+    audit = unique(label + "_accounting", cols + " scenario")
+    require(audit.keys() == data.keys(), label)
+    for k, r in data.items():
+        a = audit[k]
+        status = r.get("status", "closed")
+        require(status == a.get("status", "closed"), k)
+        if status != "closed":
+            require(status == "unclosed" and not r["final"], k)
+            COUNT["unclosed"] += 1
+            continue
+        pnl(r)
+        require(
+            num(a, "trades") == num(r, "trades")
+            and num(a, "fills") >= 2 * num(a, "trades"),
+            k,
+        )
+        near(a["settlements"], r["funding_n"], k)
+        for f in "price inventory nav cash trade funding".split():
+            near(a[f + "_error"], 0, (k, f), 1e-6)
+        require(re.fullmatch(r"[a-f0-9]{64}", a["movement_hash"]), k)
+    if only is None:
+
+        def only(r):
+            return r["scenario"] == default and r.get("status", "closed") == "closed"
+
+    daily(label + "_daily", data, cols, default, only)
+    return data
+
+
+def positions(label, performance, cols, period):
+    """Cash from signed contracts, checked against each saved order and ticket.
+
+    One independently simulated round trip per ticket. All partial exits
+    count, including a final exit after the desired close second.
+    """
+    fills = rows(label + "_fills")
+    previous = {}
+    for k, items in groupby(rows(label + "_tickets"), key=lambda r: key(r, cols)):
+        require(k not in previous, (label, k))
+        cash = 1000.0
+        last = -1
+        fees = turn = paid = received = 0.0
+        n = 0
+        for t in items:
+            require(num(t, "order") == n and num(t, "side") in (-1, 1), (label, k, n))
+            near(cash, t["before"], k)
+            side = num(t, "side")
+            size = num(t, "lots")
+            require(0 < size <= num(t, "want") and last < num(t, "entry"), k)
+            near(num(t, "exit") - num(t, "close_request"), t["exit_wait"], k)
+            pos = 0
+            flow = turnover = out_amount = 0.0
+            for j in range(1 + num(t, "parts")):
+                leg = next(fills)
+                require(key(leg, cols) == k and num(leg, "trade") == n, (label, n, j))
+                ts = num(leg, "second")
+                delta = num(leg, "lots")
+                px = val(leg, "price")
+                require(
+                    px > 0 and ts > last and num(leg, "request") <= ts, (k, ts, last)
+                )
+                last = ts
+                if j == 0:
+                    require(
+                        delta == size * side
+                        and num(leg, "why") == 0
+                        and ts == num(t, "entry"),
+                        k,
+                    )
+                    near(px, t["entry_px"], k)
+                else:
+                    require(
+                        num(leg, "why") != 0
+                        and pos * delta < 0
+                        and abs(delta) <= abs(pos),
+                        k,
+                    )
+                    out_amount += abs(delta) * px
+                pos += delta
+                flow -= delta * 0.001 * px
+                turnover += abs(delta) * 0.001 * px
+                COUNT["fills"] += 1
+            require(pos == 0 and last == num(t, "exit"), k)
+            near(out_amount / size, t["exit_px"], k, 2e-6)
+            near(turnover, t["turnover"], k)
+            near(flow, val(t, "gross") - val(t, "cost"), k)
+            cash = (
+                val(t, "before")
+                + flow
+                - val(t, "fee")
+                - val(t, "paid")
+                + val(t, "received")
+            )
+            near(cash, t["after"], (label, k, n))
+            turn += turnover
+            fees += val(t, "fee")
+            paid += val(t, "paid")
+            received += val(t, "received")
+            n += 1
+        previous[k] = n
+        COUNT["tickets"] += n
+        match = performance[k + (period, "standard")]
+        for x, f in (
+            (n, "trades"),
+            (turn, "turnover"),
+            (fees, "fee"),
+            (paid, "paid"),
+            (received, "received"),
+            (cash, "final"),
+        ):
+            near(x, match[f], (k, f), 8e-6)
+    require(next(fills, None) is None, label)
+    expected = {
+        k[:-2]
+        for k, r in performance.items()
+        if k[-2:] == (period, "standard")
+        and r.get("status", "closed") == "closed"
+        and num(r, "trades")
+    }
+    require(expected == set(previous), label)
+
+
+def signed_assets(r):
+    near(
+        r["final"],
+        1000 + total(r, "price receipts") - total(r, "payments friction penalty"),
+        "multi",
+        2e-5,
+    )
+    COUNT["paths"] += 1
+
+
+def old_paths():
+    def index(r):
+        return (r["rule"], r["period"], r["reference"], val(r, "bps"))
+
+    old = {index(r): r for r in rows("price_checks", "../tables")}
+    data = unique("legacy", "rule period floor delay reference bps")
+    matches = 0
+    for r in data.values():
+        signed_assets(r)
+        if (
+            r["floor"] == "original"
+            and num(r, "delay") == 2
+            and val(r, "bps") in (0, 5, 12)
+        ):
+            other = old[index(r)]
+            for k in "final entries drawdown turnover price friction shortfall receipts payments one_min".split():
+                near(r[k], other[k], ("frozen", index(r), k), 8e-6)
+            matches += 1
+    require(len(data) == 4536 and matches == 378, "legacy")
+    audit = unique("legacy_check", "rule period floor delay reference bps")
+    require(len(audit) == 84 and audit.keys() <= data.keys(), "legacy ledger")
+    for a in audit.values():
+        near(a["nav_diff"], 0, "legacy")
+        near(a["stress_diff"], 0, "legacy")
+    COUNT["frozen"] = matches
+
+
+def multiple(label):
+    alts = label == "alts"
+    tags = "rule period" if alts else "asset source rule hold period"
+    data = unique(label + "_performance", tags + " scenario")
+    require(len(data) == (300 if alts else 120), label)
+    for r in data.values():
+        if alts:
+            signed_assets(r)
+        else:
+            near(val(r, "final") / 1000 - 1, val(r, "total"), label)
+            COUNT["paths"] += 1
+    audit = unique(label + "_accounting", tags + " scenario")
+    require(audit.keys() == {k for k in data if k[-1] == "standard"}, label)
+    for r in audit.values():
+        near(r["nav_diff"], 0, label)
+        near(r["stress_diff"], 0, label)
+    daily(
+        label + "_daily", data, tags, "standard", lambda r: r["scenario"] == "standard"
+    )
+    sums = defaultdict(list)
+    for r in rows(label + ("_tickets" if alts else "_trades")):
+        k = key(r, tags + " scenario")
+        require(k in data and num(r, "start") <= num(r, "end"), k)
+        sums[k].append(val(r, "net"))
+    for k, x in sums.items():
+        r = data[k]
+        near(len(x), r["entries" if alts else "trades"], k)
+        near(math.fsum(x), val(r, "final") - 1000, k)
+        near(
+            math.fsum(x) - sum(sorted(x)[-5:]),
+            r["ex_best5" if alts else "outside_top5"],
+            k,
+        )
+        COUNT["tickets"] += len(x)
+
+
+def other_books():
+    for r in rows("carry_accounts"):
+        near(
+            val(r, "cash"),
+            1000
+            + total(r, "gross_spot gross_perp funding")
+            - total(r, "fee_spot fee_perp impact"),
+            "carry",
+        )
+        COUNT["paths"] += 1
+    for label in ("spot", "spot_promo"):
+        for r in rows(label):
+            near(
+                val(r, "cash"), 1000 + val(r, "gross") - total(r, "fees impact"), label
+            )
+            COUNT["paths"] += 1
+    for r in rows("dynamic_accounts"):
+        near(
+            val(r, "cash"),
+            1000 + total(r, "within4 other") - val(r, "remaining_cost"),
+            "dynamic",
+        )
+        COUNT["paths"] += 1
+    for mode in ("history", "field"):
+        if include("pair_" + mode + "_accounts"):
+            for r in rows("pair_" + mode + "_accounts"):
+                near(r["net"], val(r, "gross") - total(r, "fee impact"), mode)
+                near(r["net"], total(r, "end_bn end_bf") - 1000, mode)
+                COUNT["paths"] += 1
+    for market in ("usdc", "bitfinex", "usdt"):
+        label = "closing_" + market + "_accounts"
+        if include(label):
+            for r in rows(label):
+                if r.get("status", "closed") == "closed":
+                    pnl(r, check_clock=False)
+
+
+def venue():
+    data = account("venue", "asset venue rule period", count=4416)
+    positions("venue", data, "asset venue rule", "year")
+    fees = unique("no_print_priced", "asset venue rule charge")
+    require(len(fees) == 378, "charge coverage")
+    for k, r in fees.items():
+        pnl(r)
+        near(val(r, "fee"), val(r, "turnover") * val(r, "charge") / 10000, k)
+        if r["original"] == "True":
+            ref = data[k[:-1] + ("year", "standard")]
+            for f in ("final", "fee", "trades", "turnover", "price", "stress"):
+                near(r[f], ref[f], k)
+    for r in rows("no_print_comparison"):
+        near(r["requested"], total(r, "in_day censored"), "opportunities")
+        near(r["entered"], total(r, "matched exit_missing"), "quotes")
+    for r in rows("venue_depth_signals"):
+        require(
+            num(r, "common")
+            <= num(r, "matched")
+            <= num(r, "entered")
+            <= num(r, "signals"),
+            "depth",
+        )
+        if num(r, "common"):
+            near(
+                val(r, "net_bp"),
+                total(r, "gross_bp funding_bp") - val(r, "fees_bp"),
+                "depth",
+            )
+    for r in rows("exit_delays"):
+        require(
+            num(r, "over_300")
+            <= num(r, "over_60")
+            <= num(r, "waited")
+            <= num(r, "closed"),
+            "delays",
+        )
+    require(sum(num(r, "fills") for r in rows("halt")) == 0, "halted trades")
+
+
+def standard_groups():
+    for coin in ("btc", "eth"):
+        for suffix, size in (("", 23), ("_extra", 11)):
+            for extension, period in (("", "whole"), ("dec_", "december")):
+                label = extension + coin + suffix
+                if include(label + "_performance"):
+                    a = account(label, "rule period")
+                    require(
+                        len([k for k in a if k[-2:] == (period, "standard")]) == size,
+                        label,
+                    )
+                    positions(label, a, "rule", period)
+    for symbol in ("btc", "eth"):
+        label = "cascade_" + symbol
+        if include(label + "_performance"):
+            account(label, "asset source rule hold period")
+    if include("orb_performance"):
+        account("orb", "asset venue window period")
+    if include("promo_performance"):
+        account("promo", "asset rule period", "calendar", count=1760)
+    if include("post_performance"):
+        a = account(
+            "post",
+            "symbol rule period",
+            only=lambda r: r["scenario"] in ("posted", "active"),
+            count=1624,
+        )
+        for k, r in a.items():
+            if k[-1] == "active":
+                continue
+            near(r["submitted"], total(r, "last_stale post_cross rested"), k)
+            near(r["rested"], total(r, "expired first_penetration"), k)
+            near(r["first_penetration"], total(r, "no_capacity trades"), k)
+    if include("level_performance"):
+        account(
+            "level",
+            "symbol rule period",
+            only=lambda r: r["period"] == "late"
+            and r["scenario"] in ("second", "minute", "defer", "wait10", "wait120"),
+            count=324,
+        )
+        for r in rows("level_detection"):
+            near(r["second"], total(r, "lost aligned changed"), "seconds")
+            near(r["minute"], total(r, "minute_only aligned changed"), "minutes")
+    if include("transfer_performance"):
+        account("transfer", "asset venue band horizon", count=180)
+    if include("clock_performance"):
+        data = unique("clock_performance", "asset rule period scenario")
+        audit = unique("clock_accounting", "asset rule period scenario")
+        require(data.keys() == audit.keys(), "clock identities")
+        for k, r in data.items():
+            pnl(r)
+            for x in ("nav_error", "cash_error", "trade_error", "funding_error"):
+                near(audit[k][x], 0, k, 1e-6)
+
+
+def grid_check():
+    data = unique("grid_performance", "asset venue period rule scenario")
+    require(len(data) == 144, "grid coverage")
+    for k, r in data.items():
+        end = 1000 + total(r, "gross funding carry") - total(r, "fees impact")
+        near(r["final"], end, k, 2e-5)
+        require((r["status"] == "closed") == (val(r, "position") == 0), k)
+        if r["status"] == "closed":
+            near(end - 1000, total(r, "paired_net forced_net cross_net"), k)
+        COUNT["grid_paths"] += 1
+    daily(
+        "grid_daily",
+        data,
+        "asset venue period rule",
+        "standard",
+        lambda r: r["scenario"] == "standard",
+    )
+
+
+def source_rules():
+    refs = list(rows("references", "sources"))
+    for link in refs:
+        require(link["link"].startswith("https://"), link["link"])
+        dg = link["digest"]
+        require(re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", dg), link["link"])
+    require(
+        {"X", "Reddit", "GitHub", "YouTube", "TradingView", "FMZ"}
+        <= {r["platform"] for r in refs},
+        "source types",
+    )
+    COUNT["references"] = len(refs)
+    # Headers in public releases should not reveal a participant identifier.
+    forbidden = {
+        "wallet",
+        "wallet_address",
+        "address",
+        "key",
+        "trade_id",
+        "user_id",
+        "participant_id",
+    }
+    for sub in ("tables", "sources"):
+        for p in (ROOT / sub).glob("*.csv*"):
+            with (gzip.open if p.suffix == ".gz" else open)(
+                p, "rt", encoding="utf-8", newline=""
+            ) as stream:
+                names = next(csv.reader(stream))
+                require(
+                    names and not (set(names) & forbidden),
+                    (p.name, set(names) & forbidden),
+                )
+                require(len(set(names)) == len(names), p.name)
+
+
+def queue():
+    count = 0
+    for r in rows("maker_days"):
+        near(r["eligible"], total(r, "posted rejected"), "admission")
+        near(r["posted"], total(r, "blank partial complete"), "rested")
+        near(r["filled"], total(r, "partial complete"), "filled")
+        require(num(r, "chased") <= num(r, "paired") <= num(r, "eligible"), "chased")
+        count += 1
+    require(count == 2840, "queue coverage")
+    COUNT["queue_rows"] = count
+
+
+def main():
+    global STAGE
+    cli = argparse.ArgumentParser(description=__doc__)
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--stage", action="store_true", help="developer check during production"
+    )
+    mode.add_argument(
+        "--seal", action="store_true", help="write new SHA-256 list after all checks"
+    )
+    mode.add_argument("--hash", action="store_true", help="published file hashes only")
+    opt = cli.parse_args()
+    STAGE = opt.stage
+    if not STAGE and not opt.seal:
+        hashes()
+    if not opt.hash:
+        source_rules()
+        old_paths()
+        for label in ("alts", "cascade_alt"):
+            multiple(label)
+        other_books()
+        venue()
+        if include("maker_days"):
+            queue()
+        if include("grid_performance"):
+            grid_check()
+        standard_groups()
+    if opt.seal:
+        hashes(True)
+    print(
+        "STAGING" if STAGE else "OK",
+        " ".join(f"{k}={v}" for k, v in sorted(COUNT.items())),
+    )
+
+
+if __name__ == "__main__":
+    main()
