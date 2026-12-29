@@ -26,6 +26,7 @@ from recipes import W, SOURCE_DATES, area, all_signals
 from uncertainty import inference, weights, logret
 from research import stat
 from venue_data import schedule
+from time_base import trim_minutes
 import tape
 
 WORK = CACHE / "promo"
@@ -33,6 +34,7 @@ SPLIT = (JAN - MAIN).days
 FIELDS = ("performance", "accounting", "daily", "regimes", "oi")
 CODE = (
     "promo_model.py",
+    "time_base.py",
     "promo_replay.py",
     "promo_data.py",
     "account.cpp",
@@ -142,7 +144,7 @@ def single(c, stop=D1):
         ("all", MAIN, history),
     ]:
         k = (origin - FIRST).days * 1440
-        grid = y[k:]
+        grid = trim_minutes(y, k)
         seconds = m.seconds[k * 60 :]
         n = (stop - origin).days
         cases = scenarios(origin, n)
