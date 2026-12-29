@@ -686,6 +686,150 @@ def historical_fees():
     require(len(seen) == len(ref) * len(rates), "fee paths")
 
 
+def observed():
+    cols = "symbol rule scenario"
+    data = unique("observed_performance", cols)
+    require(len(data) == 352, "observed accounts")
+    ny = unique("observed_ny", "symbol stream slot")
+    require(len(ny) == 198, "opening slots")
+    signals = unique("observed_signals", "symbol rule stream decision")
+    by = Counter()
+    for k, r in signals.items():
+        by[k[:3]] += 1
+        require(num(r, "decision") <= num(r, "known") <= num(r, "decision") + 30000, k)
+        if r["stream"] == "early":
+            require(num(r, "decision") + 500 == num(r, "known"), k)
+        if r["rule"] == "NY_ORB":
+            num1 = ny[k[0], k[2], "0"]
+            top = val(num1, "high")
+            slot = (num(r, "decision") - num(num1, "end")) // 900000
+            p = ny[k[0], k[2], str(slot)]
+            require(1 <= slot <= 8 and num(p, "end") == num(r, "decision"), k)
+            require(val(p, "open") <= top < val(p, "close") and num(r, "side") == 1, k)
+            near(num1["low"], r["stop"], k)
+    rates = defaultdict(list)
+    for r in rows("observed_rates"):
+        rates[r["symbol"]].append((num(r, "time"), val(r, "rate") * val(r, "mark")))
+    fsize = Counter()
+    fills = defaultdict(list)
+    for r in rows("observed_fills"):
+        k = key(r, cols)
+        fills[k + (num(r, "trade"),)].append(r)
+        fsize[k] += 1
+    totals = defaultdict(Counter)
+    end = {}
+    for r in rows("observed_trades"):
+        k = key(r, cols)
+        a = data[k]
+        env = (k[0], k[1], a["stream"], r["decision"])
+        sig = signals[env]
+        index = num(r, "trade")
+        require(index == totals[k]["trades"], k)
+        old, prior = end.get(k, (1000.0, 0))
+        near(r["before"], old, k)
+        require(num(r, "decision") >= prior, k)
+        transit = num(a, "route")
+        require(
+            num(r, "known") == num(sig, "known") and num(r, "side") == num(sig, "side"),
+            k,
+        )
+        require(
+            num(r, "send")
+            == max(num(r, "known"), num(r, "decision") + num(a, "minimum_delay")),
+            k,
+        )
+        require(num(r, "entry") == num(r, "send") + transit, k)
+        require(num(r, "received") >= num(r, "trigger") >= num(r, "entry"), k)
+        require(
+            num(r, "requested")
+            == max(num(r, "received"), num(r, "entry") + transit) + transit,
+            k,
+        )
+        step = val(a, "step")
+        position = 0
+        cash = old
+        flow = fee = friction = funding = 0.0
+        row = fills.pop(k + (index,))
+        require(len(row) >= 2, k)
+        previous = 0
+        for i, x in enumerate(row):
+            t = num(x, "time")
+            require(t > previous and 0 <= t - num(x, "quote_time") <= 2000, k)
+            units = num(x, "units")
+            if i == 0:
+                require(t == num(r, "entry") and units == num(r, "units"), k)
+                require(abs(units) <= num(r, "want") and abs(units) > 0, k)
+                near(x["paid"], r["entry_px"], k)
+            else:
+                require(
+                    t >= num(r, "requested")
+                    and position * units < 0
+                    and abs(units) <= abs(position),
+                    k,
+                )
+            charge = (
+                -position
+                * step
+                * math.fsum(px for ms, px in rates[k[0]] if previous < ms <= t)
+            )
+            funding += charge
+            raw = val(x, "price")
+            paid = raw * (1 + math.copysign(val(a, "slip") / 10000, units))
+            near(x["paid"], paid, k)
+            amount = units * step
+            near(x["turnover"], abs(amount * paid), k)
+            near(x["fee"], abs(amount * paid) * 0.0005, k)
+            near(x["execution"], amount * (paid - raw), k)
+            near(x["raw"], -raw * amount, k)
+            fee += val(x, "fee")
+            friction += amount * (paid - raw)
+            flow -= raw * amount
+            cash += charge - amount * paid - val(x, "fee")
+            position += units
+            previous = t
+        require(position == 0 and previous == num(r, "exit"), k)
+        near(r["after"], cash, k)
+        for col, val0 in (
+            ("gross", flow),
+            ("funding", funding),
+            ("fee", fee),
+            ("execution", friction),
+        ):
+            near(r[col], val0, k)
+            totals[k][col] += val0
+        end[k] = (cash, previous + transit)
+        totals[k]["trades"] += 1
+    for k, r in data.items():
+        require(
+            num(r, "fills") == fsize[k] and num(r, "trades") == totals[k]["trades"], k
+        )
+        require(num(r, "signals") == by[(k[0], k[1], r["stream"])], k)
+        near(r["signals"], total(r, "official synthetic"), k)
+        near(r["signals"], total(r, "same_signal extra"), k)
+        near(data[k[0], k[1], "standard"]["signals"], total(r, "same_signal lost"), k)
+        for col in ("gross", "funding", "fee", "execution"):
+            near(r[col], totals[k][col], k)
+        if r["status"] == "closed":
+            near(
+                r["signals"],
+                total(r, "blocked under_min invalid no_book too_thin trades"),
+                k,
+            )
+            near(r["final"], end.get(k, (1000.0, 0))[0], k)
+            near(r["net"], val(r, "final") - 1000.0, k)
+        else:
+            require(r["status"] == "unclosed" and not r["final"], k)
+            remaining = fills.pop(k + (num(r, "trades"),))
+            require(
+                sum(num(row, "units") for row in remaining) == num(r, "residual") != 0,
+                k,
+            )
+            COUNT["unclosed"] += 1
+    require(not fills, "observed orphan")
+    COUNT["paths"] += len(data)
+    COUNT["tickets"] += sum(r["trades"] for r in totals.values())
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -835,6 +979,8 @@ def main():
         if include("grid_performance"):
             grid_check()
         standard_groups()
+        if include("observed_performance"):
+            observed()
         if include("discount_usdt"):
             historical_fees()
         if include("touch_performance"):
