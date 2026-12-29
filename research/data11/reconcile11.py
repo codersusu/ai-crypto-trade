@@ -198,3 +198,15 @@ def witnesses(m,idx,out):
     put('resolutions.csv.gz',z,SRC)
     assert len(set(ids))==len(ids)
     np.savez_compressed(IN/'alternate.npz',id=np.array(ids,dtype='i'),data=np.array(values,dtype='d'))
+
+def refresh():
+    # Recheck the sparse sensitivity input after optional, non-retained raw files
+    # of historical trades have been streamed. The frozen primary panel is read only.
+    from intraday11 import Hours
+    m=Day()
+    h=Hours(m)
+    x=np.stack([getattr(h,k) for k in ORDER],axis=-1)
+    witnesses(m,index(m),x)
+    for k,f in enumerate(ORDER):
+        np.testing.assert_array_equal(x[:,:,k],getattr(h,f))
+if __name__=='__main__' and '--refresh' in sys.argv:refresh()

@@ -4,7 +4,7 @@ from math import fsum
 
 def check(m,s,h):
     rng=np.random.default_rng(SEED)
-    counts=0;events=0
+    counts=0;events=0;covered=set()
     sym=set()
     a=list(zip(*np.nonzero(s.events['early'][m.start-2:])))
     tasks=[(d+m.start-2,j) for d,j in a]
@@ -22,6 +22,7 @@ def check(m,s,h):
         assert abs(score-s.flow[d,j])<1.e-12
         if s.events['early'][d,j]:
             events+=1
+            if d<m.t-2:covered.add((int(d),int(j)))
             universe=np.flatnonzero(s.tiers['outside'][d])
             signals=[]
             for k in universe:
@@ -55,7 +56,8 @@ def check(m,s,h):
         ids=np.flatnonzero(m.roots==root)
         n+=int(len(ids)>1)
         if len(ids)>1:assert (m.valid[:,ids].sum(1)<=1).all()
-    return dict(prior_liquidity=int(m.valid.sum()),checked=int(counts),main=int(events),unique=len(sym),settlements=int(observed.sum()),
+    assert len(covered)==int(s.events['early'][m.start-2:m.t-2].sum())
+    return dict(prior_liquidity=int(m.valid.sum()),checked=int(counts),main=len(covered),all_checks=int(events),unique=len(sym),settlements=int(observed.sum()),
                 estimates=int((observed&(x.estimate>0)).sum()),outside=int(discrepancy.sum()),
                 mark_missing=int((observed&~np.isfinite(a)).sum()),aliases=n)
 def main():
@@ -63,4 +65,12 @@ def main():
     result=check(m,s,h)
     print(result)
     record('calendar_check.json',result)
+    assert m.date[0]==pd.Timestamp('2019-01-01')
+    active=m.valid
+    ix=np.flatnonzero(active.any(0))
+    catalog=pd.DataFrame(dict(id=ix,symbol=m.symbols[ix],root=m.roots[ix],
+        first=m.date[active[:,ix].argmax(0)],last=m.date[m.t-1-active[::-1,ix].argmax(0)],
+        rows=active[:,ix].sum(0),minimum=m.rule[ix,0],step=m.rule[ix,1],max_quantity=m.rule[ix,2],
+        outside_days=s.tiers['outside'][m.start-2:m.t-2,ix].sum(0)))
+    put('contracts.csv',catalog)
 if __name__=='__main__':main()
