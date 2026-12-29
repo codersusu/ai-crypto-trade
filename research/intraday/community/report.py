@@ -1,0 +1,262 @@
+"""Build the offline Chinese comparison from released aggregates only."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import gzip
+import json
+import math
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+T = ROOT / "tables"
+RULES = {
+    "OPEN_PUSH": "X · 日开突破",
+    "OPEN_RETEST": "X · 日开回测",
+    "RECLAIM": "X · 低位收回",
+    "VALUE": "X · 价值区改编",
+    "SPIKE": "X · 量价反转",
+    "VW_TREND": "X · 均价顺势",
+    "VW_FADE": "X · 均价回归",
+    "EMA3": "Reddit · 三小时趋势",
+    "HA1": "Reddit · 一分钟合成蜡烛",
+    "HA5": "Reddit · 五分钟合成蜡烛",
+    "NY_ORB": "Reddit · 纽约突破",
+    "MACD15": "视频配文 · MACD",
+    "MACD30": "视频配文 · MACD 多头",
+    "ST30": "视频配文 · 超级趋势",
+    "STM15": "视频配文 · 两项确认",
+    "RAY_BB": "作者文章 · 布林反转",
+    "RSI2": "Jesse · 短期 RSI",
+    "SCALP": "Freqtrade · 超短线",
+    "BB60": "开源笔记本 · 一小时回归",
+    "SQUEEZE": "TradingView · 挤压动量",
+    "UT15": "QuantNomad · 跟踪止损",
+    "JOEL": "视频改编 · 原始时序",
+    "JOEL_LIVE": "视频改编 · 减少延迟",
+    "ICHIMOKU": "开源脚本 · 一目均衡",
+    "TRIPLE": "视频改编 · 三重趋势",
+    "PIVOT_VW": "开源脚本 · 枢轴均价",
+    "CORAL": "视频改编 · Coral",
+    "PRO_STOCH": "视频改编 · 随机指标",
+    "EMP_HA": "TradingView · 趋势回调",
+}
+CORE = list(RULES)[:21]
+CASES = {
+    "standard": "5 + 1 bp　｜　等 2 秒",
+    "gross": "0 + 0 bp　｜　保留资金费",
+    "hurdle2": "2 + 0 bp　｜　纯成本门槛",
+    "low_fee": "4.5 + 0 bp　｜　折扣情景",
+    "old": "4 + 1 bp　｜　历史费率假设",
+    "fee_only": "5 + 0 bp　｜　只计佣金",
+    "stress": "5 + 7 bp　｜　成本加压",
+    "wait10": "5 + 1 bp　｜　等 10 秒",
+    "wait120": "5 + 1 bp　｜　等 120 秒",
+    "worst_print": "5 + 1 bp　｜　秒内不利价",
+    "no_size_limit": "5 + 1 bp　｜　去单秒上限",
+}
+PERIODS = {
+    "late": "2025 年 1 月至 2026 年 11 月",
+    "validation": "2024 年",
+    "early": "2021 至 2023 年",
+    "whole": "2021 年 1 月至 2026 年 11 月",
+    "december": "2026 年 12 月 1 至 27 日",
+}
+METRICS = "final total cagr drawdown stress trades win price paid received fee execution outside_top5 all_in_budget_bp median_minutes signals exposure turnover".split()
+
+
+def read(name):
+    f = T / f"{name}.csv"
+    if not f.exists():
+        f = f.with_suffix(".csv.gz")
+    with (gzip.open if f.suffix == ".gz" else open)(
+        f, "rt", encoding="utf-8", newline=""
+    ) as stream:
+        yield from csv.DictReader(stream)
+
+
+def numeric(value):
+    if not value:
+        return None
+    x = float(value)
+    assert math.isfinite(x)
+    return int(x) if x.is_integer() else round(x, 8)
+
+
+def convert(r, fields):
+    return {f: numeric(r[f]) for f in fields.split()}
+
+
+def load_performance(preview):
+    data = {}
+
+    def add(title, k, p, rule, r, scenario):
+        if rule not in RULES or p not in PERIODS or scenario not in CASES:
+            return
+        assert math.isclose(
+            1000 * (1 + float(r["total"])), float(r["final"]), abs_tol=1.0e-6
+        )
+        name = (p, k, rule)
+        if name not in data:
+            data[name] = dict(
+                asset=k,
+                period=p,
+                rule=rule,
+                start=r["start"],
+                stop=r["stop"],
+                n=int(r["days"]),
+                cases={},
+                nav=[],
+                bands={},
+            )
+        node = data[name]
+        assert node["start"] == r["start"] and scenario not in node["cases"], (
+            title,
+            name,
+            scenario,
+        )
+        node["cases"][scenario] = [numeric(r[field]) for field in METRICS]
+
+    for k in ("btc", "eth"):
+        for stem in ("", "extra_"):
+            for prefix in ("", "dec_"):
+                name = prefix + k + "_" + stem
+                if preview and not (T / (name + "performance.csv.gz")).exists():
+                    continue
+                for r in read(name + "performance"):
+                    add(name, k.upper(), r["period"], r["rule"], r, r["scenario"])
+                for r in read(name + "daily"):
+                    j = (r["period"], k.upper(), r["rule"])
+                    if j in data:
+                        data[j]["nav"].append(round(float(r["nav"]), 2))
+    if (T / "old_usdt.csv.gz").is_file() or not preview:
+        for r in read("old_usdt"):
+            add("old", r["symbol"][:3], r["period"], r["rule"], r, "old")
+    if (T / "uncertainty_extended.csv").is_file() or not preview:
+        for r in read("uncertainty_extended"):
+            if r["benchmark"] == "cash":
+                d = data["late", r["asset"], r["rule"]]
+                d["bands"][r["block"]] = convert(r, "lower upper simultaneous_lower")
+    for d in data.values():
+        assert len(d["nav"]) == d["n"]
+        assert abs(d["nav"][-1] - d["cases"]["standard"][0]) < 0.006
+        if not preview:
+            assert (
+                {"30", "90"} == set(d["bands"])
+                if d["period"] == "late"
+                else not d["bands"]
+            )
+            assert set(d["cases"]) == set(CASES) - (
+                {"old"} if d["period"] == "december" else set()
+            )
+    if not preview:
+        assert len(data) == len(RULES) * 2 * len(PERIODS)
+    return list(data.values())
+
+
+def venue():
+    by = {}
+    for r in read("venue_snapshot"):
+        if r["rule"] not in CORE:
+            continue
+        x = convert(r, "trades final total stress excluding_best5 h1 h2")
+        by[r["asset"], r["rule"], r["venue"]] = dict(
+            asset=r["asset"], rule=r["rule"], venue=r["venue"], matrix={}, **x
+        )
+    for r in read("no_print_priced"):
+        x = by[r["asset"], r["rule"], r["venue"]]
+        x["matrix"][r["charge"]] = numeric(r["total"])
+        if r["original"] == "True":
+            assert x["total"] == numeric(r["total"])
+    assert len(by) == 126 and all(
+        set(x["matrix"]) == {"0", "4", "5"} for x in by.values()
+    )
+    return list(by.values())
+
+
+def maker():
+    fields = "reject_pct complete_rate paired_rate saved_bp saved_miss_bp move_fill_bp move_miss_bp"
+    return [
+        dict(
+            group=r["group"],
+            model=r["model"],
+            amount=r["amount"],
+            depth=r["depth"],
+            **convert(r, fields),
+        )
+        for r in read("maker")
+    ]
+
+
+def other():
+    fields = "positive median max final_median"
+    return [
+        dict(
+            floor=r["floor"],
+            delay=r["delay"],
+            reference=r["reference"],
+            bps=r["bps"],
+            **convert(r, fields),
+        )
+        for r in read("legacy_groups")
+        if r["period"] == "late"
+    ]
+
+
+def observed(preview):
+    filename = "public_role_costs"
+    if preview and not (T / f"{filename}.csv").exists():
+        return []
+    out = []
+    for r in read(filename):
+        if r["period"] == "pooled" and r["sample"] == "intraday":
+            fields = "observations unique realized_positive positive_before_fee fee_p50 fee_ex_builder_p50 liquidated"
+            out.append(
+                dict(
+                    asset=r["asset"],
+                    role=r["role"],
+                    size=r["size"],
+                    **convert(r, fields),
+                )
+            )
+    assert not any(t["observations"] < 20 for t in out)
+    return out
+
+
+def render(preview=False):
+    bundle = dict(
+        rules=RULES,
+        core=CORE,
+        metrics=METRICS,
+        cases=CASES,
+        periods=PERIODS,
+        accounts=load_performance(preview),
+        venues=venue(),
+        queues=maker(),
+        observed=observed(preview),
+        legacy=other(),
+        preview=preview,
+    )
+    content = json.dumps(
+        bundle, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    ).replace("<", r"\u003c")
+    markup = (ROOT / "viewer.html.in").read_text(encoding="utf-8")
+    assert markup.count("@@RESULTS@@") == 1
+    return markup.replace("@@RESULTS@@", content)
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--check", action="store_true")
+    cli.add_argument("--preview", action="store_true")
+    args = cli.parse_args()
+    base = ROOT / "cache" / "preview" if args.preview else T
+    base.mkdir(exist_ok=True, parents=True)
+    file = base / "report.html"
+    output = render(args.preview)
+    if args.check:
+        assert file.read_text(encoding="utf-8") == output
+    else:
+        file.write_text(output, encoding="utf-8")
+    print(file.name, len(output.encode()))
