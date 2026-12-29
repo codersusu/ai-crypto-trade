@@ -292,8 +292,8 @@ def event_stats(m,frame,tag,style,summaries,comparisons,uncertainty):
         item=dict(method=tag,style=style,period=period,alerts=len(window),observed=len(obs),traded=len(tr),
               censored=len(window)-len(obs),symbols=obs.symbol.nunique(),days=obs.d.nunique(),
               hit=int(obs.hot.sum()),false_positive=int((obs.hot==0).sum()),joint_n=int(obs.joint.sum()),
-              one_n=int(obs.one.sum()),jump_n=int(obs.jump.sum()),lead_h=obs.lead.median(),
-              price_win=(tr.price>0).mean(),median_price=tr.price.median(),loss_on_miss=tr.loc[tr.hot==0,'price'].mean(),
+              one_n=int(obs.one.sum()),jump_n=int(obs.jump.sum()),lead_h=obs.lead.median() if obs.lead.notna().any() else np.nan,
+              price_win=(tr.price>0).mean(),median_price=tr.price.median() if tr.price.notna().any() else np.nan,loss_on_miss=tr.loc[tr.hot==0,'price'].mean(),
               after_hit=tr.loc[tr.hot==1,'price'].mean(),missing=int(tr.unavailable.sum()),
               gone=int(tr.delist.sum()),blocked=int(tr.unresolved.sum()))
         for metric in signed+covars:
