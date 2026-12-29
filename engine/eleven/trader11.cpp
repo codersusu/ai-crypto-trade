@@ -22,7 +22,7 @@ struct Position {
  double before=0, receive=0, flow=0, fee=0, traded=0, pre=0;
  double val=0, assetFund=0, assetFee=0, ln=0, sn=0;
  int budgetDay=-1;
- bool changed=false, retry=false, touched=false;
+ bool changed=false, retry=false, touched=false, retryCore=false, pending=false, cycle=false;
 };
 extern "C" int run11(const int* adr,const double* day,const double* bars,const double* rules,
  const int* core,const double* wc,int kc,const int* book,const double* ws,int kb,const int* calendar,
@@ -90,7 +90,7 @@ extern "C" int run11(const int* adr,const double* day,const double* bars,const d
        cash+=val-fee;z[DAMAGE]+=fee;z[FORCED]++;
        b.val-=fee;b.assetFee+=fee;
        if(before>0){z[LC]+=fee;b.ln-=fee;}else{z[SC]+=fee;b.sn-=fee;}
-       b.units=0.;b.retry=false;
+       b.units=0.;b.retry=b.retryCore=b.pending=false;
        emit(24*d,j,before,-before,b.prior,fee,2,-before,b.prior);
      }
    }
@@ -142,7 +142,7 @@ extern "C" int run11(const int* adr,const double* day,const double* bars,const d
      const double initialCash=cash;
      auto price=[&](int j){
        auto& b=p[j];
-       bool legacy=daily||((h==1||h==2)&&(b.anchor||b.newAnchor));
+       bool legacy=daily||((h==1||h==2)&&b.cycle);
        return legacy?info(j,OPEN):b.pre;
      };
      auto beforeValue=[&](bool start){
@@ -205,8 +205,14 @@ extern "C" int run11(const int* adr,const double* day,const double* bars,const d
          }
        }
      }
+     // Track an unfinished daily exit after its target leaves the anchor list.
+     // A change in the intraday sleeve cannot make the daily residual disappear.
+     if(h==1)for(int j:active){
+       auto& b=p[j];b.cycle=bool(b.anchor||b.newAnchor||b.retryCore);
+       b.retryCore=false;
+     }
      auto involved=[&](const Position& b){
-       return daily?(h==1||h==2):((h==1||h==2)&&(b.anchor||b.newAnchor))||b.changed||b.retry;
+       return daily?(h==1||h==2):((h==1||h==2)&&b.cycle)||b.changed||b.retry||b.pending;
      };
      auto wanted=[&](int j){auto& b=p[j];return (h==1?b.newAnchor:b.anchor)+b.sleeve;};
      bool canTrade=!(outage && (d==outage || d==outage+1 || d==outage+2));
@@ -260,7 +266,7 @@ extern "C" int run11(const int* adr,const double* day,const double* bars,const d
          if(!involved(b))continue;
          double w=wanted(j);
          bool cut=b.units!=0.&&(w-b.units)*b.units<0;
-         if(!cut && !(h==1&&(daily||b.anchor||b.newAnchor)) && !b.retry)sum+=fabs(w-b.units)*ref;
+         if(!cut && !(h==1&&(daily||b.cycle)) && !b.retry)sum+=fabs(w-b.units)*ref;
        }
        const double scale=min(1.,max(0.,equity-gross)/max(1.e-9,sum)/(1.+.0036*mult+.021));
        for(int j:active){
@@ -268,18 +274,29 @@ extern "C" int run11(const int* adr,const double* day,const double* bars,const d
          if(!involved(b))continue;
          const double w=wanted(j),v=b.units,ref=price(j);
          const bool cut=v!=0.&&(w-v)*v<0;
-         const bool scheduled=daily||((h==1||h==2)&&(b.anchor||b.newAnchor));
+         const bool scheduled=daily||((h==1||h==2)&&b.cycle);
+         b.pending=false;
          if(cut && (!scheduled||h==1)){
             double goal=w*v<=0?0.:w;
             attempt(j,goal-v,true,goal,1.);
             if(fabs(b.units-goal)>qty(j,1)*.99999){
                z[STUCK]++;z[b.units>0?STUCK_LONG:STUCK_SHORT]++;
                z[RESIDUAL]+=fabs(b.units-goal)*ref;
-               if(!scheduled||b.changed)b.retry=true;
-            }else b.retry=false;
+               if(!daily){
+                  if(!scheduled||b.changed||b.retry)b.retry=true;
+                  else b.retryCore=true;
+               }
+            }else {
+               b.retry=false;
+               // A sign flip always closes first. Opening cannot share that fill.
+               if(!daily && v*w<0 && !b.units)b.pending=true;
+            }
          }else if(!cut&&(!scheduled||h==2)){
             if(!b.retry)attempt(j,w-v,false,w,scale);
             b.retry=false;
+         }else if(!daily&&scheduled&&h==2&&cut&&b.changed){
+            // The late signal missed the only daily reduction. Revisit next hour.
+            b.retry=true;
          }
        }
      }
@@ -347,7 +364,7 @@ extern "C" int run11(const int* adr,const double* day,const double* bars,const d
      if(h==23){z[NAV]=value;z[GROSS]=gross;}
      active.erase(remove_if(active.begin(),active.end(),[&](int j){
        auto& b=p[j];
-       return !(b.units||b.anchor||b.newAnchor||b.weight||b.sleeve||b.retry);
+       return !(b.units||b.anchor||b.newAnchor||b.weight||b.sleeve||b.retry||b.pending);
      }),active.end());
    }
    double change=z[NAV]/priorNAV-1.,factor=(change==0?1.:log1p(change)/change)/priorNAV;

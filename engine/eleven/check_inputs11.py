@@ -36,6 +36,9 @@ def check(m,s,h):
     # Compute old listing calendar and all-day joins entirely without K-line consumption beyond each hour.
     assert not (m.valid & ~np.isfinite(m.open)).any()
     assert (m.pay.rate.shape==m.pay.interval.shape)
+    # Reconstruct the lagged daily participation limit from the underlying history.
+    liquidity=lag(np.nan_to_num(np.minimum(history(m.quote,30,'median',15),m.quote)),1,0.)
+    np.testing.assert_array_equal(liquidity[m.valid],m.adv[m.valid])
     x=m.pay
     times=x.day.astype('i8')*24+x.hour
     order=np.lexsort((times,x.asset))
@@ -52,7 +55,7 @@ def check(m,s,h):
         ids=np.flatnonzero(m.roots==root)
         n+=int(len(ids)>1)
         if len(ids)>1:assert (m.valid[:,ids].sum(1)<=1).all()
-    return dict(checked=int(counts),main=int(events),unique=len(sym),settlements=int(observed.sum()),
+    return dict(prior_liquidity=int(m.valid.sum()),checked=int(counts),main=int(events),unique=len(sym),settlements=int(observed.sum()),
                 estimates=int((observed&(x.estimate>0)).sum()),outside=int(discrepancy.sum()),
                 mark_missing=int((observed&~np.isfinite(a)).sum()),aliases=n)
 def main():

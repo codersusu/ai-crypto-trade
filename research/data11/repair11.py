@@ -29,9 +29,15 @@ def query(obj):
 def needs():
     unresolved=read(SRC/'hour_flags.csv.gz',na_filter=False)
     direct=[]
+    m=Day()
+    where={j:i for i,j in enumerate(m.symbols)}
     for r in unresolved.itertuples(index=False):
         for k,mask in zip(types,[r.trade,r.mark|r.limits]):
-            if mask:
+            if not mask:continue
+            d,j=m.date.get_loc(r.date),where[r.symbol]
+            valid=m.valid[:,j]
+            internal=d>0 and d+1<len(valid) and valid[d-1] and valid[d+1]
+            if internal or r.prev_eligible:
                 direct.append((r.symbol.rstrip('@'),r.date,k))
     return sorted(set(direct))
 
@@ -41,7 +47,7 @@ def run():
     print('gaps',len(tasks),flush=True)
     if '--fill' not in sys.argv:return
     got=[];missing=[]
-    if (SRC/'repairs.csv.gz').exists():got=read(SRC/'repairs.csv.gz').to_dict('records')
+    if (SRC/'repairs.csv.gz').exists():got=read(SRC/'repairs.csv.gz',na_filter=False).to_dict('records')
     already={(r['symbol'],r['date'],r['kind']) for r in got}
     with ThreadPoolExecutor(4) as executor:
         for i,(job,r) in enumerate(executor.map(query,[t for t in tasks if t not in already])):

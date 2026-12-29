@@ -100,7 +100,7 @@ def panel(m):
     rep=pd.DataFrame(records,columns=['symbol','kind','month','bars','invalid','partial','dup','assigned'])
     print(rep.groupby('kind').sum(numeric_only=True))
     put('bar_counts.csv.gz',rep,SRC)
-    # Reuse signed API responses for contracts missing historical monthly mark archives.
+    # Reuse previously hashed API responses for contracts missing historical monthly mark archives.
     alt=read(ROOT/'research/data9/new_sources.csv',na_filter=False).set_index('sha256')
     missing=sources[(sources.kind==types[1])&(sources.status!='ok')].symbol.unique()
     prior=[]
@@ -115,6 +115,9 @@ def panel(m):
             n=scatter(m,idx[symbol],out,t,x,False,True)
             prior.append(dict(symbol=symbol,url=url,sha256=digest,valid=len(t),addressed=n))
     if prior:put('prior_marks.csv',prior,SRC)
+    if (SRC/'witness_sources.csv.gz').exists():
+        from reconcile11 import witnesses
+        witnesses(m,idx,out)
     # Published post-audit bounds, including venues where the archive is minute-sampled.
     env=np.load(CACHE/'envelope.npz')
     ix=m.addr.ravel()[env['cells']]
@@ -122,7 +125,7 @@ def panel(m):
     out[ix,:,4]=np.fmin(out[ix,:,4],env['low'])
     out[ix,:,5]=np.fmax(out[ix,:,5],env['high'])
     if (SRC/'repairs.csv.gz').exists():
-        for v in read(SRC/'repairs.csv.gz').itertuples(index=False):
+        for v in read(SRC/'repairs.csv.gz',na_filter=False).itertuples(index=False):
             body=(CACHE/'repairs'/v.file).read_bytes()
             assert hashlib.sha256(body).hexdigest()==v.sha256
             a=parse(body,'json' if v.file.endswith('.json') else 'zip')

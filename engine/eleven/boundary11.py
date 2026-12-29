@@ -79,5 +79,36 @@ def main():
     g.core['C'][1][2]=.05
     z=g.run(c,trace=True)
     np.testing.assert_allclose(z.trades[:,X.index('change')],[35.,-35.])
+    # A fully closed anchor must not orphan the balance after a partial fill.
+    c,g,h=setup()
+    g.books['test'].long.fill(-1)
+    c=Case('test','test',weight=.80)
+    g.core['C'][0][2]=0
+    g.core['C'][1][2]=.05
+    g.bars[g.m.addr[3,0],1,H.index('capacity')]=1.e5
+    z=g.run(c,trace=True)
+    np.testing.assert_array_equal(z.trades[:,0],[h+2,h+25,h+49])
+    np.testing.assert_allclose(z.trades[:,X.index('change')],[40.,-10.,-30.])
+    # Opposite target on an adjacent bar can only be opened one hour after the close.
+    c,g,h=setup()
+    g.books['test'].short[1:4,0]=0
+    z=g.run(c,trace=True)
+    np.testing.assert_array_equal(z.trades[:,0],[h+1,h+2,h+3,h+5])
+    np.testing.assert_array_equal(np.sign(z.trades[:,X.index('change')]),[1,-1,-1,1])
+    # A partial exit delays a reversal for another hour.
+    g.bars[a,2,H.index('capacity')]=2.e5
+    z=g.run(c,trace=True)
+    np.testing.assert_array_equal(z.trades[:,0],[h+1,h+2,h+3,h+4,h+5])
+    np.testing.assert_array_equal(np.sign(z.trades[:,X.index('change')]),[1,-1,-1,-1,1])
+    # An intraday signal can arrive precisely when an old anchor leaves.
+    c,g,h=setup()
+    g.books['test'].long.fill(-1)
+    g.books['test'].long[24:27,0]=0
+    c=Case('test','test',weight=.8)
+    g.core['C'][0][2]=0
+    g.core['C'][1][2]=-.05
+    z=g.run(c,trace=True)
+    np.testing.assert_array_equal(z.trades[:,0],[h+2,h+25,h+26,h+28])
+    np.testing.assert_array_equal(np.sign(z.trades[:,X.index('change')]),[-1,1,1,-1])
     print('Timing, receipts, capacity, missing bars, margin, forced close and shared budget passed.')
 if __name__=='__main__':main()
