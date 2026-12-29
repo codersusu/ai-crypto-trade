@@ -12,6 +12,7 @@ from archive import CACHE
 from panel import CAL, D, OPEN, VWAP, VOLUME, MO, calendar, panel
 from signals import HORIZONS, LATE, ML_START
 from evaluate import write_csv
+from notices import eligible, exchange_times
 
 
 def legs(sig, hold, offset=2, lag=0):
@@ -19,6 +20,7 @@ def legs(sig, hold, offset=2, lag=0):
     m = panel("minute").reshape(-1, 4)
     fund = panel("fund")
     mark = panel("mark")
+    sig = eligible(sig, hold)
     slots, j = np.nonzero(sig)
     t = slots * 15 + offset + lag
     keep = t + hold < D * 1440
@@ -32,7 +34,7 @@ def legs(sig, hold, offset=2, lag=0):
     p0 = m[i, OPEN]
     p1 = m[end, OPEN]
     in0 = (p0 > 0) & (m[i, VOLUME] > 0)
-    out0 = (p1 > 0) & (m[end, VOLUME] > 0)
+    out0 = (p1 > 0) & (m[end, VOLUME] > 0) & (t + hold < exchange_times(z)[row, 1])
     a = side * np.maximum(side * p0, side * m[i, VWAP])
     b = side * np.minimum(side * p1, side * m[end, VWAP])
     funding = np.zeros(len(i))
@@ -118,7 +120,8 @@ def events(name):
     dates = []
     h = HORIZONS.get(name, 60)
     for hold in [15, 60, 240]:
-        a = legs(x, hold, offset=0 if name == "IRON" else 2)
+        allowed = eligible(x, hold)
+        a = legs(allowed, hold, offset=0 if name == "IRON" else 2)
         for period, lo, hi in [
             ("whole", 0, D),
             ("early", 0, ML_START),
@@ -128,11 +131,12 @@ def events(name):
             # Exclude an evaluation that would have to borrow an exit price
             # from a later period. Keep the untruncated count for transparency.
             g = a[(a.day >= lo) & (a.end_day < hi)]
-            signals = x[lo * 96 : hi * 96]
-            for side, b, total in [
-                ("both", g, np.count_nonzero(signals)),
-                ("long", g[g.side == 1], np.sum(signals > 0)),
-                ("short", g[g.side == -1], np.sum(signals < 0)),
+            raw = x[lo * 96 : hi * 96]
+            signals = allowed[lo * 96 : hi * 96]
+            for side, b, total, initial in [
+                ("both", g, np.count_nonzero(signals), np.count_nonzero(raw)),
+                ("long", g[g.side == 1], np.sum(signals > 0), np.sum(raw > 0)),
+                ("short", g[g.side == -1], np.sum(signals < 0), np.sum(raw < 0)),
             ]:
                 assert total >= len(b)
                 out.append(
@@ -141,6 +145,8 @@ def events(name):
                         hold=hold,
                         period=period,
                         side=side,
+                        raw_signals=initial,
+                        notice_blocked=initial - total,
                         before_boundary=total,
                         crosses_end=total - len(b),
                         **summarize(b),

@@ -157,6 +157,72 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             reconstruct(a, s, 60, 0, 2, Scenario(), d, corrupt)
 
+    def test_auto_close_before_stale_prices_and_hourly_funding(self):
+        from accounting import reconstruct
+        from clock_audit import replay, compare, CHECKS, COLUMNS
+        from types import SimpleNamespace
+        import pandas as pd
+
+        for finish in (30, 60):
+            a, s = tiny()
+            a.z = SimpleNamespace(symbol=pd.Series(a.info[:, 1].astype(str)))
+            a.hours = np.full((len(a.info), 2), np.iinfo("i4").max, dtype="i4")
+            a.hours[1] = [15, finish]
+            s[0, 0] = 1
+            s[0, 1] = -1
+            s[5, 0] = (
+                1  # already expired, C++ and both independent auditors must reject
+            )
+            a.fund[1, 1] = [0.02, 0]
+            a.fund[4, 1] = [0.01, 0]
+            a.mark[1, finish // 5 - 1, 3] = 9.5
+            a.mark[1, finish // 5 :, :] = 25.0
+            d, z = a.run(s, 60, stop=2, log=True)
+            out, obs = replay(a, s, 60, 0, 2)
+            self.assertLess(compare(d, out, CHECKS, 60), 1e-8)
+            self.assertLess(compare(z, obs, COLUMNS, 60), 1e-8)
+            ep, stats = reconstruct(a, s, 60, 0, 2, Scenario(), d, z)
+            self.assertEqual(list(z.action), [1, 1, 4, 3, 2])
+            self.assertEqual(z.iloc[2].minute, finish)
+            self.assertAlmostEqual(z.iloc[2].execution, 9.5)
+            self.assertAlmostEqual(d.penalty.sum(), 9.5 * 5 * 0.05)
+            self.assertEqual(len(ep), 2)
+            self.assertLess(stats["stress_diff"], 1e-9)
+            self.assertLess(stats["nav_diff"], 1e-9)
+
+    def test_restriction_is_forward_only_and_does_not_change_raw_ranks(self):
+        from notices import eligible
+
+        raw = np.ones((96, 2), dtype=np.int8)
+        # A late announcement becomes usable at 08:15. Positions submitted
+        # at 08:00 cannot be canceled retroactively even for a 4h horizon.
+        slots = np.arange(33, 96)
+        restrictions = [(slots, np.zeros_like(slots), 510)]
+        x = eligible(raw, 240, restrictions)
+        self.assertTrue((raw == 1).all() and (x[:33, :] == 1).all())
+        self.assertTrue((x[:, 1] == 1).all() and (x[33:, 0] == 0).all())
+        slots = np.arange(96)
+        advance = [(slots, np.zeros_like(slots), 510)]
+        x = eligible(raw, 60, advance)
+        self.assertEqual(x[29, 0], 1)  # 07:15 + 7 min + 1h = 08:22
+        self.assertEqual(x[30, 0], 0)  # 07:30 + 7 min + 1h = 08:37
+
+    def test_named_contract_only(self):
+        import pandas as pd
+        from notices import exchange_times
+
+        z = pd.DataFrame({"symbol": ["A@", "A", "B"]})
+        terms = pd.DataFrame(
+            dict(
+                symbol=["A@"],
+                restrict_from=[pd.Timestamp("2021-01-01 08:30")],
+                settlement=[pd.Timestamp("2021-01-01 09:00")],
+            )
+        )
+        h = exchange_times(z, terms)
+        self.assertEqual(h[0].tolist(), [510, 540])
+        self.assertTrue((h[1:, :] > 1_000_000_000).all())
+
     def test_expired_contract_and_continuing_risk(self):
         from accounting import reconstruct
         from types import SimpleNamespace
@@ -652,7 +718,7 @@ class MembershipTests(unittest.TestCase):
 
         # A first-minute 15-minute exit is already in a different year.
         k = ev.LATE * 96 - 1
-        sig = np.zeros((ev.D * 96, 1), dtype=np.int8)
+        sig = np.zeros((ev.D * 96, N), dtype=np.int8)
         sig[k, 0] = 1
         fake = pd.DataFrame(
             [

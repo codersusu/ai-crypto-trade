@@ -166,6 +166,58 @@ def coverage():
     print(data.sum().to_dict())
 
 
+def position_disputes(z, r, oi, violation):
+    """Trace discarded OI moves. Adjacent bars cannot reinstate any signal.
+
+    A row t uses snapshots at t-25 and t-10. Include an extra 5m bar at
+    either end for a timestamp-sensitivity check only. Even the last one
+    ends at t-5. A wider-horizon match does not establish a correct clock.
+    """
+    from panel import V
+
+    t, rank = np.where(violation == 1)
+    row = r[t // 96, rank]
+    end = row * 288 + (t % 96) * 3 - 2
+    offsets = np.arange(-4, 1)
+    window = end[:, None] + offsets
+    # Guard the two UTC dates around a midnight decision.
+    assert (z.id.values[window // 288] == z.id.values[row, None]).all()
+    assert (
+        (z.day.values[window // 288] * 288 + window % 288)
+        == t[:, None] * 3 - 2 + offsets
+    ).all()
+    flow = panel("flow").reshape(-1, 8)
+    q = flow[window, V]
+    start_oi = oi[end - 3]
+    end_oi = oi[end]
+    delta = np.abs(end_oi - start_oi)
+    primary = q[:, 1:4].sum(1)
+    assert np.all(delta > 1.01 * primary)
+    earlier = q[:, :3].sum(1)
+    later = q[:, 2:].sum(1)
+    extended = q.sum(1)
+    x = pd.DataFrame(
+        dict(
+            decision_utc=CAL[t // 96] + pd.to_timedelta(t % 96 * 15, unit="min"),
+            asset=z.symbol.values[row],
+            rank=rank + 1,
+            start_oi=start_oi,
+            end_oi=end_oi,
+            absolute_change=delta,
+            base_volume=primary,
+            five_earlier=earlier,
+            five_later=later,
+            widened_25m=extended,
+        )
+    )
+    x.to_csv(
+        TABLE / "positioning_disputes.csv.gz",
+        index=False,
+        compression=dict(method="gzip", mtime=0),
+    )
+    return len(x)
+
+
 def positioning():
     z, r = calendar()
     a = pd.read_csv(CACHE / "quality_oi.csv", parse_dates=["date"])
@@ -234,6 +286,8 @@ def positioning():
             )
         )
     info = pd.DataFrame(stats)
+    count = position_disputes(z, r, oi, view["oi_violation"])
+    assert count == info.volume_breach.sum()
     info.to_csv(TABLE / "positioning.csv", index=False)
     pd.concat(per, ignore_index=True).to_csv(
         TABLE / "positioning_assets.csv", index=False

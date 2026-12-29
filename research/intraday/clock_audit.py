@@ -73,12 +73,18 @@ def replay(book, sig, duration, begin, end, mode="base"):
     rows = book.ranks
     info = book.info
     rules = book.rules
+    hours = getattr(book, "hours", None)
     actions = []
     daily = []
     cash = 1000.0
     positions = {}
     lag = 1 if mode == "base" else 2
     alive = np.flatnonzero(sig.any(axis=1))
+    deadlines = {}
+    if hours is not None:
+        for tm in np.unique(hours[:, 1]):
+            if tm < len(rows) * D:
+                deadlines.setdefault(int(tm // D), []).append(int(tm % D))
     clocks = {}
     for slot in alive[(alive >= begin * 96) & (alive < end * 96)]:
         when = int(slot * 15 + 2)
@@ -134,6 +140,10 @@ def replay(book, sig, duration, begin, end, mode="base"):
         # Merge scheduled decisions with settlement instants and live exits.
         pending = set(MINUTES if active or positions else ())
         pending.update(active)
+        if hours is not None:
+            # Includes half-hour expirations such as the 2022 LUNA suspension.
+            for deadline in deadlines.get(d, ()):
+                pending.add(deadline)
         for p in positions.values():
             if p.due < base + D:
                 pending.add(max(0, p.due - base))
@@ -151,6 +161,11 @@ def replay(book, sig, duration, begin, end, mode="base"):
             if not positions and u % 15 != 2:
                 continue
             observe(u // 5 - 1)
+            if hours is not None:
+                for identity, p in list(positions.items()):
+                    if tm >= hours[p.row, 1]:
+                        remove(tm, p)
+                        del positions[identity]
             if u % 60 == 0:
                 for p in positions.values():
                     rate = fund[p.row, u // 60]
@@ -175,6 +190,8 @@ def replay(book, sig, duration, begin, end, mode="base"):
                     identity = int(info[r, 1])
                     side = int(s[k])
                     stat["requested"] += 1
+                    if hours is not None and tm >= hours[r, 0]:
+                        continue
                     if identity in positions:
                         stat["busy"] += 1
                         continue

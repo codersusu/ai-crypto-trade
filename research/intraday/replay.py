@@ -11,6 +11,7 @@ import pandas as pd
 from archive import CACHE, HERE
 from panel import CAL, D, N, calendar, panel
 from signals import HORIZONS
+from notices import eligible, exchange_times
 
 SRC = HERE / "replay.cpp"
 OUTAGES = ["2021-05-19", "2022-05-12", "2022-11-09", "2024-08-05", "2025-10-10"]
@@ -52,7 +53,7 @@ def compile_ledger():
     lib = ct.CDLL(str(obj)).replay
     lib.argtypes = (
         [Integer]
-        + [P] * 10
+        + [P] * 11
         + [Integer] * 5
         + [R, R, Integer, Integer, P, P, Integer, Integer, Integer]
     )
@@ -95,6 +96,7 @@ class Account:
     def __init__(self):
         z, r = calendar()
         self.z = z
+        self.hours = exchange_times(z)
         self.ranks = r.astype("i4")
         self.info = z[["day", "id"]].to_numpy(dtype="i4").copy(order="C")
         self.tape = panel("minute")
@@ -140,6 +142,7 @@ class Account:
             sig,
             outage,
             self.direct,
+            getattr(self, "hours", None),
         ]
         validate_shapes(arrays)
         daily = np.empty((stop - first, len(DAILY)), dtype="f8")
@@ -191,12 +194,13 @@ def validate_shapes(arrays):
                 (days * 96, N),
                 (days,),
                 (rows, 24),
+                (rows, 2),
             ],
         )
     ):
-        if arr is None and i == 9:
+        if arr is None and i in (9, 10):
             continue
-        dtype = np.int32 if i < 2 else np.int8 if i in (7, 8) else np.float64
+        dtype = np.int32 if i in (0, 1, 10) else np.int8 if i in (7, 8) else np.float64
         assert arr.dtype == dtype and arr.flags.c_contiguous and arr.shape == shape, (
             i,
             arr.dtype,
@@ -224,4 +228,5 @@ def resolve_rules(static=False):
 def signal(name):
     if name not in HORIZONS:
         raise ValueError(name)
-    return np.load(CACHE / f"signal_{name}.npy", mmap_mode="r")
+    raw = np.load(CACHE / f"signal_{name}.npy", mmap_mode="r")
+    return eligible(raw, HORIZONS[name])

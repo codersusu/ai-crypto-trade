@@ -8,6 +8,7 @@ import argparse
 import numpy as np
 import pandas as pd
 from panel import CAL, panel
+from notices import eligible
 from archive import TABLE, CACHE
 from repair import set_day
 from disputes import DAYS
@@ -79,6 +80,7 @@ def affected_dates(a):
 def evaluate(a, name, alt):
     base = signal(name)
     h = HORIZONS[name]
+    alt = eligible(alt, h)
     cases = pd.read_parquet(OUT / f"scenarios_{name}.parquet").set_index(
         ["period", "scenario"]
     )

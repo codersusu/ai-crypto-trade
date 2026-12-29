@@ -44,6 +44,10 @@ struct Market {
     const int8_t *outages;
     const double *direct;   // (cell, hour) optional actual funding mark
 
+    const int32_t *hours;   // (cell, restrict new orders / automatic settlement)
+    bool restricted(int r, int tm) const { return hours && tm >= hours[2*r]; }
+    bool expired(int r, int tm) const { return hours && tm >= hours[2*r+1]; }
+
     int id(int r) const { return info[r*2+1]; }
     bool next(int r, int d) const {
         return r+1<nr && info[(r+1)*2]==d && id(r)==id(r+1);
@@ -223,6 +227,7 @@ struct Ledger {
             day[requested]++;
             if (a.outages[d]) { day[outage_skips]++; continue; }
             int r=a.ranks[d*N+k];
+            if (a.restricted(r,tm)) continue;
             bool occupied=false;
             for (int j=0;j<previous;++j)
                 if (a.id(lots[j].r)==a.id(r)) occupied=true;
@@ -274,6 +279,16 @@ struct Ledger {
                     for (int k=0;k<N;++k) if (s[k]) { sig=s; break; }
                 }
                 if (!sig && lots.empty()) continue;
+                // The exchange, not a market order, terminates any remaining
+                // position. Value on the preceding mark, without a post-stop
+                // print or an additional funding payment at that instant.
+                if (a.hours && !lots.empty()) {
+                    bool expired=false;
+                    for (auto &p:lots) {
+                        if (a.expired(p.r,now)) { terminal(now,p); expired=true; }
+                    }
+                    if (expired) remove_flat();
+                }
                 double before=equity();
                 if (!(before>0)) return -3;
                 Bound bound(cash);
@@ -334,11 +349,12 @@ struct Ledger {
 extern "C" int replay(int nr,const int32_t *ranks,const int32_t *info,const double *rules,
     const double *tape,const double *five,const double *mark,const double *fund,
     const int8_t *signals,const int8_t *outages,const double *direct,
+    const int32_t *hours,
     int first,int stop,int hold,int delay,int funding_mode,double friction_rate,
     double participation,int severe,int benchmark,double *out,double *records,int nmax,
     int nday,int nrec) {
     if (nday!=NDAY || nrec!=NREC || delay<1 || delay>=15 || benchmark<0 || benchmark>2 || stop<=first) return -1;
-    Market a{nr,ranks,info,rules,tape,five,mark,fund,signals,outages,direct};
+    Market a{nr,ranks,info,rules,tape,five,mark,fund,signals,outages,direct,hours};
     Config c{first,stop,hold,delay,funding_mode,friction_rate,participation,
              bool(severe),benchmark};
     Logger log{records,nmax};

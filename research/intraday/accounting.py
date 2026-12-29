@@ -62,6 +62,15 @@ def reconstruct(a, sig, hold, first, stop, case, d, z, check_stress=True, detail
     assert np.all(a.info[r[~terminal], 0] == m[~terminal] // 1440)
     assert np.all(a.info[r, 1] == a.info[r[ids], 1])
     assert np.all((m[enter] % 15) == case.delay)
+    if getattr(a, "hours", None) is not None:
+        assert np.all(m[enter] < a.hours[r[enter], 0])
+        assert np.all(m[~terminal] < a.hours[r[~terminal], 1])
+        due = terminal & (m % 5 == 0) & (a.info[r, 0] == m // 1440)
+        if due.any():
+            assert np.all(m[due] == a.hours[r[due], 1])
+            mark_before = a.mark[r[due], (m[due] % 1440) // 5 - 1, MC]
+            if np.isfinite(mark_before).all():
+                check(mark_before, px[due], "compulsory settlement proxy")
     assert np.all(m[close] >= enterm[close] + hold)
     assert np.all(delta[close] * delta[ids[close]] < 0)
     assert np.all(np.abs(rem[close]) <= np.abs(opened[close]) + 1e-8)
@@ -120,15 +129,10 @@ def reconstruct(a, sig, hold, first, stop, case, d, z, check_stress=True, detail
         f.groupby("episode", sort=False).minute.shift(-1).fillna(-1).astype(int).values
     )
     # A payoff is due strictly after the prior fill and up to and including
-    # the next fill minute. A missing calendar row terminal precedes settlement.
+    # the next fill minute. An automatic termination at a bar boundary precedes funding.
     nxt_code = f.groupby("episode", sort=False).action.shift(-1).fillna(-1).to_numpy()
-    nxt_row = (
-        f.groupby("episode", sort=False).row.shift(-1).fillna(-1).astype(int).values
-    )
     next_record = nxt.copy()
-    nxt -= (
-        (nxt_code == 4) & (nxt >= 0) & (a.info[nxt_row, 0] != (nxt // 1440))
-    ).astype(int)
+    nxt -= ((nxt_code == 4) & (nxt >= 0) & (nxt % 5 == 0)).astype(int)
     nh = np.where(nxt >= 0, nxt // 60 - m // 60, 0)
     assert np.all(nh >= 0)
     at = np.repeat(number, nh)
@@ -259,14 +263,13 @@ def stress_check(a, d, f, first, move, details=None):
     processes all time steps, including those without an active position.
     """
     t = f.minute.to_numpy()
-    r = f.row.to_numpy()
     start = f.loc[f.action == 1, "minute"].values // 5
     er = f.row[f.action == 1].values
     q = f.signed_qty[f.action == 1].values
     last = f.groupby("episode", sort=False).tail(1).sort_values("episode")
     stop = last.minute.values // 5
-    # A terminal before the next day's first bar does not expose that bar.
-    ext = (last.action.values == 4) & (a.info[last.row.values, 0] != stop // 288)
+    # A terminal at the instant a bar begins does not expose that bar.
+    ext = (last.action.values == 4) & (last.minute.values % 5 == 0)
     stop -= ext.astype(int)
     cnt = stop - start + 1
     idx = np.repeat(np.arange(len(cnt)), cnt)
@@ -303,9 +306,8 @@ def stress_check(a, d, f, first, move, details=None):
     qty = q[idx] + carry
     val = qty * bad
     cash = 1000 + np.r_[0, np.cumsum(move)][np.searchsorted(raw, uniq, side="left")]
-    # If terminal records were booked at the start of a new day, use the
-    # post-terminal cash for that next risk bar.
-    before_day = (f.action.values == 4) & (a.info[r, 0] != raw // 288)
+    # For bar-start terminations measure post-terminal risk.
+    before_day = (f.action.values == 4) & (t % 5 == 0)
 
     def total(value):
         return np.bincount(which, weights=value, minlength=len(uniq))
@@ -341,7 +343,7 @@ def stress_check(a, d, f, first, move, details=None):
         prior_price > 0, prior_price, a.tape[prior_index, ((b - 1) % 288) * 5 + 4, 2]
     )
     prev = cash + total(np.where(b == start[idx], 0, qty * prior_price))
-    # A missing next listing row is closed just before the new-day bar.
+    # Expired positions are closed just before exposure for that bar.
     # This cash move enters the risk numerator and its denominator once.
     rollover = before_day & take
     np.add.at(prev, j[rollover], move[rollover])
