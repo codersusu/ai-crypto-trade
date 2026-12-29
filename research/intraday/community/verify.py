@@ -805,6 +805,54 @@ def historical_fees():
     require(len(seen) == len(ref) * len(rates), "fee paths")
 
 
+def observed_missing():
+    x = sorted(rows("observed_missed"), key=lambda r: num(r, "wait_ms"))
+    require(len(x) >= 2 and num(x[0], "wait_ms") == 500, "decision trace")
+    a, b = x[0], x[-1]
+    require(not num(a, "condition") and num(b, "condition"), "decision change")
+    cols = "symbol rule decision"
+    base = key(b, cols)
+    signals = unique("observed_signals", cols + " stream")
+    keyset = {k[:-1] for k in signals if k[-1] == "native"}
+    seen = {k[:-1] for k in signals if k[-1] == "early"}
+    require(keyset - seen == {base} and not seen - keyset, "all decision changes")
+    k = signals[base + ("native",)]
+    near(k["close"], b["close"], base)
+    require(num(k, "known") - num(k, "decision") == num(b, "wait_ms"), base)
+    for i, r in enumerate(x):
+        require(key(r, cols) == base and r["rule"] == "RECLAIM", base)
+        require(num(r, "official") == int(i == len(x) - 1), base)
+        if i:
+            require(
+                num(r, "wait_ms") > num(x[i - 1], "wait_ms")
+                and num(r, "received") >= num(x[i - 1], "received"),
+                base,
+            )
+        near(total(r, "received later"), total(a, "received later"), base)
+        for f in (
+            "low_before",
+            "support",
+            "prior_peak_sell",
+            "sell_before",
+            "volume_before",
+        ):
+            near(r[f], a[f], base)
+        cond = (
+            val(r, "low_before") < val(r, "support") < val(r, "close")
+            and val(r, "open") < val(r, "close")
+            and val(r, "volume") < val(r, "volume_before")
+            and val(r, "sell_before") > val(r, "prior_peak_sell")
+        )
+        require(num(r, "condition") == int(cond), base)
+        require(
+            num(r, "latest_trade_ms")
+            <= num(r, "latest_published_ms")
+            <= num(r, "wait_ms"),
+            base,
+        )
+    COUNT["decision_trace"] += len(x)
+
+
 def observed():
     cols = "symbol rule scenario"
     data = unique("observed_performance", cols)
@@ -5055,6 +5103,8 @@ def main():
             event_concentration()
         if include("observed_performance"):
             observed()
+        if include("observed_missed"):
+            observed_missing()
         if include("public_role_costs"):
             public_costs()
         if include("public_half"):
