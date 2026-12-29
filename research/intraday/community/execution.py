@@ -94,16 +94,18 @@ def grid(m):
     return y
 
 
-@functools.lru_cache(maxsize=1)
-def compiler():
+@functools.lru_cache(maxsize=2)
+def compiler(channels=False):
     source = ROOT / "account.cpp"
     CACHE.mkdir(exist_ok=True, parents=True)
-    lib = CACHE / f"account_{sha(source)[:14]}.so"
+    key = "channels" if channels else "account"
+    lib = CACHE / f"{key}_{sha(source)[:14]}.so"
     if not lib.exists():
         sp.run(
             [
                 "g++",
                 "-std=c++17",
+                *(["-DCHANNEL_REPLAY"] if channels else []),
                 "-O3",
                 "-shared",
                 "-fPIC",
@@ -122,7 +124,9 @@ def compiler():
     return f
 
 
-def replay(book, seconds, y, case, start, stop, *, trace=True, hold=False):
+def replay(
+    book, seconds, y, case, start, stop, *, trace=True, hold=False, channels=False
+):
     """All days relative to D0, [start,stop). Strict dimensions before FFI."""
     nt, root = len(book.tickets), start
     assert 0 <= start < stop <= len(y) // 1440 and stop * DAY <= len(seconds)
@@ -131,6 +135,7 @@ def replay(book, seconds, y, case, start, stop, *, trace=True, hold=False):
     assert book.tickets.shape == (nt, 7)
     assert book.long_close.ndim == 1 and book.short_close.ndim == 1
     assert np.isfinite(book.tickets).all()
+    assert np.isin(book.tickets[:, 6], range(9 if channels else 3)).all()
     assert ((book.tickets[:, 0] >= 0) & (book.tickets[:, 0] < len(y))).all()
     assert (np.abs(book.tickets[:, 1]) == 1).all()
     assert (np.diff(book.tickets[:, 0]) > 0).all()
@@ -177,7 +182,7 @@ def replay(book, seconds, y, case, start, stop, *, trace=True, hold=False):
         for a, k in zip(blocks, "did dii dddi".replace(" ", ""), strict=True):
             assert a.flags.c_contiguous and a.flags.aligned
             assert a.dtype == np.dtype("i4" if k == "i" else "f8")
-        result = compiler()(*(a.ctypes.data for a in blocks))
+        result = compiler(channels)(*(a.ctypes.data for a in blocks))
         if result == -1 and capacity < 5000000:
             capacity *= 2
             continue

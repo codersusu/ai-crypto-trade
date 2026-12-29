@@ -225,6 +225,18 @@ extern "C" int replay(const double *args, const Tick *tape, const Minute *grid,
       sl = px * .96;
       tp = px * 1.01;
     }
+#ifdef CHANNEL_REPLAY
+    // Additional scripts only. With CHANNEL_REPLAY undefined the original
+    // compiler input is unchanged (see test_channels.py).
+    if (o.kind == 3) {
+      sl = px * (1. - side * .004);
+      tp = px * (1. + side * .005);
+    }
+    if (o.kind == 4 || o.kind == 8)
+      sl = px * .985;
+    I move_to_entry = INF;
+    const double protect = (sl + 2. * tp) / 3.;
+#endif
     r.stop = sl;
     r.target = tp;
     double half_level = px + side * risk;
@@ -232,7 +244,11 @@ extern "C" int replay(const double *args, const Tick *tape, const Minute *grid,
     I half = live / 2, part_due = INF;
     I due = cut;
     int reason = PERIOD;
+#ifdef CHANNEL_REPLAY
+    if (!hold && o.kind != 7 && o.kind != 8 && entry + 14400 < due) {
+#else
     if (!hold && entry + 14400 < due) {
+#endif
       due = entry + 14400;
       reason = TIME;
     }
@@ -265,6 +281,16 @@ extern "C" int replay(const double *args, const Tick *tape, const Minute *grid,
           a.settle(d, r, m, live);
           a.risk(d, r, m, live);
         }
+#ifdef CHANNEL_REPLAY
+        // At the new UTC quarter-hour the last closed price is available.
+        if (o.kind == 5 && t % 900 == 0 && t > entry && t + delay < due &&
+            m.close > 0 && side * (m.close - px) > .01 * px) {
+          due = t + delay;
+          reason = STRATEGY;
+        }
+        if (o.kind == 6 && t >= move_to_entry)
+          sl = px;
+#endif
         const auto &tick = tape[t];
         if (t >= due) {
           I n = min(live, a.capacity(tick, a.reference(tick, -side)));
@@ -304,6 +330,12 @@ extern "C" int replay(const double *args, const Tick *tape, const Minute *grid,
           continue;
         double adverse = side > 0 ? tick.l * .0001 : tick.h * .0001;
         double positive = side > 0 ? tick.h * .0001 : tick.l * .0001;
+#ifdef CHANNEL_REPLAY
+        // Examine only ticks after the entry second. A protective change
+        // triggered during a bar is effective after that bar + latency.
+        if (o.kind == 6 && t > entry && side * (positive - protect) >= -1e-9)
+          move_to_entry = min(move_to_entry, (t / 900 + 1) * 900 + delay);
+#endif
         bool stop_hit = sl > 0 && side * (adverse - sl) <= 1e-9;
         bool gain_hit = t > entry && tp > 0 && side * (positive - tp) >= -1e-9;
         bool half_hit =
