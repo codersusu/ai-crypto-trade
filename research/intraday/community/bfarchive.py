@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 from datetime import date, timedelta
 import json
 import time
@@ -50,7 +51,7 @@ def request(url):
             if not isinstance(y, list) or (y and not isinstance(y[0], list)):
                 raise ValueError(f"{url} unexpected {str(y)[:120]}")
             return raw, y
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.IncompleteRead) as e:
             if attempt == 5 or getattr(e, "code", None) in (403, 404, 451):
                 raise
             delay = max(10 * 2**attempt, 95 if getattr(e, "code", None) == 429 else 0)
