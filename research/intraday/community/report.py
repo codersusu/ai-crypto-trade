@@ -237,6 +237,86 @@ def observed(preview):
     return out
 
 
+def posting(preview):
+    def available(stem):
+        return not preview or (T / f"{stem}_performance.csv.gz").is_file()
+
+    if not available("post"):
+        return []
+    table = {}
+    for stem in ("post", "through", "candidate"):
+        if not available(stem):
+            continue
+        for r in read(stem + "_performance"):
+            mode = r["scenario"]
+            if mode not in (
+                "active",
+                "posted",
+                "stress",
+                "taker_rate",
+                "signed_second",
+                "signed_ms",
+                "fees_2_5",
+            ):
+                continue
+            key = (r["symbol"], r["rule"], r.get("period", "held"))
+            numbers = convert(r, "trades final total outside_top5 stress")
+            if mode != "active":
+                numbers.update(convert(r, "submitted rested first_penetration"))
+                assert (
+                    numbers["trades"]
+                    <= numbers["first_penetration"]
+                    <= numbers["rested"]
+                    <= numbers["submitted"]
+                )
+            group = table.setdefault(key, {})
+            if mode in group:
+                assert group[mode] == numbers
+            group[mode] = numbers
+    assert len(table) == 232 + 2 * available("candidate")
+    return [
+        dict(symbol=s, rule=rule, period=p, cases=x)
+        for (s, rule, p), x in table.items()
+    ]
+
+
+def continuation():
+    # Fix entry criteria by address-contract. The first-entrance and January
+    # subpanels have different denominators. Do not mix them with address-months.
+    half = {(r["asset"], r["group"]): r for r in read("public_half")}
+    result = []
+    for r in read("public_continuity"):
+        if r["case"] != "registered":
+            continue
+        size = "small" if r["group"] == "small" else "all"
+        h = half[(r["asset"], size)]
+        result.append(
+            dict(
+                asset=r["asset"],
+                size=size,
+                **convert(
+                    r,
+                    "n prior_positive prior_other repeat_positive newly_positive winners_share others_share inactive holm",
+                ),
+                **convert(h, "initial active positive both stopped any_liquidated"),
+            )
+        )
+    assert len(result) == 4 and min(t["initial"] for t in result) >= 20
+    return result
+
+
+def follower():
+    series = {}
+    for r in read("transfer_performance"):
+        key = r["asset"], r["venue"], r["band"], int(r["horizon"])
+        series.setdefault(key, {})[r["scenario"]] = convert(r, "total stress trades")
+    assert len(series) == 36 and all(len(v) == 5 for v in series.values())
+    return [
+        dict(asset=a, venue=v, band=b, horizon=h, values=metrics)
+        for (a, v, b, h), metrics in series.items()
+    ]
+
+
 def latency(preview):
     if preview and not (T / "timing_live.csv.gz").exists():
         return dict(bars=[], costs=[])
@@ -293,7 +373,10 @@ def render(preview=False):
         accounts=load_performance(preview),
         venues=venue(),
         queues=maker(),
+        posting=posting(preview),
         observed=observed(preview),
+        continuity=continuation(),
+        transfer=follower(),
         latency=latency(preview),
         legacy=other(),
         preview=preview,

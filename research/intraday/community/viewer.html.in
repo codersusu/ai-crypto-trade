@@ -138,6 +138,16 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <label>可取最优档数量<select id="depth"><option value="1">全部</option><option value="0.5">一半</option></select></label>
 </div><div id="qgrid" class="scroll" role="region" tabindex="0" aria-label="挂单成交和追价成本"></div>
 <div class="caption">被拒和部分成交均不算完整成交。配对率表示直接吃单与先挂后追两边均可完整定价的比例。最后两列只在可配对的样本中计算，单位为单边 bp，含 2 / 5 bp 佣金。历史名次随时间变化。这个实验不能替代具体信号触发时的排队、撤单与实时成交记录。</div></div>
+<div id="makerPanel" class="box" style="margin-top:16px">
+<div class="strip"><strong>改成挂单入场，没成交就跳过</strong><small>同一规则独立重跑，退出仍吃单</small></div>
+<div class="controls">
+<label>公开规则<select id="makerRule"></select></label>
+<label>合约<select id="makerAsset"><option value="ETH">ETH</option><option value="BTC">BTC</option></select></label>
+</div>
+<div id="makerTable" class="scroll" tabindex="0" role="region" aria-label="挂单进场和吃单进场比较"></div>
+<div id="makerNote" class="caption"></div>
+<div class="caption">前段覆盖 2025 年 4–12 月，后段为 2026 年 1–11 月。每组初始 1,000，以各自结算单位计。收盘价买低或卖高 2 bp，2 秒后到场，57 秒撤单生效。因无回执，用此前 5 秒成交估计能否挂出。聚合版按首个严格穿价秒总金额的 1% 限量，逐笔版只用真正穿价、对向主动成交的首秒或首毫秒数量的 1%。部分成交算一笔，余量不补。均为情景估计。</div>
+</div>
 </section>
 <section id="people">
 <h2><span>04</span>公开成交里有多少盈利记录</h2>
@@ -145,6 +155,18 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div class="box"><div class="controls"><label>月初可见权益<select id="size"><option value="all">全部符合条件的样本</option><option value="small">500 至不足 2,000 美元</option></select></label></div>
 <div id="pgrid" class="scroll" tabindex="0" role="region" aria-label="真实交易成本和盈利率"></div>
 <div class="caption">按成交额区分，某一方式占至少 80% 时归入对应组。费率为每条记录中实付费除以成交额的中位数，单位 bp。扣佣金前已计资金费。强平列是月内出现过本人被强平的比例。少于 20 条记录的分组不展示。不同角色自我选择，跨场所对冲、其他资产、出入金及链外成本不可观察。不能据此估算个人年收益。</div></div>
+<div class="box" style="margin-top:16px">
+<div class="strip"><strong>次月与半年后，还有多少人赚钱</strong><small id="population"></small></div>
+<div class="scroll" id="cgrid" tabindex="0" role="region" aria-label="盈利延续和长期留存"></div>
+<div class="caption" id="cinfo"></div>
+<div class="caption">前两列比例均在首次符合筛选条件的下一个月计算。只计每个地址每个合约第一次，无成交记零。半年观察单独固定一月样本，看二至七月的净利，包含换风格和停做的地址。分成二至四月和五至七月，两段均赚钱才记入最后一列。每个交易地址只能看到部分财务活动。</div>
+<div class="strip"><strong>用上月整组开仓方向，在币安跟单</strong><small>2 月至 7 月，共 181 天</small></div>
+<div class="controls">
+<label>按上月净利除以成交额分组<select id="voteGroup"><option value="top">前 20%</option><option value="all">全组</option><option value="bottom">后 20%</option></select></label>
+<label>持有时间<select id="voteHold"><option value="60">60 分钟</option><option value="15">15 分钟</option><option value="240">240 分钟</option></select></label></div>
+<div class="scroll" id="voteTable" tabindex="0" role="region" aria-label="跟随开仓方向的模拟收益"></div>
+<div class="caption">跟单检验使用上月符合条件的全体地址分组，不随上方权益筛选改变。每月留出 48 小时，每个已结束分钟内各钱包首次从零开仓投一票，按多数方向独立交易。USDT / USDC 每边 5 / 4 bp 佣金，另计 1 bp，基准等 10 秒。免交易成本仍有资金费。公开成交的实际到达延迟未知，退出为固定持有，不同步原仓位。</div>
+</div>
 </section>
 <section id="original">
 <h2><span>05</span>原来 14 条规则能否因降费翻正</h2>
@@ -331,6 +353,18 @@ function queues(){
   label[a.group],pct(a.reject_pct),pct(a.complete_rate),pct(a.paired_rate),signed(a.saved_bp),signed(a.saved_miss_bp)
  ])))
 }
+function posting(){
+ const x=D.posting.filter(a=>a.rule===v("makerRule")&&a.symbol.startsWith(v("makerAsset")));
+ const order={prior:0,year:1,held:2},labels={prior:"前段",year:"后段",held:"十二月短检验"};
+ x.sort((a,b)=>order[a.period]-order[b.period]||b.symbol.localeCompare(a.symbol));
+ const ret=r=>r?signed(r.total,pct):"—";
+ $("makerTable").innerHTML=rows(["合约与日期","吃单笔数","挂单成交 / 送出","吃单累计","聚合挂单累计","穿价首秒累计","穿价首毫秒累计","挂单去最佳五笔净额"],x.map(a=>{
+   const t=a.cases;
+   return row(["<strong>"+a.symbol+"</strong>"+labels[a.period],
+    num(t.active.trades,0),num(t.posted.trades,0)+" / "+num(t.posted.submitted,0),ret(t.active),ret(t.posted),ret(t.signed_second),ret(t.signed_ms),signed(t.posted.outside_top5)]);
+ }));
+ $("makerNote").textContent="成交数和去最佳五笔按聚合挂单版计算。USDT 合约挂单 2 bp、吃单 5 bp，USDC 合约按当期活动费率，吃单各另加 1 bp。横线表示没有对应的逐笔检验。"+(x.some(a=>a.period==="held")?"十二月为两条事后筛选的 ETHUSDC 规则另看的 27 天，重点检查成交，不能推算年化。":"");
+}
 function people(){
  const role={all:"全组",mostly_taker:"主要吃单",mostly_maker:"主要挂单",mixed:"混合"};
  const z=D.observed.filter(r=>r.size===v("size"));
@@ -338,6 +372,22 @@ function people(){
  $("pgrid").innerHTML=z.length?rows(["合约与角色","地址月","不同地址","扣佣金前盈利","净盈利","实付 bp","扣除渠道费后 bp","强平占比"],z.map(a=>row([
    "<b>"+a.asset+"</b>"+role[a.role],num(a.observations,0),num(a.unique,0),pct(a.positive_before_fee/a.observations,1),pct(a.realized_positive/a.observations,1),num(a.fee_p50),num(a.fee_ex_builder_p50),pct(a.liquidated/a.observations,1)
  ]))):'<div class="empty">未得到达到最低展示数量的组。</div>'
+}
+function continuity(){
+ const size=v("size"),data=D.continuity.filter(a=>a.size===size);
+ $("population").textContent=size==="all"?"全部符合条件的样本":"初始权益 500 至不足 2,000 美元";
+ const fraction=(a,n)=>pct(a/n,1)+" <small>（"+num(a,0)+" / "+num(n,0)+"）</small>";
+ $("cgrid").innerHTML=rows(["合约","前月盈利组次月盈利","其余次月盈利","差距（百分点）","半年累计盈利","两段均盈利"],data.map(a=>row([
+  "<strong>"+a.asset+"</strong>",fraction(a.repeat_positive,a.prior_positive),fraction(a.newly_positive,a.prior_other),num(100*(a.winners_share-a.others_share),1),
+  fraction(a.positive,a.initial),fraction(a.both,a.initial)
+ ])));
+ $("cinfo").textContent=(size==="all"?"全组有次月盈利延续的迹象。":"这个资金层的两个差异在多重校正后都未达到 5% 显著性。")+"按月份、成交额和被动成交占比分层，四项校正后单侧 p 为 "+data.map(a=>a.asset+" "+(a.holm<.00001?"< 0.00001":num(a.holm,3))).join("，")+"。同一人多个地址、相似机器人及市场共同波动会影响统计判断。";
+}
+function follower(){
+ const x=D.transfer.filter(a=>a.band===v("voteGroup")&&a.horizon===+v("voteHold"));
+ $("voteTable").innerHTML=rows(["合约","基准笔数","免成本 10 秒","基准 10 秒","等 2 秒","等 120 秒","基准压力回撤"],x.map(a=>row([
+  "<strong>"+a.asset+a.venue+"</strong>",num(a.values.standard.trades,0),...["free","standard","fast","slow"].map(k=>signed(a.values[k].total,pct)),pct(a.values.standard.stress)
+ ])));
 }
 function original(){
  const z=D.legacy.filter(a=>a.delay===v("delay")&&a.reference===v("reference")&&a.floor===v("floor")).sort((a,b)=>+a.bps-+b.bps);
@@ -385,7 +435,11 @@ if(D.accounts.length){
 options("vrule",Object.fromEntries(D.core.map(k=>[k,D.rules[k]])),"NY_ORB");
 changes(["vrule"],venues);venues();
 changes(["amount","model","depth"],queues);queues();
-changes(["size"],people);people();
+if(D.posting.length){
+ options("makerRule",D.rules,"PIVOT_VW");changes(["makerAsset","makerRule"],posting);posting();
+}else{$("makerPanel").hidden=true;}
+changes(["size"],people);people();changes(["size"],continuity);continuity();
+changes(["voteGroup","voteHold"],follower);follower();
 changes(["delay","reference","floor"],original);original();
 </script>
 </body>
