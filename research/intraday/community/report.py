@@ -429,6 +429,32 @@ def latency(preview):
     return dict(bars=early, costs=costs)
 
 
+def order_timing(preview):
+    if preview and not (T / "timing_guard.csv.gz").exists():
+        return []
+    by = {}
+    fields = (
+        "eligible same opposite a_only_quiet b_only_quiet a_only_unpriced "
+        "b_only_unpriced same_a_net same_b_net a_only_quiet_net b_only_quiet_net "
+        "a_only_unpriced_net b_only_unpriced_net a_n b_n a_net b_net"
+    ).split()
+    for r in read("timing_guard"):
+        k = r["clock"], r["signal"], r["policy"]
+        group = by.setdefault(k, {c: [] for c in fields})
+        for f in fields:
+            group[f].append(float(r[f]))
+    assert len(by) == 40
+    return [
+        dict(
+            clock=c,
+            signal=s,
+            policy=p,
+            **{f: numeric(str(math.fsum(v))) for f, v in group.items()},
+        )
+        for (c, s, p), group in by.items()
+    ]
+
+
 def received_accounts(preview):
     if preview and not (T / "observed_performance.csv.gz").exists():
         return []
@@ -810,6 +836,7 @@ def render(preview=False):
         transfer=follower(),
         latency=latency(preview),
         received=received_accounts(preview),
+        timingGroups=order_timing(preview),
         clocks=fast_windows(),
         force=events(),
         tests=execution_panels(preview),

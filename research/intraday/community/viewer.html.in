@@ -277,6 +277,16 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div id="timingTable" class="scroll" role="region" tabindex="0" aria-label="同时点订单的速度差异"></div>
 <div class="caption">12:00 起每分钟独立试算，名义 150 USDT，持有 15 分钟。避开资金结算，按当时的对手报价和每边 5 bp 佣金计算。净收益列为可定价交易的单笔平均值。方向分歧以两种方案均发出信号为分母。最后两列只比较与 2 秒方案方向相同且都可定价的交易，正值表示改善。60、120 秒直接沿用 2 秒时的信号。事件会重叠，无法将单笔均值相加视作账户收益。这一天只说明该观察点当时的情况。</div>
 </div>
+<details id="timingDetail" class="box" style="margin-top:16px" hidden>
+<summary style="cursor:pointer;padding:14px 20px;font-weight:600">快慢方案只有一边可交易时，错过了什么？</summary>
+<div class="controls">
+<label>交易方向依据<select id="guardSignal"><option value="flow">主动成交额方向</option><option value="trend">分钟涨跌方向</option></select></label>
+<label>接收时间依据<select id="guardClock"><option value="reported">主表 · 本机收到</option><option value="center">核对发布时间 · 校时中点</option><option value="low">核对发布时间 · 时差下限</option><option value="high">核对发布时间 · 时差上限</option></select></label>
+</div>
+<div class="scroll" id="guardGrid" tabindex="0" role="region" aria-label="快慢方案不重合的信号与可定价机会"></div>
+<div class="caption">11 个合约，100 毫秒单程，半量五档。以同一时钟的 2 秒方案为参照。独有指一边可定价而另一边没有方向，显示笔数和有信号一方的平均净收益。缺价指另一边也有方向却无法完整定价，只列本方案与参照分别有价格的笔数。所有收益以 bp 表示。校时上下限按最短往返时间的一半估算，无法消除网络波动。</div>
+</details>
+
 <div id="receivedBox" hidden>
 <p style="margin:18px 0 12px">如果用同一批现场行情跑社区策略，送单速度能否改变结果？2026 年 12 月 29 日 14:45 起接收决策，16:46 UTC 截止，留出时间平仓到 21:00。首选观察为 ETH 纽约开盘突破。每个合约、每种规则和每种情景均独立从 1,000 USDT 开始。</p>
 <div class="box">
@@ -722,6 +732,24 @@ function livePanel(){
  changes(["timingRule","timingWhen","timingLag","timingDepth"],book);book();
 }
 livePanel();
+
+function showTimingDetail(){
+ if(!D.timingGroups.length)return;
+ $("timingDetail").hidden=false;
+ const modes={early:"0.5 秒",native:"官方到达",minute:"60 秒",twomin:"120 秒",two:"2 秒参照"};
+ const mean=(n,d)=>d?signed(n/d):"—";
+ function refresh(){
+  const data=D.timingGroups.filter(a=>a.clock===v("guardClock")&&a.signal===v("guardSignal"));
+  const one=(r,h)=>num(r[h+"_only_quiet"],0)+" / "+mean(r[h+"_only_quiet_net"],r[h+"_only_quiet"]);
+  $("guardGrid").innerHTML=rows(["方案","可定价","平均净收益","同向净差","异向笔数","方案独有 / 均值","参照独有 / 均值","对方缺价"],Object.entries(modes).map(([k,name])=>{
+   const r=data.find(a=>a.policy===k);
+   return row([name,num(r.a_n,0),mean(r.a_net,r.a_n),mean(r.same_a_net-r.same_b_net,r.same),num(r.opposite,0),one(r,"a"),one(r,"b"),r.a_only_unpriced+" / "+r.b_only_unpriced])
+  }));
+ }
+ changes(["guardSignal","guardClock"],refresh);
+ refresh();
+}
+showTimingDetail();
 
 function receivedPanel(){
  if(!D.received.length)return;
