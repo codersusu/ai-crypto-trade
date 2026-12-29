@@ -1,4 +1,4 @@
-"""Flat 4 bp sensitivity on Binance USDT. Not a reconstructed fee calendar."""
+"""Historical and discounted flat-fee sensitivities on Binance USDT. Not a reconstructed fee calendar."""
 
 from datetime import date
 import argparse
@@ -13,6 +13,16 @@ from ledger import verify
 from market import load, csv
 from public_data import D1, ANCHORS, T
 from research import intervals, stat, RULES
+
+
+ASSUMED = {
+    "standard": (5.0, 1.0),
+    "old": (4.0, 1.0),
+    "old_only": (4.0, 0.0),
+    "bnb": (4.5, 1.0),
+    "old_bnb": (3.6, 1.0),
+    "old_bnb_only": (3.6, 0.0),
+}
 
 
 def run(symbol, test=False):
@@ -37,8 +47,8 @@ def run(symbol, test=False):
                 if test and label != "whole":
                     continue
                 pair = {}
-                for fee in (5, 4):
-                    case = Case(fee, 1)
+                for scenario, (fee, extra) in ASSUMED.items():
+                    case = Case(fee, extra)
                     d, t, f = replay(
                         signals,
                         m.seconds,
@@ -52,6 +62,7 @@ def run(symbol, test=False):
                     verify(d, t, f, case, y, m.seconds)
                     x = stat(d, t)
                     x["max_30d"] = d.turnover.rolling(30, min_periods=1).sum().max()
+                    x["max_31d"] = d.turnover.rolling(31, min_periods=1).sum().max()
                     np.testing.assert_allclose(
                         x["fee"], x["turnover"] * fee / 10000, atol=1.0e-7, rtol=1.0e-10
                     )
@@ -70,20 +81,29 @@ def run(symbol, test=False):
                             np.testing.assert_allclose(
                                 x[col], r[col], atol=1.0e-7, rtol=1.0e-10
                             )
-                    pair[fee] = x
-                rows.append(
-                    dict(
-                        symbol=symbol,
-                        group=group,
-                        rule=k,
-                        period=label,
-                        **pair[4],
-                        ref_final=pair[5]["final"],
-                        ref_fee=pair[5]["fee"],
-                        ref_max_30d=pair[5]["max_30d"],
-                        gain=pair[4]["final"] - pair[5]["final"],
+                    pair[scenario] = x
+                baseline = pair["standard"]
+                for scenario, x in pair.items():
+                    if scenario == "standard":
+                        continue
+                    fee, extra = ASSUMED[scenario]
+                    rows.append(
+                        dict(
+                            symbol=symbol,
+                            group=group,
+                            rule=k,
+                            period=label,
+                            scenario=scenario,
+                            charge=fee,
+                            slip=extra,
+                            **x,
+                            ref_final=baseline["final"],
+                            ref_fee=baseline["fee"],
+                            ref_max_30d=baseline["max_30d"],
+                            ref_max_31d=baseline["max_31d"],
+                            gain=x["final"] - baseline["final"],
+                        )
                     )
-                )
             print(symbol, k, len(rows), flush=True)
     return pd.DataFrame(rows)
 
@@ -100,5 +120,6 @@ if __name__ == "__main__":
             break
     if not args.probe:
         out = pd.concat(frames, ignore_index=True)
-        assert not out.duplicated(["symbol", "rule", "period"]).any()
-        csv(out, T / "old_usdt.csv.gz")
+        assert not out.duplicated(["symbol", "rule", "period", "scenario"]).any()
+        csv(out[out.scenario.eq("old")], T / "old_usdt.csv.gz")
+        csv(out[~out.scenario.eq("old")], T / "discount_usdt.csv.gz")

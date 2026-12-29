@@ -650,6 +650,42 @@ def spreads():
     COUNT["tickets"] += len(visited)
 
 
+def historical_fees():
+    rates = {
+        "old": (4, 1),
+        "old_only": (4, 0),
+        "old_bnb": (3.6, 1),
+        "bnb": (4.5, 1),
+        "old_bnb_only": (3.6, 0),
+    }
+    ref = {}
+    for coin in ("btc", "eth"):
+        for suffix in ("", "_extra"):
+            for r in rows(coin + suffix + "_performance"):
+                if r["scenario"] == "standard":
+                    k = key(r, "symbol rule period")
+                    require(k not in ref, k)
+                    ref[k] = r
+    seen = set()
+    for file in ("old_usdt", "discount_usdt"):
+        for r in rows(file):
+            k = key(r, "symbol rule period")
+            case = r["scenario"]
+            require((k, case) not in seen and k in ref and case in rates, k)
+            seen.add((k, case))
+            pnl(r)
+            prior = ref[k]
+            near(r["ref_final"], prior["final"], k)
+            near(r["ref_fee"], prior["fee"], k)
+            near(r["final"], total(r, "ref_final gain"), k)
+            near(r["charge"], rates[case][0], k)
+            near(r["slip"], rates[case][1], k)
+            near(r["fee"], val(r, "turnover") * rates[case][0] * 1.0e-4, k)
+            for p in ("", "ref_"):
+                require(0 <= val(r, p + "max_30d") <= val(r, p + "max_31d") + 1.0e-6, k)
+    require(len(seen) == len(ref) * len(rates), "fee paths")
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -799,6 +835,8 @@ def main():
         if include("grid_performance"):
             grid_check()
         standard_groups()
+        if include("discount_usdt"):
+            historical_fees()
         if include("touch_performance"):
             touch_paths()
         if include("spread_audit"):

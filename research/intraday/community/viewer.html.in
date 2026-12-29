@@ -113,7 +113,7 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <label>排序<select id="sort"><option value="source">固定来源顺序</option><option value="total">累计净收益从高到低</option><option value="stress">压力回撤从低到高</option><option value="trades">交易次数从多到少</option><option value="outside_top5">去掉五笔最佳后从高到低</option></select></label>
 </div>
 <div id="grid" class="scroll" tabindex="0" role="region" aria-label="独立账户比较"></div>
-<div class="caption">没有对未回放的费率做插值。2 bp 情景仅测算成本门槛，未假设挂单必成。4 bp 是统一历史敏感性，4.5 bp 假设具备折扣。0 + 0 仍保留资金费、手数及实际成交门槛。日终回撤按每天余额，压力回撤计入持仓期间的不利标记价。剔除最佳五笔只减去原账本的净利，不改变后续仓位。部分历史早于规则发表，任何短期排名均有筛选偏差。</div>
+<div class="caption">没有对未回放的费率做插值。2 bp 情景仅测算成本门槛，未假设挂单必成。4 bp 是统一历史敏感性。3.6 与 4.5 bp 分别假定早期与现行 BNB 折扣，不计持币成本。0 + 0 仍保留资金费、手数及实际成交门槛。日终回撤按每天余额，压力回撤计入持仓期间的不利标记价。剔除最佳五笔只减去原账本的净利，不改变后续仓位。部分历史早于规则发表，任何短期排名均有筛选偏差。</div>
 </div>
 </section>
 <section id="venues">

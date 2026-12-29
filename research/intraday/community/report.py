@@ -48,6 +48,10 @@ CASES = {
     "gross": "0 + 0 bp　｜　保留资金费",
     "hurdle2": "2 + 0 bp　｜　纯成本门槛",
     "low_fee": "4.5 + 0 bp　｜　折扣情景",
+    "bnb": "4.5 + 1 bp　｜　BNB 假设",
+    "old_only": "4 + 0 bp　｜　早期佣金",
+    "old_bnb": "3.6 + 1 bp　｜　早期折扣",
+    "old_bnb_only": "3.6 + 0 bp　｜　早期折扣",
     "old": "4 + 1 bp　｜　历史费率假设",
     "fee_only": "5 + 0 bp　｜　只计佣金",
     "stress": "5 + 7 bp　｜　成本加压",
@@ -133,6 +137,9 @@ def load_performance(preview):
     if (T / "old_usdt.csv.gz").is_file() or not preview:
         for r in read("old_usdt"):
             add("old", r["symbol"][:3], r["period"], r["rule"], r, "old")
+    if (T / "discount_usdt.csv.gz").is_file() or not preview:
+        for r in read("discount_usdt"):
+            add("discount", r["symbol"][:3], r["period"], r["rule"], r, r["scenario"])
     if (T / "uncertainty_extended.csv").is_file() or not preview:
         for r in read("uncertainty_extended"):
             if r["benchmark"] == "cash":
@@ -148,7 +155,9 @@ def load_performance(preview):
                 else not d["bands"]
             )
             assert set(d["cases"]) == set(CASES) - (
-                {"old"} if d["period"] == "december" else set()
+                {"old", "bnb", "old_bnb", "old_bnb_only", "old_only"}
+                if d["period"] == "december"
+                else set()
             )
     if not preview:
         assert len(data) == len(RULES) * 2 * len(PERIODS)
