@@ -362,6 +362,68 @@ def provenance():
     return source
 
 
+def fast_windows():
+    """Keep markout intervals separate from capacity-limited trade economics."""
+    prices = {
+        (r["asset"], r["period"], r["delay"]): r
+        for r in read("clock_prices")
+        if r["period"] in ("whole", "published")
+    }
+    books = list(read("clock_book"))
+    out = []
+    for r in read("clock_interval"):
+        if r["block"] != "30" or not r["series"].startswith("delay"):
+            continue
+        a, p, d = r["asset"], r["period"], r["series"][5:]
+        m = prices[a, p, d]
+        assert math.isclose(
+            float(m["first_gross_bp"]), float(r["mean_bp"]), abs_tol=1.0e-9
+        )
+        b = [
+            z
+            for z in books
+            if z["asset"] == a
+            and z["delay"] == d
+            and (p == "whole" or z["day"] >= "2026-07-21")
+        ]
+        n = sum(int(z["matched"]) for z in b)
+        avg = math.fsum(float(z["net_after_5bp"]) * int(z["matched"]) for z in b) / n
+        out.append(
+            dict(
+                asset=a,
+                period=p,
+                delay=int(d),
+                n=n,
+                book=round(avg, 6),
+                **convert(r, "mean_bp lower_bp upper_bp"),
+                **convert(m, "priced filled filled_net_bp break_even_per_side_bp"),
+            )
+        )
+    assert len(out) == 16
+    return out
+
+
+def events():
+    data = []
+    for r in read("byforce_history"):
+        if r["delay"] == "infeasible":
+            continue
+        data.append(
+            dict(
+                provider=r["provider"],
+                asset=r["asset"],
+                rule=r["rule"],
+                depth=r["depth"],
+                delay=r["delay"],
+                **convert(
+                    r, "signals paired active mid gross net net_lo net_hi stress"
+                ),
+            )
+        )
+    assert len(data) == 96
+    return data
+
+
 def render(preview=False):
     bundle = dict(
         rules=RULES,
@@ -378,6 +440,8 @@ def render(preview=False):
         continuity=continuation(),
         transfer=follower(),
         latency=latency(preview),
+        clocks=fast_windows(),
+        force=events(),
         legacy=other(),
         preview=preview,
     )

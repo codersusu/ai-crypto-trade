@@ -180,6 +180,37 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 </section>
 <section id="latency">
 <h2><span>06</span>行情早到，成交会更好吗</h2>
+<p>每小时第 00、15、30、45 分钟开始前，用过去六个月训练的模型决定方向。把入场和十秒后的退出一起推迟，看剩下的价格变化够不够付费。以下收益和成本都用基点表示，1 bp 为 0.01%。</p>
+<div class="box">
+<div class="controls">
+<label>永续合约<select id="fastAsset"><option value="BTC">BTCUSDT</option><option value="ETH">ETHUSDT</option></select></label>
+<label>测试区间<select id="fastPeriod"><option value="whole">2024 年 11 月至 2026 年 11 月</option><option value="published">2026 年 7 月 21 日至 11 月底</option></select></label>
+</div>
+<div class="focus">
+<div>
+<div class="song"><h3>十秒价格优势</h3><span>毛收益 · bp</span></div>
+<div id="fastPlot"></div>
+<p class="note">点为可定价时的平均方向收益，横线是按 30 日分块的 95% 区间。短周期的可用分块较少。虚线表示零。</p>
+</div>
+<div>
+<div class="song"><h3>等 2 秒再交易</h3><span id="fastSymbol"></span></div>
+<div class="money" id="fastMoney"></div>
+<dl class="metrics" id="fastLedger"></dl>
+<p class="note">费用上限按模拟价差收益除以双边成交额计算。盘口对照仅用月初抽样日，同一时刻穿过两次买卖价差，另外每边付 5 bp。</p>
+</div></div>
+<div class="scroll" id="fastTable" role="region" tabindex="0" aria-label="十秒优势随延迟的变化"></div>
+<div class="caption">首笔间的方向变化、成交容量受限的逐笔结果、月初盘口能够成交的样本，三者分母不同。表中的逐笔净值按每边 5 bp 佣金和 1 bp 额外成交差计。未把十秒的收益累计成一个账户。</div>
+</div>
+<p>另一种短时信息来自强平。用 2025 年 3 月至 2026 年 11 月的 21 个首日，对照 Bybit 的全量推送与币安快照。均在币安 USDT 对手盘口试算。选择延迟和方向，查看收到消息后持有 15 分钟的结果。</p>
+<div class="box">
+<div class="controls">
+<label>交易方向<select id="forceRule"><option value="reverse">逆强平方向</option><option value="continue">顺强平方向</option></select></label>
+<label>收到后再等<select id="forceDelay"><option value="500">500 毫秒</option><option value="100">100 毫秒</option><option value="2000">2 秒</option><option value="60000">60 秒</option></select></label>
+<label>一档可用量<select id="forceDepth"><option value="0.5">一半</option><option value="1">全部</option></select></label>
+</div>
+<div class="scroll" id="forceTable" role="region" aria-label="强平信号的跨市场观察" tabindex="0"></div>
+<div class="caption">单条名义额至少 1 万美元，冷却一分钟。Bybit 破产价用于名义额估计。延迟向上取整至整秒，买卖各收 5 bp，压力情景另加 1 bp。区间按日期重抽。其他合约为历史流动性排第 6、18、36 的三种。不同市场事件不相同，不能由此分离推送方式的影响。</div>
+</div>
 <p>2026 年 12 月 29 日 UTC，同一台云主机对 11 个币安 USDT 永续合约的观察。选择等待时间，查看哪些分钟线在决策时已收到，哪些可以用已到达的聚合成交补算。时间按交易所时钟的中心估计校正。</p>
 <div class="box" id="latencyPanel">
 <div class="controls"><label>分钟结束后等待<select id="untilMs"></select></label></div>
@@ -270,7 +301,7 @@ function plot(a){
  });
  svgEl.addEventListener("pointerleave",()=>show(last));show(last)
 }
-let focusKey="ETH_NY_ORB",active=[];
+let focusKey="ETH_PIVOT_VW",active=[];
 function detail(d){
  const {a,x}=d;
  focusKey=key(a);
@@ -393,6 +424,49 @@ function original(){
  const z=D.legacy.filter(a=>a.delay===v("delay")&&a.reference===v("reference")&&a.floor===v("floor")).sort((a,b)=>+a.bps-+b.bps);
  $("ogrid").innerHTML=rows(["单边 bp","盈利账户","年化中位数","最高年化","期末中位数 USDT"],z.map(a=>row([a.bps,a.positive+" / 14",signed(a.median,pct),signed(a.max,pct),num(a.final_median)])))
 }
+function fastPanel(){
+ const f=D.clocks.filter(t=>t.period===v("fastPeriod")&&t.asset===v("fastAsset")).sort((a,b)=>a.delay-b.delay);
+ const primary=f.find(t=>t.delay===2);
+ const bp=x=>signed(x,t=>num(t,3)),label=r=>r.delay===0?"不等":r.delay+" s";
+ $("fastMoney").innerHTML=bp(primary.break_even_per_side_bp)+"<small>bp　能承受的单边总成本</small>";
+ $("fastSymbol").textContent=primary.asset+"USDT";
+ $("fastLedger").innerHTML=facts([
+  ["首笔之间毛收益",bp(primary.mean_bp)],["可定价",num(primary.priced,0)],
+  ["实际模拟成交",num(primary.filled,0)],["逐笔净值 bp",bp(primary.filled_net_bp)],
+  ["月初盘口配对",num(primary.n,0)],["盘口净值 bp",bp(primary.book)]
+ ]);
+ const lo=Math.min(-.05,...f.map(r=>r.lower_bp)),hi=Math.max(.15,...f.map(r=>r.upper_bp));
+ const x=t=>60+288*(t-lo)/(hi-lo);
+ let svg='<svg viewBox="0 0 425 170" role="img" aria-label="入场延迟与十秒方向毛收益的分块区间">';
+ for(const z of [0,.5,1]){
+   const t=lo+(hi-lo)*z;
+   svg+='<text x="'+x(t)+'" y="160" text-anchor="middle">'+num(t,3)+'</text>';
+ }
+ svg+='<path d="M'+x(0)+' 6 V142" stroke="var(--sub)" stroke-dasharray="3 4"/>';
+ f.forEach((r,i)=>{
+   const y=20+34*i, c=r.lower_bp>0?"var(--a)":r.upper_bp<0?"var(--red)":"var(--sub)";
+   svg+='<path d="M54 '+y+'H355" stroke="var(--thin)"/><text x="0" y="'+(y+4)+'">'+label(r)+'</text>';
+   svg+='<path d="M'+x(r.lower_bp)+' '+y+' H'+x(r.upper_bp)+'" stroke="'+c+'" stroke-width="4" stroke-linecap="round"/>';
+   svg+='<circle cx="'+x(r.mean_bp)+'" cy="'+y+'" r="5" fill="'+c+'" stroke="white"/>';
+   svg+='<text x="420" y="'+(y+4)+'" text-anchor="end">'+num(r.mean_bp,3)+'</text>';
+ });
+ $("fastPlot").innerHTML=svg+'</svg>';
+ $("fastTable").innerHTML=rows(["等待","毛收益","95% 区间","单边成本上限","成交笔数","逐笔净值","月初盘口净值"],f.map(r=>row([
+  label(r),bp(r.mean_bp),num(r.lower_bp,3)+" 至 "+num(r.upper_bp,3),bp(r.break_even_per_side_bp),num(r.filled,0),bp(r.filled_net_bp),bp(r.book)
+ ])));
+}
+function forcePanel(){
+ const opts=D.force.filter(r=>r.depth===v("forceDepth")&&r.rule===v("forceRule")&&r.delay===v("forceDelay"));
+ const rank={BTC:1,ETH:2,alts:3};
+ opts.sort((a,b)=>rank[a.asset]-rank[b.asset]||a.provider.localeCompare(b.provider));
+ $("forceTable").innerHTML=rows(["强平来源与币种","配对 / 触发","中间价 bp","过价后 bp","扣费净 bp","95% 区间","压力净 bp"],opts.map(r=>row([
+   r.provider+" · "+(r.asset==="alts"?"其他":r.asset),num(r.paired,0)+" / "+num(r.signals,0),signed(r.mid),signed(r.gross),signed(r.net),
+   num(r.net_lo)+" 至 "+num(r.net_hi),signed(r.stress)
+ ])));
+}
+changes(["fastPeriod","fastAsset"],fastPanel);fastPanel();
+changes(["forceDepth","forceDelay","forceRule"],forcePanel);forcePanel();
+
 function livePanel(){
  if(!D.latency.bars.length){$("latencyPanel").textContent="尚未结束现场采样。";return}
  const rate=(n,d)=>d?pct(n/d,1):"—";
