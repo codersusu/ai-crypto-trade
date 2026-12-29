@@ -9,7 +9,7 @@ from execution import replay
 from ledger import verify
 from test_grid import arrays
 from test_public_fills import month, sample, DAY, M
-from fill_tables import descriptive, streak, follow
+from fill_tables import descriptive, streak, follow, align_risk
 from fill_cohorts import transfer
 
 
@@ -49,8 +49,12 @@ class TransferTests(unittest.TestCase):
             )
             for i in range(5)
         ]
-        r = month(orders)
+        raw = month(orders)
+        empty = raw.iloc[:0][["key"]].assign(market=0, backstop=0)
+        r = align_risk(raw, empty)
         a = descriptive(r)
+        self.assertEqual(a["liquidation_flags"], 0)
+        self.assertEqual(a["both_roles"], 0)
         self.assertAlmostEqual(a["actual_fee_bp"], 4.0)
         self.assertEqual(a["positive"], 1)
         self.assertEqual(a["cycles"], 10)
