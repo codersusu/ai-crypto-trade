@@ -135,6 +135,21 @@
 
 [事先选择](https://github.com/codersusu/ai-trade-lab/commit/384901505f1d559b96c61c2955c6138c6bc0fd2b) · [逐月账户](tables/choice_months.csv.gz) · [费用与速度](tables/choice_performance.csv) · [区间](tables/choice_bands.csv) · [笔数匹配](tables/choice_frequency.csv)
 
+### 进场方向能否推广到历史山寨币
+
+沿用第一轮 D−2 流动性名单，取前 36 中除 BTC、ETH 以外的 34 个名额。2,160 天共有 73,440 个资产日，覆盖 283 个代码，分身份和数据连续段预热，后来的退市币仍在历史表中。比较的是[六套方向信号](tables/alts_signals.csv)，15 分钟信号持有一小时，小时信号持有四小时，退出统一化。每笔目标净值 5%，至多四多四空，目标合计至多 40%，同币不叠加，等待一分钟后按容量约束用分钟成交均价模拟。与 BTC、ETH 原策略的止盈止损和逐秒执行不同。
+
+|最近 699 天|基准开仓数|免佣无滑点年化|每边 5 bp 年化|每边 5 + 3 bp 年化|基准压力回撤|
+|---|---:|---:|---:|---:|---:|
+|SPIKE|16,233|−2.53%|−33.36%|−47.36%|71.05%|
+|MACD15|20,843|−9.76%|−43.97%|−58.20%|81.59%|
+|TRIPLE|19,722|+6.83%|−30.38%|−47.17%|71.30%|
+|PIVOT_VW|12,053|−7.91%|−29.85%|−40.80%|64.00%|
+|EMP_HA|506|+0.22%|−0.95%|−1.66%|4.84%|
+|ICHIMOKU|3,884|−3.98%|−11.93%|−16.60%|33.38%|
+
+六者在基准与仅计 5 bp 的情况下都亏损。[EMP_HA 的分块区间](tables/uncertainty_alts.csv)含零，不能断言该小幅负数会延续。全期前四个高频账户都降至约 100 USDT。到这个余额，5% 预算已碰到 5 USDT 最小名义额，持续无法开仓。强制交易会低估这一限制。完整[账户](tables/alts_performance.csv.gz)和[分段名单](tables/alts_panel.csv.gz)保留各时段和未成交原因。
+
 ## 两条赚过钱的公开思路
 
 ### 趋势规则降低过回撤，持仓大多跨夜
@@ -511,6 +526,8 @@ python3 snapshots.py history
 python3 post_replay.py BTCUSDC ETHUSDC BTCUSDT ETHUSDT combine
 python3 through_data.py
 python3 through_replay.py
+python3 candidate_data.py
+python3 candidate_replay.py
 python3 level_replay.py BTCUSDC ETHUSDC BTCUSDT ETHUSDT combine
 for venue in USDC USDT Bitfinex combine
 do
