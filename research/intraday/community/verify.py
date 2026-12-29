@@ -1786,6 +1786,85 @@ def pressure_check():
         near(r["estimate"], data[k[:-1] + ("y26", "standard")]["total"], k)
 
 
+def clock_check():
+    import calendar
+
+    info = unique("clock_sources", "symbol tag", "sources")
+    fits = unique("clock_fits", "asset month")
+    short = unique("clock_short", "asset period")
+    minutes = unique("clock_prices", "asset period delay")
+    quotes = unique("clock_book", "asset day delay")
+    require(
+        (len(info), len(fits), len(short), len(minutes), len(quotes))
+        == (62, 50, 54, 216, 200),
+        "clock calendar",
+    )
+    for k, z in info.items():
+        m = date.fromisoformat(k[1] + "-01")
+        days = calendar.monthrange(m.year, m.month)[1]
+        near(z["days"], days, k)
+        near(z["windows"], 96 * days, k)
+        for f in ("parser", "tape", "sha256"):
+            require(re.fullmatch(r"[a-f0-9]{64}", z[f]), k)
+    for k, r in fits.items():
+        month = date.fromisoformat(k[1] + "-01")
+        begin = date.fromisoformat(r["first_train"])
+        require(
+            begin.day == 1
+            and 12 * (month.year - begin.year) + month.month - begin.month == 6,
+            k,
+        )
+        near(r["train"], (month - begin).days * 96, k)
+        near(r["test"], calendar.monthrange(month.year, month.month)[1] * 96, k)
+        t = short[k]
+        require(
+            num(t, "boundaries")
+            == num(r, "test")
+            >= num(r, "forecasts")
+            >= num(t, "observations"),
+            k,
+        )
+        require(
+            num(r, "train") >= num(r, "train_r")
+            and num(r, "train") >= num(r, "train_f")
+            and 0 <= num(r, "variables") <= 40,
+            k,
+        )
+    for a in ("BTC", "ETH"):
+        normal = short[a, "whole"]
+        items = [short[k] for k in fits if k[0] == a]
+        near(
+            normal["gross_bp"],
+            math.fsum(val(z, "gross_bp") * num(z, "observations") for z in items)
+            / num(normal, "observations"),
+            a,
+        )
+        near(normal["boundaries"], (date(2026, 12, 1) - date(2024, 11, 1)).days * 96, a)
+        near(normal["observations"], sum(num(z, "observations") for z in items), a)
+    for k, r in minutes.items():
+        v = val(r, "turnover")
+        require(
+            v > 0 and num(r, "eligible") >= num(r, "filled") >= num(r, "partial"), k
+        )
+        near(r["net_usdt"], val(r, "gross_usdt") * (1 + 5.0e-8) - v * 0.0006, k)
+        near(r["break_even_per_side_bp"], val(r, "gross_usdt") * 10000 / v, k)
+        near(r["net_per_side_bp"], val(r, "net_usdt") * 10000 / v, k)
+    for k, r in quotes.items():
+        require(96 >= num(r, "matched") >= num(r, "common"), k)
+        if num(r, "matched"):
+            near(val(r, "executable_bp") - 10, r["net_after_5bp"], k)
+    paths = unique("clock_performance", "asset rule period scenario")
+    require(len(paths) == 184, "clock accounts")
+    for k, r in paths.items():
+        require(num(r, "delay") >= (60 if k[1] == "FLOW60" else 10), k)
+        near(r["fee"], val(r, "turnover") * val(r, "commission_bp") / 10000, k)
+    head = unique("clock_uncertainty", "asset rule block")
+    require(len(head) == 24, "clock inference")
+    for k, r in head.items():
+        near(r["estimate"], paths[k[0], k[1], "whole", "standard"]["cagr"], k)
+    COUNT["clock_fits"] += len(fits)
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -1900,6 +1979,7 @@ def standard_groups():
     if include("transfer_performance"):
         account("transfer", "asset venue band horizon", count=180)
     if include("clock_performance"):
+        clock_check()
         data = unique("clock_performance", "asset rule period scenario")
         audit = unique("clock_accounting", "asset rule period scenario")
         require(data.keys() == audit.keys(), "clock identities")
