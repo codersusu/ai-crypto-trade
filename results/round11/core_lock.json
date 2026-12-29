@@ -1,0 +1,40 @@
+{
+  "checks": 384,
+  "controls": [
+    "C",
+    "sooner",
+    "clock24",
+    "clock8",
+    "clock4",
+    "clock1",
+    "one_alert"
+  ],
+  "daily": 2186,
+  "discrepancy": 1.249000902703301e-16,
+  "extra_days": 340,
+  "missing": 197,
+  "protocol": "2b84cd56c2850d6b105d1eb693c3e7cb4f81d285",
+  "pulses": 455,
+  "schedules": {
+    "clock1": {
+      "count": 52464,
+      "root": "f334f4c4ee58490916622b9eff83e504ba9332587c47a55b48db6e05b1e4f58f"
+    },
+    "clock24": {
+      "count": 2186,
+      "root": "3f4b8a5da67bb89e9b40ef3b260452d6372f05fa671951cf5c9ebe4747e73b7e"
+    },
+    "clock4": {
+      "count": 13116,
+      "root": "c3f36da8c5d452e33729dea4da64c4d54e0827ad86b9aeed48a3d45afed82a21"
+    },
+    "clock8": {
+      "count": 6558,
+      "root": "6dafc208629ea6a6eba276d1249ba33d91cb23ae6867d7d327ffb2abc11bf2fb"
+    },
+    "one_alert": {
+      "count": 2526,
+      "root": "b4eecb44089ca67ba2af2ea2cc27461e7d30dd65453946dedea07f1508db144e"
+    }
+  }
+}

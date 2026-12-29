@@ -112,13 +112,13 @@ class Engine:
         start,end=m.span(period)
         ids,w=self.core[c.core]
         plan,ws,key,daily_book,evt=self.prepare(c,start) if request is None else request
-        defaults=dict(fund=0,lag=0,extra=0,mult=1.,capacity=1.,minimum=5.,penalty=.05,halt=None,initial=CAP)
+        defaults=dict(fund=0,lag=0,extra=0,mult=1.,capacity=1.,minimum=5.,penalty=.05,halt=None,initial=CAP,restrike=False)
         defaults.update(TESTS[test])
         defaults.update(change)
         halt=defaults['halt']
         settings=np.array([defaults['initial'],defaults['mult'],defaults['capacity'],defaults['minimum'],
                             defaults['penalty'],c.weight,defaults['lag'],defaults['extra'],defaults['fund'],
-                            RISK[c.risk],daily_book,evt,0.,0 if halt is None else m.date.get_loc(halt)],dtype='d')
+                            RISK[c.risk],daily_book,evt,defaults['restrike'],0 if halt is None else m.date.get_loc(halt)],dtype='d')
         count=(end-start+1)*32 if trace else 0
         for _ in range(2):
             days=np.zeros((end-start+1,len(S)))

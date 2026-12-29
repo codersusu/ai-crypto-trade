@@ -31,6 +31,8 @@ extern "C" int run11(const int* adr,const double* day,const double* bars,const d
    minimum=params[3],penalty=params[4],coreShare=params[5];
  const int daysLag=int(params[6]),extra=int(params[7]),fund=int(params[8]),protect=int(params[9]);
  const bool daily=bool(params[10]),isEvent=bool(params[11]);
+ // Only the separately registered core frequency diagnostic sizes unchanged weights again.
+ const bool restrike=bool(params[12]);
  const int outage=int(params[13]);
  vector<Position> p(n);
  vector<int> active,touched;
@@ -178,7 +180,7 @@ extern "C" int run11(const int* adr,const double* day,const double* bars,const d
          if(j<0)continue;
          auto& b=p[j];
          double w=ws[key*kb+a];
-         if((!daily||isEvent)&&w==b.weight) {b.changed=false;continue;}
+         if(!restrike&&(!daily||isEvent)&&w==b.weight) {b.changed=false;continue;}
          b.changed=bool(w||b.weight||b.sleeve);
          double ref=daily?info(j,OPEN):b.pre;
          if(w && ref<=0){z[NOPRICE]++;w=0.;}
