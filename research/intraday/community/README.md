@@ -781,6 +781,7 @@ python3 first_replay.py majors
 python3 first_replay.py alts
 python3 first_replay.py combine
 python3 first_raw.py report
+python3 first_cash.py
 ```
 
 **无法事后下载的部分。** [现场行情](forward.py)、[全量强平](byforce_feed.py)与[同步跨平台行情](pulse.py)来自当时的云端接收，交易所不会保存这台机器的到达时间。原始流未入库。只有保留本机缓存时才可按下列顺序重算。换时段观察将产生另一份样本。研究期间的临时对照、网页存档和未公开的个人级别中间表同样没有入库。代码提供了规则、汇总输出及检查方式，新下载不保证文件逐字节相同。

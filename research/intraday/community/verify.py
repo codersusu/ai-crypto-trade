@@ -1261,6 +1261,87 @@ def speeds(kinds=3, raw=True):
         COUNT["impact_raw"] += len(x)
 
 
+def first_ledgers():
+    keys = "lag hold period scenario"
+    ledger = unique("first_cash_results", keys)
+    first = unique("first_results", "asset lag hold period")
+    require(len(ledger) == 150, "first account panels")
+    days = defaultdict(list)
+    for r in rows("first_cash_daily"):
+        days[key(r, keys)].append(r)
+    require(days.keys() == ledger.keys(), "fixed account calendar")
+    for k, r in ledger.items():
+        d = days[k]
+        require(len(d) == {"whole": 487, "y25": 153, "y26": 334}[k[2]], k)
+        nav = 1000
+        high = 1000
+        for j, q in enumerate(d):
+            require(num(q, "day") == num(d[0], "day") + j, k)
+            nav += val(q, "change")
+            near(q["nav"], nav, k)
+            require(val(q, "low") - 1e-6 <= nav <= val(q, "high") + 1e-6, k)
+            high = max(high, val(q, "high"))
+            require(val(q, "stress") <= 1 - val(q, "low") / high + 1e-6, k)
+        near(r["final"], nav, k)
+        near(r["pnl"], nav - 1000, k)
+        near(r["pnl"], sum(val(q, "realized") for q in d), k)
+        near(r["signals"], total(r, "entries paused busy full empty"), k)
+        near(r["entries"], sum(num(q, "entries") for q in d), k)
+        near(r["peak_ratio"], max(val(q, "ratio") for q in d), k)
+        near(r["peak_mark"], max(val(q, "exposure") for q in d), k)
+        near(r["stress"], max(val(q, "stress") for q in d), k)
+        near(r["best"], max(val(q, "change") for q in d), k)
+        near(r["worst"], min(val(q, "change") for q in d), k)
+        near(r["outside_best_day"], nav - 1000 - val(r, "best"), k)
+        near(
+            r["weighted_bp"],
+            1e4 * val(r, "unlimited_pnl") / val(r, "unlimited_value"),
+            k,
+        )
+        require(num(r, "peak_slots") <= 8, k)
+        if k[2] == "whole":
+            ref = first[("alts",) + k[:3]]
+            near(r["equal_bp"], ref[k[-1]], k)
+            near(r["signals"], ref["signals"], k)
+            near(r["unlimited_value"], ref["filled"], k)
+        if r["cagr"]:
+            near(r["cagr"], (nav / 1000) ** (365 / len(d)) - 1, k)
+    orders = defaultdict(list)
+    for r in rows("first_cash_orders"):
+        k = key(r, "lag hold") + ("whole", "net")
+        orders[k].append(r)
+        px = val(r, "px")
+        side = num(r, "side")
+        near(r["profit"], val(r, "net") * val(r, "filled") / 1e4, k)
+        i = 1 + side * 0.0003
+        o = (1 - side * 0.0003) * val(r, "out") / px
+        near(r["net"], 1e4 * side * (o - i) + val(r, "funding") - 5 * (i + o), k)
+    require(len(orders) == 10, "first account transactions")
+    for k, g in orders.items():
+        book = ledger[k]
+        near(book["entries"], len(g), k)
+        near(book["traded"], sum(val(q, "filled") for q in g), k)
+        profit = sorted(val(q, "profit") for q in g)
+        near(book["pnl"], math.fsum(profit), k)
+        near(book["outside_top5"], math.fsum(profit[:-5]), k)
+        seen = set()
+        held = {}
+        prev = -1
+        for q in g:
+            t = num(q, "entry")
+            end = num(q, "done")
+            held = {s: y for s, y in held.items() if y >= t}
+            require(q["event"] not in seen and q["symbol"] not in held, k)
+            require(
+                0 <= end - t - 60 * int(k[1]) < 300 and t >= prev and len(held) < 8, k
+            )
+            held[q["symbol"]] = end
+            prev = t
+            seen.add(q["event"])
+    COUNT["first_accounts"] += len(ledger)
+    COUNT["first_tickets"] += sum(map(len, orders.values()))
+
+
 def corrections():
     calendar = unique("repair_days", "symbol day")
     applied = unique("repair_changes", "symbol day")
@@ -2281,6 +2362,8 @@ def main():
             choices()
         if include("first_results"):
             speeds()
+        if include("first_cash_results"):
+            first_ledgers()
         if include("repair_performance"):
             corrections()
         if include("field_bars"):
