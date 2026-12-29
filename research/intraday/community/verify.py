@@ -1471,6 +1471,63 @@ def index_crosscheck():
     require(COUNT["indexed"] == 58, "rule names")
 
 
+def candidate_check():
+    a = list(rows("candidate_archives", "sources"))
+    require(len(a) == 111, "candidate files")
+    require(
+        Counter(r["kind"] for r in a)
+        == Counter(m1=27, mark1=27, trades=27, aggTrades=27, funding_api=1, spot=2),
+        "candidate coverage",
+    )
+    for r in a:
+        require(
+            re.fullmatch(r"[a-f0-9]{64}", r["sha256"]) and num(r, "bytes") > 0, r["tag"]
+        )
+    p = unique("candidate_precision", "day")
+    require(
+        len(p) == 27 and min(p) == ("2026-12-01",) and max(p) == ("2026-12-27",),
+        "candidate dates",
+    )
+    for k, r in p.items():
+        near(total(r, "raw_valid missing"), 1440, k)
+        require(0 <= num(r, "raw_diff") <= num(r, "raw_active") <= 1440, k)
+    fund = unique("candidate_funding", "sec")
+    require(
+        {int(x[0]) for x in fund} == set(range(0, 27 * 86400, 28800)), "candidate rates"
+    )
+    data = account("candidate", "symbol rule", count=12, only=lambda r: True)
+    normalized = {}
+    modes = "signed_second signed_ms posted active gross fees_2_5".split()
+    for k, r in data.items():
+        symbol, rule, mode = k
+        require(
+            symbol == "ETHUSDC" and rule in ("PIVOT_VW", "VW_TREND") and mode in modes,
+            k,
+        )
+        require(
+            r["start"] == "2026-12-01" and r["stop"] == "2026-12-28" and not r["cagr"],
+            k,
+        )
+        near(
+            r["converted"], val(r, "final") * val(r, "fx_close") / val(r, "fx_open"), k
+        )
+        near(r["converted_11"], val(r, "converted") * 0.9989 / 1.0011, k)
+        near(r["without_best"], val(r, "final") - 1000 - val(r, "best_trade"), k)
+        if mode in ("active", "gross"):
+            fee = val(r, "turnover") * (0.0004 if mode == "active" else 0)
+        else:
+            taker = val(r, "turnover") - val(r, "passive_turnover")
+            fee = (
+                0.0004 * taker
+                if mode != "fees_2_5"
+                else 0.0005 * taker + 0.0002 * val(r, "passive_turnover")
+            )
+            require(num(r, "submitted") >= num(r, "rested") >= num(r, "trades"), k)
+        near(r["fee"], fee, k)
+        normalized[k + ("held", "standard")] = r
+    positions("candidate", normalized, "symbol rule scenario", "held")
+
+
 def through_check():
     archives = list(rows("through_archives", "sources"))
     require(
@@ -1740,6 +1797,8 @@ def main():
         standard_groups()
         if include("strategy_index"):
             index_crosscheck()
+        if include("candidate_performance"):
+            candidate_check()
         if include("through_performance"):
             through_check()
         if include("uncertainty_whole"):
