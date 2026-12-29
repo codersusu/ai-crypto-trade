@@ -236,6 +236,43 @@ def venue():
     return list(by.values())
 
 
+def same_time():
+    """Keep cost samples and two-venue cash accounts separate."""
+    fees = []
+    for name in ("pulse", "depth_history"):
+        for r in read(name):
+            keys = ("clock", "asset", "amount", "side", "depth", "max_age", "symbol")
+            fields = "requested observed matched own fee net_bp_mean cross_bp_mean cheaper_blocks blocks"
+            fees.append({k: r[k] for k in keys} | convert(r, fields))
+    assert len(fees) == 288
+    accounts = []
+    names = "touch sent rounds one_leg miss wins net one_leg_net".split()
+    for window in ("history", "field"):
+        totals = {}
+        for r in read(f"pair_{window}_accounts"):
+            k = r["asset"], r["case"], r["threshold"]
+            block = totals.setdefault(k, {name: [] for name in names})
+            for name in names:
+                block[name].append(float(r[name]))
+        for (symbol, mode, limit), block in totals.items():
+            n = len(block["net"])
+            assert n == (11 if window == "history" else 1)
+            accounts.append(
+                dict(
+                    window=window,
+                    asset=symbol,
+                    mode=mode,
+                    threshold=limit,
+                    **{
+                        name: numeric(str(math.fsum(entries)))
+                        for name, entries in block.items()
+                    },
+                )
+            )
+    assert len(accounts) == 60
+    return dict(fees=fees, paired=accounts)
+
+
 def maker():
     fields = "reject_pct complete_rate paired_rate saved_bp saved_miss_bp move_fill_bp move_miss_bp"
     return [
@@ -744,6 +781,7 @@ def render(preview=False):
         accounts=load_performance(preview),
         windowFees=rate_window(preview),
         venues=venue(),
+        sameTime=same_time(),
         queues=maker(),
         posting=posting(preview),
         observed=observed(preview),

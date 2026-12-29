@@ -159,6 +159,27 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div class="box"><div class="controls"><label>首批规则<select id="vrule"></select></label></div>
 <div id="vgrid" class="scroll" tabindex="0" role="region" aria-label="市场费率比较"></div>
 <div class="caption">粗体是研究采用的单边费率，币安 USDT 为 5 bp，币安 USDC 为 4 bp，Bitfinex 为 0 bp。其余是固定行情下重跑的费率情景。金额按各自结算单位，未扣换汇、转账、对手方及出入金成本。不同合约的筹码、价格、资金费和可成交量会同时改变。短窗口不报年化。</div></div>
+<p>同一时刻下相近金额的单，能省多少？各市场按自己的中间价向下取整至 0.001 币。只有三个市场的报价都符合时间和数量要求才计入成本。把报价有效期从 5 秒调到 1 秒，看看还剩多少时点。</p>
+<div class="box">
+<div class="controls">
+<label>时段和时钟<select id="pulseClock"><option value="field">12 月 29 日 · 本机收到</option><option value="local">11 个首日 · 数据商收到</option><option value="server">11 个首日 · 交易所时间</option></select></label>
+<label>单次预算<select id="pulseAmount"><option value="250">250</option><option value="150">150</option></select></label>
+<label>报价有效期<select id="pulseAge"><option value="5">5 秒</option><option value="1">1 秒</option></select></label>
+<label>五档可用量<select id="pulseDepth"><option value="1">全部</option><option value="0.5">一半</option></select></label>
+</div>
+<div class="scroll" id="pulseGrid" tabindex="0" role="region" aria-label="同一时刻三市场的单边成本"></div>
+<div class="caption">成本为吃单均价相对本市场中间价的差额加佣金，单位为 bp。首日为 2026 年 1 至 11 月每月第一天，每分钟过 2 秒观察。现场为 10:15–20:15 UTC 每 2 秒观察一次。缺报价计入分母。报价年龄不等于网速，价格显示时有量也不保证送达后能成交。</div>
+</div>
+<p>同时在币安 USDT 和 Bitfinex USDt 交易，能把价差变成利润吗？两端各预存 500，每腿预算为较少一边余额的一半。按两地同一币种可见的买卖价差触发，允许部分成交和单腿，持有 15 至 60 分钟。</p>
+<div class="box">
+<div class="controls">
+<label>价差门槛<select id="pairMin"><option value="20">20 bp</option><option value="10">10 bp</option><option value="30">30 bp</option></select></label>
+<label>送达与盘口<select id="pairCase"><option value="standard">2 秒送达 · 半量 · 1 秒内更新</option><option value="full">2 秒送达 · 全量</option><option value="age5">2 秒送达 · 5 秒内更新</option><option value="wait10">10 秒送达</option><option value="wait60">60 秒送达</option></select></label>
+</div>
+<div class="scroll" id="pairGrid" tabindex="0" role="region" aria-label="跨所双腿策略模拟账户"></div>
+<div class="caption">这里只改变所选条件，其他保持基准。触发时点可重复，实际尝试数受仓位和时段限制。两侧各给 3 bp 限价保护，单腿错配时再次等待后平掉。每次成交另扣 1 bp。净额按计价币，已含单腿。11 个首日的损益逐日从空仓重启后相加。没有跨所划转，不作全年推算。</div>
+</div>
+
 </section>
 <section id="queue">
 <h2><span>03</span>没挂成时要花多少钱追</h2>
@@ -549,6 +570,26 @@ function venues(){
    pct(a.stress),signed(a.excluding_best5)
  ])))
 }
+function pulseGrid(){
+ const list=D.sameTime.fees.filter(a=>a.clock===v("pulseClock")&&a.max_age===v("pulseAge")&&a.depth===v("pulseDepth")&&a.amount===v("pulseAmount"));
+ const lines=[];
+ for(const asset of ["BTC","ETH"])for(const side of ["buy","sell"]){
+  const one=list.filter(x=>x.asset===asset&&x.side===side);
+  const a=one[0];
+  const prices=["USDT","USDC","F0:USTF0"].map(s=>num(one.find(r=>r.symbol===asset+s).net_bp_mean,3));
+  lines.push(row(["<b>"+asset+"</b>"+(side==="buy"?"买":"卖"),num(a.matched,0)+" / "+num(a.requested,0),pct(a.matched/a.requested,1),...prices]));
+ }
+ $("pulseGrid").innerHTML=rows(["合约与方向","可比 / 原定时点","可比比例","币安 USDT","币安 USDC","Bitfinex USDt"],lines);
+}
+function pairGrid(){
+ const list=D.sameTime.paired.filter(a=>a.threshold===v("pairMin")&&a.mode===v("pairCase"));
+ $("pairGrid").innerHTML=rows(["窗口与币种","触发时点","尝试","配成","单腿","落空","单腿净额","总净额"],list.map(a=>row([
+  "<b>"+a.asset+"</b>"+(a.window==="field"?"现场 10 小时":"11 个首日"),num(a.touch,0),num(a.sent,0),num(a.rounds,0),num(a.one_leg,0),num(a.miss,0),signed(a.one_leg_net),signed(a.net)
+ ])));
+}
+changes(["pulseClock","pulseAmount","pulseAge","pulseDepth"],pulseGrid);pulseGrid();
+changes(["pairMin","pairCase"],pairGrid);pairGrid();
+
 function queues(){
  const label={BTC:"BTC",ETH:"ETH",rank_6:"第 6 名",rank_18:"第 18 名",rank_36:"第 36 名"};
  const data=D.queues.filter(a=>a.model===v("model")&&a.depth===v("depth")&&a.amount===v("amount"));
