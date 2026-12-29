@@ -1,0 +1,13 @@
+asset,source,rule,hold,period,scenario,records,nav_diff,orders,funding,stress_diff,same_minute,positive_ms,abs_overlap_usdt
+alts,liquidation,reverse,60,whole,standard,6642,1.25055521494e-12,6075,567,1.66533453694e-15,0,0,0
+alts,liquidation,reverse,60,y25,standard,2956,1.25055521494e-12,2712,244,7.77156117238e-16,0,0,0
+alts,liquidation,reverse,60,y26,standard,3694,1.93267624127e-12,3371,323,1.05471187339e-15,0,0,0
+alts,liquidation,continue,60,whole,standard,6628,5.68434188608e-12,6061,567,4.82947015712e-15,0,0,0
+alts,liquidation,continue,60,y25,standard,2955,4.09272615798e-12,2711,244,2.60902410787e-15,0,0,0
+alts,liquidation,continue,60,y26,standard,3681,3.29691829393e-12,3358,323,2.27595720048e-15,0,0,0
+alts,liquidation,reverse,240,whole,standard,6294,4.2064129957e-12,4723,1571,2.77555756156e-15,0,0,0
+alts,liquidation,reverse,240,y25,standard,2672,4.09272615798e-12,2000,672,2.77555756156e-15,0,0,0
+alts,liquidation,reverse,240,y26,standard,3647,2.50111042988e-12,2748,899,1.94289029309e-15,0,0,0
+alts,liquidation,continue,240,whole,standard,6282,4.54747350886e-12,4711,1571,3.16413562018e-15,0,0,0
+alts,liquidation,continue,240,y25,standard,2672,3.52429196937e-12,2000,672,2.49800180541e-15,0,0,0
+alts,liquidation,continue,240,y26,standard,3618,2.95585778076e-12,2719,899,2.22044604925e-15,0,0,0
