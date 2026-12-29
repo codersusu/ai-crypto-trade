@@ -915,9 +915,10 @@ python3 first_cash.py
 python3 first_crash.py
 ```
 
-**无法事后下载的部分。** [现场行情](forward.py)、[全量强平](byforce_feed.py)与[同步跨平台行情](pulse.py)来自当时的云端接收，交易所不会保存这台机器的到达时间。原始流未入库。只有保留本机缓存时才可按下列顺序重算。换时段观察将产生另一份样本。研究期间的临时对照、网页存档和未公开的个人级别中间表同样没有入库。代码提供了规则、汇总输出及检查方式，新下载不保证文件逐字节相同。
+**无法事后下载的部分。** [现场行情](forward.py)、[溢价查询](premium_clock.py)、[全量强平](byforce_feed.py)与[同步跨平台行情](pulse.py)来自当时的云端接收，交易所不会保存这台机器的到达时间。原始流未入库。只有保留本机缓存时才可按下列顺序重算。换时段观察将产生另一份样本。研究期间的临时对照、网页存档和未公开的个人级别中间表同样没有入库。代码提供了规则、汇总输出及检查方式，新下载不保证文件逐字节相同。
 
 ```bash
+python3 premium_audit.py
 python3 comparison.py field
 python3 pair_replay.py field
 python3 field.py
