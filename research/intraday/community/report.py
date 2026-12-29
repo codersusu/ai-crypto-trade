@@ -624,6 +624,39 @@ def execution_panels(preview):
         )
         for r in optional("rank_dec_performance")
     ]
+    restart = []
+    for f in ("5", "25"):
+        for r in optional("rank_launch_" + f + "_performance"):
+            restart.append(
+                dict(
+                    feed=r["feed"],
+                    fraction=f,
+                    lag=r["lag"],
+                    start=r["start"],
+                    period=r["period"],
+                    **convert(
+                        r,
+                        "entered partial days final gross funding cagr stress outside_top5 unresolved",
+                    ),
+                )
+            )
+    restart_bands = [
+        dict(
+            fraction=r["fraction"],
+            feed=r["source"],
+            lag=r["lag"],
+            period=r["period"],
+            block=r["block"],
+            **convert(
+                r,
+                "estimate simultaneous_lower simultaneous_upper p_individual p_joint p_across_windows",
+            ),
+        )
+        for r in optional("rank_launch_bands")
+        if r["source"] != "minute"
+    ]
+    assert len(restart) == 90 or (preview and not restart)
+    assert len(restart_bands) == 180 or (preview and not restart_bands)
     assert len(capacity) == 60 or (preview and not capacity)
     assert len(bands) == 120 or (preview and not bands)
     assert len(december) == 6 or (preview and not december)
@@ -647,6 +680,8 @@ def execution_panels(preview):
         capacity=capacity,
         bands=bands,
         december=december,
+        restart=restart,
+        restartBands=restart_bands,
     )
 
 

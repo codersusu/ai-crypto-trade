@@ -248,7 +248,20 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 
 <section id="sample">
 <h2><span>07</span>三个流动性排名为什么看上去特别好</h2>
-<p>此前抽查盘口时固定了历史成交额第 6、18、36 名。只对这三个位置交易溢价反转，结果明显好于相邻排名。把第 3 至第 36 名中任取三个的选择全部列出，看早期优势在后来能保留多少。</p>
+<p>此前抽查盘口时固定了历史成交额第 6、18、36 名。取连续三根 5 分钟溢价收盘均值，偏离零至少 30 bp 就反向交易，持有四小时。早年归档无法证明当时就能实时查询。先看有接口记录后的结果。</p>
+<div id="restartBlock" class="box" hidden>
+<div class="controls">
+<label>成交参照<select id="restartFeed"><option value="aggregate">聚合成交</option><option value="raw">原始逐笔</option><option value="aggressor">仅同向主动成交</option></select></label>
+<label>等待时间<select id="restartDelay"></select></label>
+<label>检验的区块长度<select id="restartDays"><option value="30">30 天</option><option value="90">90 天</option></select></label>
+</div>
+<div class="scroll" id="restartTable" tabindex="0" role="region" aria-label="接口有公开记录后重新开仓"></div>
+<div class="caption">分别从 CCXT 4.3.21、币安 Postman 文件和官方 Python SDK 出现可核证据的次日开始。证据日期不能当作上线公告。各从 1,000 USDT 空仓重开到 2026 年 11 月 30 日，5+3 bp。时段重叠。2 秒和 10 秒为延迟敏感性对照，实际应先确认数据已经收到。同向主动成交是发单后才发生的交易，不能预知哪些单会成交。</div>
+<div class="scroll" id="restartBands" tabindex="0" role="region" aria-label="独立重开的账户与同一时期的候选集"></div>
+<div class="caption">同一起点重开 11,998 个相关账户，按日期同步重抽 5,000 次。下界与上界各为单侧 95% 同时界限。单侧 p 值先按同段所有候选校正，最右列再覆盖三个试验期和两种区块长度。较小的 p 值更支持年化高于零，无法保证未来盈利。</div>
+</div>
+<h3>较早的历史只能作诊断</h3>
+<p>从第 3 至第 36 名任取三个，比较不同组合在早期和后期的表现。以下含 2021 年起数据的部分均有接口历史无法确认的限制。</p>
 <div class="box">
 <div class="controls"><label>按 2021 至 2024 年累计回报分组<select id="rankGroup"><option value="all">所有组合</option><option value="pre_top_tenth">排名前 10%</option><option value="pre_other">其余组合</option></select></label></div>
 <div class="summary" id="rankStats" aria-live="polite"></div>
@@ -668,6 +681,20 @@ function rankSecond(){
   r.lag+" 秒",num(r.entered,0),num(r.final),signed(r.cagr,pct),pct(r.stress),signed(r.gross),signed(r.funding),num(r.fees),num(r.impact),signed(r.outside_top5),num(r.unresolved,0)
  ])));
 }
+function restartTable(){
+ const feed=v("restartFeed"),lag=v("restartDelay"),block=v("restartDays");
+ const a=D.tests.restart.filter(r=>r.feed===feed&&r.lag===lag);
+ const b=D.tests.restartBands.filter(r=>r.feed===feed&&r.lag===lag&&r.block===block);
+ const z=a.sort((r,t)=>r.start===t.start?r.fraction-t.fraction:r.start.localeCompare(t.start));
+ $("restartTable").innerHTML=rows(["公开记录后起点","天数","单币预算","开仓 / 部分","价格毛利","净资金费","期末","年化","压力回撤","去最佳五笔损益","退出缺口"],z.map(r=>row([
+  r.start,num(r.days,0),r.fraction+"%",num(r.entered,0)+" / "+num(r.partial,0),signed(r.gross),signed(r.funding),num(r.final),signed(r.cagr,pct),pct(r.stress),signed(r.outside_top5),num(r.unresolved,0)
+ ])));
+ $("restartBands").innerHTML=rows(["起点","单币预算","年化","同时下界","同时上界","单独 p 值","同段联合 p 值","再校正起点与区块"],z.map(r=>{
+  const x=b.find(m=>m.period===r.period&&m.fraction===r.fraction);
+  return row([r.start,r.fraction+"%",signed(x.estimate,pct),signed(x.simultaneous_lower,pct),signed(x.simultaneous_upper,pct),num(x.p_individual,4),num(x.p_joint,4),num(x.p_across_windows,4)]);
+ }));
+}
+
 function capacityTable(){
  const feed=v("capacityFeed"),lag=v("capacityDelay"),block=v("capacityBlockDays");
  const z=D.tests.capacity.filter(r=>r.feed===feed&&r.lag===lag);
@@ -722,6 +749,12 @@ if(D.tests.replay.length){
  options("rankPeriod",Object.fromEntries(["whole","early","validation","late"].map(p=>[p,D.periods[p]])),"whole");
  changes(["rankPeriod","rankSource","rankScene"],rankSecond);rankSecond();
 }
+if(D.tests.restart.length&&D.tests.restartBands.length){
+ $("restartBlock").hidden=false;
+ options("restartDelay",Object.fromEntries(["2","10","62","122","420"].map(n=>[n,n+" 秒"])),"62");
+ changes(["restartFeed","restartDelay","restartDays"],restartTable);restartTable();
+}
+
 if(D.tests.capacity.length&&D.tests.bands.length&&D.tests.december.length){
  $("capacityBlock").hidden=false;
  options("capacityDelay",Object.fromEntries(["2","10","62","122","420"].map(n=>[n,n+" 秒"])),"62");

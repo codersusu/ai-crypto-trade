@@ -2993,6 +2993,123 @@ def launch_ledgers():
     return anchors, cal, out
 
 
+def launch_family(launch):
+    from itertools import combinations
+    from statistics import median
+
+    anchors, cal, records = launch
+    triplets = list(combinations(range(3, 37), 3))
+    fixed = unique("rank_family_distribution", "portfolios window fraction")
+    comparison = unique("rank_launch_comparison", "period fraction")
+    require(
+        set(comparison) == {(k, f) for k in anchors for f in ("5", "25")},
+        "restart cohorts",
+    )
+    seen = set()
+    for k, g in groupby(
+        rows("rank_launch_controls"), key=lambda r: key(r, "period fraction")
+    ):
+        require(k not in seen, k)
+        seen.add(k)
+        period, f = k
+        first, end = cal[period]
+        n = end - first
+        q = comparison[k]
+        require(
+            q["ledger_sha256"] == fixed["all", "whole", f]["ledger_sha256"]
+            and q["publication"] == anchors[period]
+            and num(q, "days") == n
+            and q["last"] == "2026-11-30",
+            k,
+        )
+        require(
+            date.fromisoformat(q["start"]).toordinal()
+            == date.fromisoformat(q["publication"]).toordinal() + 1,
+            k,
+        )
+        group = list(g)
+        require(len(group) == len(triplets) == num(q, "groups"), k)
+        for i, (r, t) in enumerate(zip(group, triplets)):
+            require(
+                num(r, "triplet") == i
+                and tuple(num(r, "rank" + str(j)) for j in (1, 2, 3)) == t,
+                (k, i),
+            )
+            require(
+                num(r, "reference") == int(t == (6, 18, 36))
+                and num(r, "residual") == 0,
+                (k, i),
+            )
+            near(r["cagr"], (val(r, "final") / 1000) ** (365 / n) - 1, (k, i))
+            records[period, f, "minute", "60", str(i)] = val(r, "cagr")
+        base = val(group[triplets.index((6, 18, 36))], "final")
+        near(q["reference_final"], base, k)
+        near(q["median"], median(val(r, "final") for r in group), k)
+        near(q["positive"], sum(val(r, "final") > 1000 for r in group), k)
+        near(q["above"], sum(val(r, "final") > base + 1e-8 for r in group), k)
+        near(q["excess"], sum(val(r, "exposure") > 1 for r in group), k)
+        near(q["forced"], sum(num(r, "forced") > 0 for r in group), k)
+    require(seen == set(comparison) and len(records) == 3 * 11998, "restart family")
+    stats = unique("rank_launch_tests", "period block")
+    require(
+        set(stats) == {(k, b) for k in anchors for b in ("30", "90")}, "restart blocks"
+    )
+    used = set()
+    for k, g in groupby(
+        rows("rank_launch_bands"), key=lambda r: key(r, "period block")
+    ):
+        require(k not in used, k)
+        used.add(k)
+        scope = stats[k]
+        first, end = cal[k[0]]
+        n = end - first
+        require(
+            num(scope, "days") == n
+            and num(scope, "family_size") == 11998
+            and num(scope, "replications") == 5000
+            and num(scope, "scale") == 365,
+            k,
+        )
+        checked = set()
+        c = Counter()
+        for r in g:
+            path = (k[0],) + key(r, "fraction source lag triplet")
+            require(path not in checked and path in records, path)
+            checked.add(path)
+            est = records[path]
+            near(r["estimate"], est, path)
+            c["positive"] += est > 0
+            sd = val(r, "log_sd")
+            if sd <= 1e-13:
+                require(not r["p_joint"] and not r["p_individual"], path)
+                continue
+            c["testable"] += 1
+            single, joint = val(r, "p_individual"), val(r, "p_joint")
+            require(0 < single <= joint <= 1 and 0 < num(r, "nonflat_days") <= n, path)
+            near(r["p_across_windows"], min(1, 6 * joint), path)
+            lower, upper = val(r, "simultaneous_lower"), val(r, "simultaneous_upper")
+            near(
+                lower, math.expm1(math.log1p(est) - val(scope, "critical95") * sd), path
+            )
+            near(
+                upper,
+                math.expm1(math.log1p(est) + val(scope, "upper_critical95") * sd),
+                path,
+            )
+            c["individual"] += single < 0.05
+            c["joint"] += joint < 0.05
+            c["across"] += 6 * joint < 0.05
+            c["lower_positive"] += lower > 0
+            c["lower_target"] += lower >= 0.5
+            c["upper_target"] += upper >= 0.5
+        require(
+            len(checked) == 11998 and all(num(scope, m) == v for m, v in c.items()), k
+        )
+        COUNT["launch_intervals"] += len(checked)
+    require(used == set(stats), "restart summaries")
+    COUNT["launch_controls"] += len(triplets) * 6
+
+
 def rank_dec():
     """Reconstruct December eligibility, signal clocks, cash and open positions."""
     daily = unique("rank_dec_candidates", "symbol kind", "sources")
@@ -4522,7 +4639,9 @@ def main():
         if include("rank_margin"):
             rank_margin()
         if include("rank_launch_5_performance"):
-            launch_ledgers()
+            launch = launch_ledgers()
+            if include("rank_launch_tests"):
+                launch_family(launch)
         if include("rank_dec_performance"):
             rank_dec()
         if include("rank_family_bands"):
