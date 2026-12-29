@@ -1342,6 +1342,39 @@ def first_ledgers():
     COUNT["first_tickets"] += sum(map(len, orders.values()))
 
 
+def crash_details():
+    cols = "event lag hold"
+    x = unique("first_crash", cols)
+    require(len(x) == 570 and len({k[0] for k in x}) == 57, "extreme event grid")
+    ref = {key(r, cols): r for r in rows("first_cash_orders") if r["day"] == "1743"}
+    counts = Counter()
+    for k, r in x.items():
+        cost = r["order"]
+        slots = num(r, "occupied")
+        require(0 <= slots <= 8 and (cost != "full" or slots == 8), k)
+        require((r["in_cash"] == "True") == (k in ref), k)
+        require((cost == "placed" and val(r, "filled") > 0) == (k in ref), k)
+        require(0 < val(r, "mark_low") <= val(r, "mark_high"), k)
+        if k[1] != "bar":
+            gap = num(r, "submit_ms") - num(r, "cross_ms") - int(k[1]) * 1000
+            require(0 <= gap < 1000, k)
+        if k in ref:
+            near(r["net"], ref[k]["net"], k)
+            near(r["filled"], ref[k]["filled"], k)
+        for tag in ("", "trades_", "same_aggressor_"):
+            require((val(r, tag + "filled") > 0) == bool(r[tag + "net"]), k)
+            counts[(k[1], k[2], tag)] += bool(r[tag + "net"])
+    for q in rows("first_raw"):
+        if q["asset"] == "alts" and q["stress_date"] == "True":
+            near(q["complete_agg"], counts[q["lag"], q["hold"], ""], "crash aggregate")
+            near(
+                q["complete_raw"],
+                counts[q["lag"], q["hold"], q["method"] + "_"],
+                "crash raw",
+            )
+    COUNT["crash_details"] += len(x)
+
+
 def corrections():
     calendar = unique("repair_days", "symbol day")
     applied = unique("repair_changes", "symbol day")
@@ -2364,6 +2397,8 @@ def main():
             speeds()
         if include("first_cash_results"):
             first_ledgers()
+        if include("first_crash"):
+            crash_details()
         if include("repair_performance"):
             corrections()
         if include("field_bars"):
