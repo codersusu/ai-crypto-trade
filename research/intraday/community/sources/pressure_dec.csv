@@ -1,0 +1,2 @@
+period,url,bytes,sha256,raw,native,assets,dates,first_ms,last_ms,duplicate,inconsistent,overfill,market,backstop,buckets
+2026-12,https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir/resolve/07a48ec02af27c28c2927c880fed2dde40cf29c9/liquidations/liquidations_2026-12.parquet,26749296,61b75030292d7086fa2b739ede9c10265a55c0f1aa5014b317a594aa4ee19ff9,632969,529450,179,20,1796083233946,1797811096218,0,0,0,529015,435,19957

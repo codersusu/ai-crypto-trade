@@ -1960,6 +1960,42 @@ def clock_check():
     COUNT["clock_fits"] += len(fits)
 
 
+def pressure_december():
+    x = account("pressure_dec", "symbol", only=lambda r: True, count=12)
+    dates = unique("pressure_dec_coverage", "date group")
+    require(len(dates) == 57, "partial month coverage")
+    for k, r in dates.items():
+        near(r["row"], total(r, "market backstop"), k)
+        near(0, total(r, "duplicate inconsistent overfill"), k)
+    events = {num(t, "minute"): num(t, "side") for t in rows("pressure_dec_events")}
+    require(
+        len(events) == 24 and min(events) >= 61 and max(events) < 1440 * 19, "december"
+    )
+    require(all(b - a > 60 for a, b in zip(events, list(events)[1:])), "cooldown")
+    trades = defaultdict(list)
+    for t in rows("pressure_dec_trades"):
+        k = key(t, "symbol scenario")
+        trades[k].append(t)
+        j = num(t, "minute")
+        delay = {"wait2": 2, "wait120": 120}.get(k[1], 10)
+        near(t["side"], events[j], k)
+        near(t["entry"], 60 * j + delay, k)
+        near(total(t, "after cost paid fee"), total(t, "before gross received"), k)
+        require(num(t, "exit") >= num(t, "entry"), k)
+        cost = 0 if k[1] == "gross" else {"ETHUSDC": 4, "ETHUSDT": 5}[k[0]]
+        near(val(t, "fee"), val(t, "turnover") * cost / 10000, k)
+    for k, r in x.items():
+        t = trades[k]
+        require(len(t) == num(r, "trades") == len(events), k)
+        near(t[0]["before"], 1000, k)
+        for left, right in zip(t, t[1:]):
+            near(left["after"], right["before"], k)
+        near(t[-1]["after"], r["final"], k)
+        net = sorted((val(z, "after") - val(z, "before") for z in t), reverse=True)
+        for n in (1, 5):
+            near(sum(net[n:]), r[f"outside_top{n}"], k)
+
+
 def target_check():
     cols = "symbol rule budget period"
     p = unique("stake_performance", cols + " scenario")
@@ -2221,6 +2257,8 @@ def main():
         if include("grid_performance"):
             grid_check()
         standard_groups()
+        if include("pressure_dec_performance"):
+            pressure_december()
         if include("target_bounds"):
             target_check()
         if include("pressure_performance"):
