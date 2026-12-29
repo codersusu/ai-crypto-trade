@@ -1301,6 +1301,97 @@ def corrections():
             near(r[c], 0, k)
 
 
+def pivot_check():
+    whole = {}
+    for c in ("btc", "eth"):
+        for suffix in ("", "_extra"):
+            for r in rows(c + suffix + "_performance"):
+                if r["period"] == "whole" and r["scenario"] == "standard":
+                    whole[c.upper(), r["rule"]] = r
+    u = unique("uncertainty_whole", "asset rule block")
+    require(len(u) == 116, "whole family")
+    for (a, rule, block), r in u.items():
+        w = whole[a, rule]
+        require(block in ("30", "90") and num(r, "family_size") == 58, r)
+        require(num(r, "n_days") == 2160 and num(r, "replications") == 5000, r)
+        near(w["trades"], r["trades"], rule)
+        near(w["cagr"], r["estimate"], rule)
+        require(val(r, "p_individual") <= val(r, "p_joint") <= 1, rule)
+    attr = unique("pivot_attribution", "asset span entry_period side")
+    for k, r in attr.items():
+        amt = val(r, "gross") + val(r, "received") - total(r, "cost fee paid")
+        near(amt, r["net"], k)
+        if k[3] == "both":
+            for col in ("trades", "net", "gross", "fee", "cost", "turnover"):
+                near(
+                    r[col],
+                    sum(
+                        float(attr[k[:3] + (s,)][col])
+                        for s in ("long", "short")
+                        if k[:3] + (s,) in attr
+                    ),
+                    k,
+                )
+    for a in ("ETH", "BTC"):
+        w = whole[a, "PIVOT_VW"]
+        x = attr[a, "all", "whole", "both"]
+        near(val(w, "final") - 1000, x["net"], a)
+        near(w["outside_top5"], x["ex5"], a)
+        for span in ("year", "month"):
+            groups = [
+                v for k, v in attr.items() if k[:2] == (a, span) and k[3] == "both"
+            ]
+            for col in ("trades", "gross", "fee", "turnover", "cost", "net"):
+                near(x[col], math.fsum(val(v, col) for v in groups), a)
+            near(val(x, "net") - max(val(v, "net") for v in groups), x["ex_" + span], a)
+    if not include("pivot_transfer"):
+        return
+    events = defaultdict(list)
+    for r in rows("pivot_events"):
+        k = key(r, "asset venue origin hold")
+        m = num(r, "minute")
+        require(0 <= m < 1062 * 1440 and m % 15 == 0 and num(r, "side") in (-1, 1), k)
+        if r["origin"] == "native":
+            require(num(r, "local") == 1 and num(r, "opposite") == 0, k)
+        if r["net"]:
+            near(
+                val(r, "gross") - total(r, "impact fee") + val(r, "funding"),
+                r["net"],
+                k,
+            )
+        if r["week"] and r["net"]:
+            near(val(r, "net") - val(r, "week"), r["difference"], k)
+        else:
+            require(not r["difference"], k)
+        events[k].append(r)
+    panel = unique("pivot_transfer", "asset venue origin hold era block")
+    require(len(events) == 20 and len(panel) == 120, "transfer grid")
+    for k, g in events.items():
+        if k[2] == "binance":
+            src = events[k[0], "USDT", "native", k[3]]
+            require(
+                [key(t, "minute side") for t in g]
+                == [key(t, "minute side") for t in src],
+                k,
+            )
+        for phase in ("all", "2024", "late"):
+            h = [
+                t
+                for t in g
+                if phase == "all"
+                or ((num(t, "minute") < 363 * 1440) == (phase == "2024"))
+            ]
+            for block in ("30", "90"):
+                row = panel[k + (phase, block)]
+                near(row["events"], len(h), k)
+                near(row["local"], sum(num(t, "local") for t in h), k)
+                for f, count in (("net", "valid"), ("difference", "pairs")):
+                    ok = [val(t, f) for t in h if t[f]]
+                    near(len(ok), row[count], k)
+                    near(row[f], math.fsum(ok) / len(ok), k)
+    COUNT["pivot_events"] = sum(map(len, events.values()))
+
+
 def standard_groups():
     for coin in ("btc", "eth"):
         for suffix, size in (("", 23), ("_extra", 11)):
@@ -1466,6 +1557,8 @@ def main():
         if include("grid_performance"):
             grid_check()
         standard_groups()
+        if include("uncertainty_whole"):
+            pivot_check()
         if include("choice_performance"):
             choices()
         if include("first_results"):
