@@ -20,6 +20,7 @@ from rank_data import SEC, HOLD, RETRY, N, targets, read
 
 FEEDS = ("aggregate", "raw", "aggressor")
 START = 1000.0
+PRICING = {**SCENES, "quote": (5, 1)}
 STATUS = (
     "restricted",
     "busy",
@@ -48,6 +49,7 @@ class Event(NamedTuple):
     before: float
     tick: np.ndarray
     retry: np.ndarray
+    displayed: bool = False
 
 
 def tape(x, raw):
@@ -192,16 +194,41 @@ def carry_parts(a, e, units, due, fills):
     return charge, earned, before, events, proxies
 
 
+def displayed_exit(retry, units, step):
+    """Use only the current level or increases while its price is unchanged."""
+    last_price = last_qty = 0.0
+    left, value, fills = units, 0.0, []
+    for j, (px, _, _, qty) in enumerate(retry):
+        if not px > 0:
+            continue
+        extra = max(0.0, qty - last_qty) if px == last_price else qty
+        last_price, last_qty = px, qty
+        n = min(left, floor(extra / step + 1e-10))
+        if n > 0:
+            left -= n
+            value += n * px
+            fills.append((j, n))
+        if not left:
+            break
+    return left, value / units, value / units, fills
+
+
 def fill(a, e, requested, budget, nav, scene):
     """Enter once, then retry exits without ever dropping a residual position."""
-    fee, slip = SCENES[scene]
+    fee, slip = PRICING[scene]
     if e.tick[0] <= 0:
         return None, "no_print"
-    units = min(requested, capacity(e.tick, e.step))
+    size = (
+        floor(e.tick[3] / e.step + 1e-10) if e.displayed else capacity(e.tick, e.step)
+    )
+    units = min(requested, size)
     if not units:
         return None, "thin"
     side, due = e.side, e.entry + HOLD
-    pending, out, bad_out, fills = exits(units, e.step, side, e.retry)
+    if e.displayed:
+        pending, out, bad_out, fills = displayed_exit(e.retry, units, e.step)
+    else:
+        pending, out, bad_out, fills = exits(units, e.step, side, e.retry)
     if pending:
         out, bad_out = fallback(a, e, due, pending, units, out, bad_out, fills)
     assert sum(n for lag, n in fills) == units

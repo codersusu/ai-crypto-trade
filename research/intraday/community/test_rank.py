@@ -18,6 +18,8 @@ from rank_execution import (
     START,
 )
 from rank_replay import envelope, overlap
+from rank_execution import displayed_exit
+from rank_checks import convert, obstruction, FLASH
 
 
 class RankAccountTest(unittest.TestCase):
@@ -169,6 +171,50 @@ class RankAccountTest(unittest.TestCase):
             (e,) = schedule(self.a, g, {"A": (clock, q)}, "aggressor", 2)
             self.assertEqual(e.tick[0], 5 + side)
             self.assertEqual(e.retry[0, 0], 5 - side)
+
+    def test_displayed_half_uses_one_opposing_level(self):
+        quote = np.array([1.0, 2.0, 9.0, 8.0, 11.0, 6.0])
+        e = self.e._replace(tick=quote, retry=np.tile(quote, (300, 1)))
+        long = convert(e, 0.5)
+        short = convert(e._replace(side=-1), 0.5)
+        self.assertEqual(list(long.tick), [11.0, 11.0, 11.0, 3.0])
+        self.assertEqual(list(short.tick), [9.0, 9.0, 9.0, 4.0])
+        self.assertEqual(list(long.retry[0]), list(short.tick))
+        r, _ = fill(self.a, long, 50, 50, 1000, "quote")
+        self.assertEqual(r["units"], 30)
+        self.assertAlmostEqual(r["opening"], 11 * 1.0001)
+        self.assertAlmostEqual(r["closing"], 9 * 0.9999)
+
+    def test_quote_retries_do_not_reuse_same_depth(self):
+        q = np.array(
+            [
+                [10.0, 0.0, 0.0, 3.0],
+                [10.0, 0.0, 0.0, 3.0],
+                [10.0, 0.0, 0.0, 4.0],
+                [0.0, 0.0, 0.0, 0.0],
+                [10.0, 0.0, 0.0, 4.0],
+                [9.0, 0.0, 0.0, 4.0],
+            ]
+        )
+        left, v, w, done = displayed_exit(q, 9, 1.0)
+        self.assertEqual((left, done), (1, [(0, 3), (2, 1), (5, 4)]))
+        self.assertAlmostEqual(v, w)
+        self.assertAlmostEqual(v * 9, 76)
+
+    def test_exclusion_preserves_cross_day_inventory(self):
+        z = pd.DataFrame(
+            dict(
+                day=[FLASH - 1, FLASH, FLASH + 2],
+                done=np.array([FLASH, FLASH + 1, FLASH + 2]) * SEC,
+                pnl=[-8, 3, 7],
+            )
+        )
+        d = pd.DataFrame(dict(day=[FLASH, FLASH + 1], change=[-6, 1]))
+        r = obstruction(z, d, {FLASH, FLASH + 1})
+        self.assertEqual(
+            (r["touched"], r["touched_pnl"], r["new_pnl"], r["flash_change"]),
+            (2, -5, 3, -6),
+        )
 
     def test_pairing_preserves_unshared_cash(self):
         row, _ = fill(self.a, self.e, 50, 50, START, "net")
