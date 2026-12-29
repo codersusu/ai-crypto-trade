@@ -49,7 +49,7 @@ def inputs(x):
     return tuple((np.flatnonzero(y.to_numpy() & valid) + 1) * 180 for y in (buy, sell))
 
 
-def execute(x, buys, sells, a, b, rule, scenario):
+def execute(x, buys, sells, a, b, rule, scenario, fee_at=None):
     delay, impact, reserve, cap = CASES[scenario]
     events = []
     pairs = []
@@ -91,7 +91,8 @@ def execute(x, buys, sells, a, b, rule, scenario):
             if not (x[m, 4] > 0 and p > 0):
                 continue
             px = p * (1 + impact / 10000)
-            left = int(cash / (px * STEP * (1 + FEE)))
+            rate = FEE if fee_at is None else fee_at(m)
+            left = int(cash / (px * STEP * (1 + rate)))
             q = min(want - lots, left)
             if cap:
                 q = min(q, int(x[m, 4] * cap / STEP))
@@ -101,13 +102,13 @@ def execute(x, buys, sells, a, b, rule, scenario):
                 first = m
             lots += q
             nominal = px * STEP * q
-            paid = FEE * nominal
+            paid = rate * nominal
             fees += paid
             cost += (px - p) * STEP * q
             gross -= p * STEP * q
             cash -= nominal + paid
             events.append((m, q, -nominal - paid, p, px, paid, sig, len(pairs)))
-            if lots == want or cash < px * STEP * (1 + FEE):
+            if lots == want or cash < px * STEP * (1 + rate):
                 break
         if not lots:
             k = sig + delay + 60
@@ -130,6 +131,7 @@ def execute(x, buys, sells, a, b, rule, scenario):
             p = x[n, 0]
             if not (x[n, 4] > 0 and p > 0):
                 continue
+            rate = FEE if fee_at is None else fee_at(n)
             px = p * (1 - impact / 10000)
             q = min(lots, int(x[n, 4] * cap / STEP)) if cap else lots
             if q <= 0:
@@ -138,7 +140,7 @@ def execute(x, buys, sells, a, b, rule, scenario):
                 assert lots * STEP * p >= 10.0
             lots -= q
             nominal = px * STEP * q
-            paid = FEE * nominal
+            paid = rate * nominal
             fees += paid
             cost += (p - px) * STEP * q
             gross += p * STEP * q
