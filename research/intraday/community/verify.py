@@ -3020,6 +3020,80 @@ def rank_challenges():
     COUNT["rank_quote_orders"] += sum(map(len, grouped.values()))
 
 
+def monthly_locate():
+    primary = unique("rank_prints", "identity date", "sources")
+    aggregated = unique("rank_seconds", "identity date", "sources")
+    big = sorted(
+        k
+        for k, r in primary.items()
+        if val(r, "basis") > 0 and val(r, "abs_usd") > 0.01 * val(r, "basis")
+    )
+    archive = unique("rank_month", "identity date scope kind", "sources")
+    totals = unique("rank_month", "identity date")
+    require(
+        sorted(totals) == big[:6] and len(archive) == 4 * len(totals),
+        "rank monthly packages",
+    )
+    seen = set()
+    for k, g in groupby(
+        rows("rank_month_detail"), key=lambda r: key(r, "identity date")
+    ):
+        require(k in totals and k not in seen, k)
+        seen.add(k)
+        stats = totals[k]
+        days = list(g)
+        require(
+            len(days) == 1440
+            and all(num(r, "minute") == i for i, r in enumerate(days)),
+            k,
+        )
+        near(sum(num(a, "clocks") for a in days), stats["clocks"], k)
+        near(sum(val(a, "daily") for a in days), stats["daily"], k, 0.001)
+        for tag, scope in (
+            ("klines", "daily"),
+            ("aggTrades", "daily"),
+            ("trades", "daily"),
+            ("trades", "monthly"),
+        ):
+            z = archive[k + (scope, tag)]
+            if z["status"] == "size":
+                require(
+                    scope == "monthly"
+                    and (num(z, "bytes") == 0 or num(z, "bytes") > 1000000000),
+                    k,
+                )
+                continue
+            require(
+                z["status"] == "ok" and re.fullmatch("[0-9a-f]{64}", z["sha256"]), k
+            )
+            if tag == "klines":
+                require(num(z, "rows") == 1440, k)
+                continue
+            if scope == "daily":
+                src = primary[k] if tag == "trades" else aggregated[k]
+                require(src["sha256"] == z["sha256"], k)
+            field = (
+                "monthly"
+                if scope == "monthly"
+                else ("raw" if tag == "trades" else "aggregate")
+            )
+            diff = [val(row, field) - val(row, "daily") for row in days]
+            near(sum(diff), stats[field + "_difference"], k, 0.02)
+            near(sum(abs(a) for a in diff), stats[field + "_abs"], k, 0.02)
+            near(
+                sum(val(row, field) for row in days), stats[field + "_volume"], k, 0.02
+            )
+            near(-min(diff), stats[field + "_largest_shortfall"], k, 0.02)
+            require(
+                num(stats, field + "_different_target_from_raw")
+                <= num(stats, "clocks"),
+                k,
+            )
+        near(stats["raw_different_from_daily_raw"], 0, k)
+    require(seen == totals.keys(), "rank detail analysis")
+    COUNT["rank_monthly_comparisons"] += len(seen)
+
+
 def premium_time():
     """Reconstruct scheduled poll availability and interval-clock checks."""
     raw = list(rows("premium_sync"))
@@ -3387,6 +3461,8 @@ def main():
             rank_seconds()
         if include("rank_checks"):
             rank_challenges()
+        if include("rank_month"):
+            monthly_locate()
         if include("premium_visibility"):
             premium_time()
         if include("macro_performance"):
