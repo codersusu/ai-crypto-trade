@@ -74,6 +74,8 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 @media (max-width:830px){.summary{grid-template-columns:repeat(2,1fr)}.focus{grid-template-columns:1fr}.focus,.controls,.strip,.caption,.summary>div{padding:14px}td,th{padding:10px 12px}.wrap{width:min(95%,720px)}nav{gap:0 14px}select{font-size:16px}}
 @media (max-width:560px){.controls label{width:100%}.strip label{width:100%;justify-content:space-between}.metrics{gap:3px 14px}.metrics>div{flex-direction:column;align-items:flex-start}h2 span{font-size:14px}header p,body{font-size:14px}header .wrap{padding-top:24px}nav{margin-top:14px;font-size:13px}main .wrap{width:96%}section{padding-top:28px}#grid td:first-child,#grid th:first-child{max-width:147px;white-space:normal}#grid td b{display:block}table{font-size:13px}.focus h3{font-size:16px}.strip select{max-width:75%}}
 @media print{body{background:#fff;font-size:12px}nav,.stamp,.strip label{display:none}header,footer,header p,footer a{background:#fff;color:#112c3a}.wrap{width:100%}#grid,.scroll{max-height:none;overflow:visible}td,th{padding:3px 4px;position:static;font-size:9px}.summary{grid-template-columns:repeat(4,1fr)}tr,.focus,section:not(:first-child){break-inside:avoid}.box{overflow:visible}select{border:0;padding:1px;font-size:12px}}
+.fee-slider{flex:1;min-width:min(210px,100%);display:block}.fee-slider input{display:block;width:100%;margin:12px 0 4px;accent-color:var(--dk)}.fee-slider output{font:600 14px var(--mono);color:var(--ink)}#switchFacts b{font-size:clamp(18px,2vw,26px)}
+
 </style>
 </head>
 <body>
@@ -113,6 +115,16 @@ footer a{color:#90e2d4}footer p+p{margin-top:8px}
 <div class="strip"><strong>换仓位后，离目标还差多少</strong><small>5 + 1 bp，等待 2 秒</small></div>
 <div class="scroll" id="goalTable" tabindex="0" role="region" aria-label="两种仓位的收益、风险和目标差距"></div>
 <div class="caption">25% 与 75% 是各笔占当时权益的目标比例。前五项来自各自实际重跑。后两项为算术推算，假定每天双边成交额与前日权益之比不变，求每美元成交还需稳定增加多少收益才能达到年化目标。1 bp 等于 0.01%，不能当作交易所给出的折扣。</div>
+</div>
+
+<div id="feeSwitch" hidden>
+<div class="strip"><strong>历史费率何时改变有多重要</strong><small>仅调整全期基准订单的账单</small></div>
+<div class="controls">
+<label class="fee-slider">假设调费日期为 <output id="cutStamp" for="feeCut"></output><input id="feeCut" type="range" min="0" max="1066" step="1" value="333" aria-label="调费日期，以 UTC 计"></label>
+<label>普通账户折扣<select id="feeMode"><option value="regular">不使用 BNB</option><option value="bnb">全期使用 BNB</option></select></label>
+</div>
+<div class="summary" id="switchFacts" aria-live="polite"></div>
+<div class="caption" id="switchNote"></div>
 </div>
 
 <div class="caption" id="sourcePanel">
@@ -433,9 +445,34 @@ function plot(a){
  svgEl.addEventListener("pointerleave",()=>show(last));show(last)
 }
 let focusKey="ETH_PIVOT_VW",active=[];
+function feeExample(){
+ const a=D.windowFees;
+ if(!a.size)return;
+ const i=Math.max(0,Math.min(a.size-1,Number($("feeCut").value)));
+ const day=new Date(Date.parse(a.first+"T00:00:00Z")+i*86400000).toISOString().slice(0,10);
+ $("cutStamp").textContent=day;
+ $("feeCut").setAttribute("aria-valuetext",day);
+ const mult=v("feeMode")==="bnb" ? 0.9 : 1;
+ const rates=mult===1?"4 调到 5 bp":"3.6 调到 4.5 bp";
+ const ref=a.byRule[focusKey];
+ const discount=r=>r.turnover*.0005*(1-mult)+r.prior[i]*.000001*mult;
+ const all=Object.values(a.byRule).map(r=>r.standard+discount(r)).sort((x,y)=>x-y);
+ const kept=discount(ref),end=ref.standard+kept;
+ $("switchFacts").innerHTML=stat("全程 5 bp 期末",num(ref.standard))+stat("少付佣金",num(kept))+stat("调整后期末",num(end))+stat("盈利账户",all.filter(x=>x>1000).length+" / "+all.length);
+ $("switchNote").textContent=focusKey.slice(0,3)+" "+D.rules[focusKey.slice(4)]+"　假设吃单从 "+rates+"，当日零点生效。同期 58 个账户的期末中位数为 "+num((all[28]+all[29])/2)+" USDT。固定 2021 年初至 2026 年 11 月底的 25% 基准路径，只改各笔已模拟成交的佣金，不把省下的钱再投资。此处不随上面的区间或成本切换，未计 BNB 持有成本。实际调费日未核实。";
+}
+if(D.windowFees.size){
+ $("feeSwitch").hidden=false;
+ $("feeCut").max=String(D.windowFees.size-1);
+ $("feeCut").value=String(D.windowFees.offset);
+ $("feeCut").addEventListener("input",feeExample);
+ $("feeMode").addEventListener("change",feeExample);
+}
+
 function detail(d){
  const {a,x}=d;
  focusKey=key(a);
+ feeExample();
  $("focusName").textContent=a.asset+"　"+D.rules[a.rule];
  $("focusId").textContent=a.rule;
  const goals=D.goals.filter(t=>t.period===a.period&&t.rule===a.rule&&t.asset===a.asset).sort((a,b)=>a.budget-b.budget);

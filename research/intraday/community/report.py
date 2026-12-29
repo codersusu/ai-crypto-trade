@@ -7,6 +7,7 @@ import csv
 import gzip
 import json
 import math
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -90,6 +91,53 @@ def numeric(value):
 
 def convert(r, fields):
     return {f: numeric(r[f]) for f in fields.split()}
+
+
+def rate_window(preview):
+    if preview and not (T / "fee_window.csv").is_file():
+        return {}
+    totals = {}
+    for r in read("fee_window"):
+        if r["case"] == "regular":
+            k = r["symbol"][:3] + "_" + r["rule"]
+            totals[k] = dict(**convert(r, "standard turnover"), prior=[])
+    start = date(2021, 1, 1)
+    first = (date(2023, 6, 1) - start).days
+    last = (date(2026, 5, 2) - start).days
+    mid = (date(2024, 4, 29) - start).days
+    for coin in ("btc", "eth"):
+        for suffix in ("", "_extra"):
+            for r in read(coin + suffix + "_daily"):
+                k = coin.upper() + "_" + r["rule"]
+                if r["period"] != "whole" or k not in totals:
+                    continue
+                q = totals[k]["prior"]
+                assert int(r["day"]) == len(q)
+                q.append(float(r["turnover"]))
+    for z in totals.values():
+        assert len(z["prior"]) == 2160 and math.isclose(
+            sum(z["prior"]), z["turnover"], abs_tol=0.00001
+        )
+        turn = 0.0
+        samples = []
+        for i, v in enumerate(z["prior"]):
+            if first <= i <= last:
+                samples.append(round(turn * 100))
+            turn += v
+        z["prior"] = samples
+    assert len(totals) == 58 and all(len(z["prior"]) == 1067 for z in totals.values())
+    for r in read("fee_window"):
+        k = r["symbol"][:3] + "_" + r["rule"]
+        z = totals[k]
+        factor = 1 if r["case"] == "regular" else 0.9
+        for field, i in (("early", 0), ("middle", mid - first), ("late", last - first)):
+            saving = (1 - factor) * z["turnover"] * 0.0005 + factor * z["prior"][
+                i
+            ] * 0.000001
+            assert abs(float(r[field]) - z["standard"] - saving) < 0.000002
+    return dict(
+        byRule=totals, offset=mid - first, first="2023-06-01", size=last - first + 1
+    )
 
 
 def load_performance(preview):
@@ -694,6 +742,7 @@ def render(preview=False):
         cases=CASES,
         periods=PERIODS,
         accounts=load_performance(preview),
+        windowFees=rate_window(preview),
         venues=venue(),
         queues=maker(),
         posting=posting(preview),
