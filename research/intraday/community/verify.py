@@ -1471,6 +1471,84 @@ def index_crosscheck():
     require(COUNT["indexed"] == 58, "rule names")
 
 
+def receipt_check():
+    raw = unique("maker_flows", "day symbol", "sources")
+    rec = unique("arrivals", "day symbol", "sources")
+    require(len(rec) == 355 and raw.keys() == rec.keys(), "historical clocks")
+    for k, r in rec.items():
+        for f in ("sha256", "snapshot", "records", "outside", "reversed", "invalid"):
+            require(r[f] == raw[k][f], (k, f))
+        require(num(r, "records") >= num(r, "negative") >= num(r, "pre100") >= 0, k)
+        require(num(r, "records") >= num(r, "over500") >= num(r, "over2000") >= 0, k)
+        for f in ("scanner", "arrivals"):
+            require(re.fullmatch(r"[a-f0-9]{64}", r[f]), k)
+    checks = unique("arrival_bars", "day symbol ms")
+    combined = unique("arrival_accuracy", "group ms")
+    require(len(checks) == 355 * 9 and len(combined) == 54, "received bars")
+    sums = {}
+    for k, r in checks.items():
+        require(k[:2] in rec and re.fullmatch(r"[a-f0-9]{64}", r["kline"]), k)
+        require(
+            1439
+            >= num(r, "known")
+            >= num(r, "official")
+            >= num(r, "available")
+            >= num(r, "exact8")
+            >= num(r, "exact9"),
+            k,
+        )
+        for s in ("flow", "trend"):
+            near(
+                r[s + "_target"],
+                sum(num(r, s + "_" + q) for q in ("matched", "missed", "opposite")),
+                k,
+            )
+        for g in (
+            (r["group"], "alts") if r["group"].startswith("rank_") else (r["group"],)
+        ):
+            key = (g, r["ms"])
+            sums.setdefault(key, Counter()).update(
+                {n: num(r, n) for n in combined[key] if n not in ("ms", "group")}
+            )
+    require(sums.keys() == combined.keys(), "received groups")
+    for k, r in sums.items():
+        for field, n in r.items():
+            near(n, combined[k][field], k)
+    tags = "rule clock ms"
+    orders = unique("arrival_orders", "day symbol " + tags)
+    pooled = unique("arrival_paired", "group " + tags)
+    require(len(orders) == 355 * 24 and len(pooled) == 144, "received event count")
+    for k, r in orders.items():
+        require(
+            k[:2] in rec
+            and 1422
+            >= num(r, "signals")
+            >= num(r, "ready")
+            >= num(r, "entered")
+            >= num(r, "paired"),
+            k,
+        )
+        near(r["net"], total(r, "price funding") - val(r, "fee"), k)
+        for comparator, peer in (
+            ("two", k[:-1] + ("2000",)),
+            ("official", k[:-2] + ("official", k[-1])),
+        ):
+            other = orders[peer]
+            both = num(r, comparator + "_same") + num(r, comparator + "_opposite")
+            near(other["paired"], both + num(r, comparator + "_lost"), k)
+            near(r["paired"], both + num(r, comparator + "_added"), k)
+            near(r[comparator + "_gap"], val(r, "net") - val(other, "net"), k)
+    for k, r in pooled.items():
+        require(num(r, "days") == 71 and num(r, "paired") > 0, k)
+        near(val(r, "net") / val(r, "paired"), r["net_bp"], k)
+        near(r["net"], total(r, "price funding") - val(r, "fee"), k, 0.0001)
+        if num(r, "two_same"):
+            near(val(r, "two_difference") / val(r, "two_same"), r["same_diff_bp"], k)
+        if r["clock"] == "official":
+            near(r["official_gap"], 0, k)
+    COUNT["receipt_days"] += len(rec)
+
+
 def candidate_check():
     a = list(rows("candidate_archives", "sources"))
     require(len(a) == 111, "candidate files")
@@ -1797,6 +1875,8 @@ def main():
         standard_groups()
         if include("strategy_index"):
             index_crosscheck()
+        if include("arrival_paired"):
+            receipt_check()
         if include("candidate_performance"):
             candidate_check()
         if include("through_performance"):

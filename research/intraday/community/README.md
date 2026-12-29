@@ -518,6 +518,8 @@ python3 promo_replay.py BTC ETH combine
 python3 queue_data.py
 python3 quotes.py um td rank
 python3 maker.py
+python3 arrival_data.py
+python3 arrival_replay.py
 python3 maker_bounds.py
 python3 book_evidence.py
 python3 order_quality.py
