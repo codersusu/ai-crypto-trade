@@ -56,6 +56,46 @@ def detail(r):
     return result
 
 
+def combined():
+    """Only materialize observed simulations, not interpolated combinations."""
+    columns = ("net", "trades", "mtm_dd", "cagr", "contribution", "switches")
+    data = defaultdict(dict)
+    for name in ("joint_clock.csv", "exposures.csv.gz"):
+        for r in rows(name):
+            if (
+                r["period"] != "test"
+                or r["rule"] != "M2_8"
+                or r["case"] not in ("base", "joint")
+                or r.get("market", "tape") != "tape"
+            ):
+                continue
+            if (r["inputs"] == "original") != (r["training"] == "minute"):
+                continue
+            key = r["inputs"] + "_" + r["case"]
+            sub = r.get("remove", r.get("cohort"))
+            if sub not in (
+                "none",
+                "one",
+                "five",
+                "month",
+                "BTC",
+                "ETH",
+                "long",
+                "short",
+                "all",
+            ):
+                continue
+            check(sub not in data[key], key, sub)
+            data[key][sub] = {c: value(r[c]) for c in columns if c in r}
+    check(len(data) == 6, "execution scenarios")
+    for key, v in data.items():
+        check(len(v) == 9, key, len(v))
+        close(v["all"]["net"], v["none"]["net"], key)
+        for a, b in (("BTC", "ETH"), ("long", "short")):
+            close(v[a]["contribution"] + v[b]["contribution"], v["none"]["net"], key)
+    return data
+
+
 def emit():
     groups = {p: {} for p in PERIODS}
 
@@ -202,6 +242,7 @@ def emit():
         results=groups,
         claims=claims,
         dec=december,
+        combined=combined(),
     )
 
 

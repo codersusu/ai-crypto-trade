@@ -14,12 +14,14 @@ section{margin-top:22px;scroll-margin-top:16px}article,.card{background:white;bo
 .twin{display:grid;grid-template-columns:1.12fr 1fr;gap:19px}.twin>*{min-width:0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.grid div{border-top:1px solid var(--line);padding-top:10px}.grid b{display:block;font-size:20px}.spacer{margin-top:17px}.scroll{overflow:auto;max-width:100%;margin-top:10px}table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap;text-align:right}th{font-weight:540;color:var(--muted);font-size:12px;background:#f4f7f7}th,td{padding:9px 10px;border-bottom:1px solid #e8eded}td:first-child,th:first-child{text-align:left}tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:#f5faf9}tbody tr.pick{background:#e8f6f1}td button{font-size:13px;padding:0;background:transparent;min-height:20px;border:0;text-decoration:underline;text-underline-offset:4px}td button:hover{font-weight:600}.strip{display:flex;gap:8px;align-items:center;justify-content:flex-end}.strip i{height:7px;background:var(--teal);border-radius:2px}.strip i.neg{background:var(--orange)}.sep{border-top:1px solid var(--line);padding-top:13px;margin-top:14px}.tabs{display:flex;gap:6px;flex-wrap:wrap}.tabs button{font-size:13px;min-height:32px}.tabs .chosen{background:var(--ink);color:white;border-color:var(--ink)}.tabs button.chosen:hover,.controls button.dark:hover{background:var(--teal);color:white}.key{font-size:12px;text-transform:uppercase;letter-spacing:1.2px;font-weight:650;color:var(--teal);margin-bottom:4px}.num{font-variant-numeric:tabular-nums}.pagers{display:flex;gap:7px;align-items:center;font-size:13px}.pagers button{min-height:32px;padding:3px 10px}footer{margin-top:23px;border-top:1px solid var(--line);padding-top:16px;color:#536572;font-size:13px}.wide{width:100%}#claimGrid{max-height:420px}#claimGrid thead{position:sticky;top:0}details{margin-top:13px}summary{cursor:pointer;color:var(--teal);font-weight:550}code{font:13px monospace}hr{border:0;border-bottom:1px solid var(--line);margin:16px 0}
 @media(max-width:950px){.twin{grid-template-columns:1fr}.bound{display:none}.metric{padding:0 9px}.controls select{min-width:145px}main,header .wrap{padding-left:22px;padding-right:22px}.controls{gap:10px}}
 @media(max-width:710px){article,.card{padding:15px}main,header .wrap{padding-left:13px;padding-right:13px}section{margin-top:14px}nav div{gap:13px;flex-wrap:wrap}nav{gap:10px;padding-bottom:13px}nav a{font-size:12px}h1{font-size:clamp(21px,6.6vw,27px);margin-top:11px}.hero{font-size:13px}h2{font-size:18px}.controls label{flex:1 1 43%;min-width:0}.controls label:first-child{flex-basis:100%}.controls select{min-width:0;width:100%;font-size:13px;padding-left:5px;padding-right:3px}.controls .dark{width:100%;font-size:13px}.metrics{grid-template-columns:1fr 1fr 1fr;gap:13px 0;margin-top:13px;padding:10px 0}.metric:nth-child(4){border:none;padding-left:0}.metric{padding-left:8px;padding-right:0}.metric>span,.metric small{font-size:11px}.metric b small{display:inline;font-size:12px;letter-spacing:0}.metric b{font-size:clamp(17px,5vw,25px)}.metric small{display:none}.metric:first-child small{display:block}.grid{gap:10px}.legend{gap:6px 12px;font-size:12px}th,td{padding:7px 8px}table{font-size:12px}.strip i{display:none}.small,small,.sub{font-size:12px}.note{font-size:12px}.line{gap:6px}.line select,.line button,.line input{font-size:13px;min-height:34px}.pagers{width:100%;justify-content:space-between}input{width:142px}.eyebrow{font-size:11px;letter-spacing:.8px}}
+#combined .controls{margin-top:12px}
+@media(max-width:390px){#combined td,#combined th{padding:7px 3px}#combined .key{font-size:11px;letter-spacing:.8px}}
 @media(max-width:370px){.controls label{flex:1 1 100%}.controls .dark{display:block}.metric b small{display:block}}
 @media print{body{background:white}.twin{grid-template-columns:1fr}article,section{break-inside:avoid}header{color:var(--ink);background:#fff}.hero,.eyebrow{color:var(--ink)}nav,button,footer,.bound,.pagers{display:none}#claimGrid{max-height:none}.scroll{overflow:visible}main{max-width:none;padding:0}table{font-size:10px}th,td{padding:5px 4px}}
 </style></head>
 <body><header><div class="wrap">
 <nav><div class="brand"><i aria-hidden="true"></i>AI TRADE LAB &nbsp; / &nbsp; INTRADAY</div>
-<div><a href="#overview">资金曲线</a><a href="#compare">规则对照</a><a href="#journal">逐笔账本</a><a href="#venues">跨所</a><a href="#claims">对账</a></div></nav>
+<div><a href="#overview">资金曲线</a><a href="#compare">规则对照</a><a href="#journal">逐笔账本</a><a href="#combined">叠加压力</a><a href="#venues">跨所</a><a href="#claims">对账</a></div></nav>
 <div class="row"><div><h1>纽约开盘动量，能赚多少？</h1>
 <p class="hero">未筛选基准已复现。独立 M2 在 385 次中放行 168 笔，附件为 179 笔。收益集中在 2025 年以来。</p></div>
 <div class="bound"><div class="eyebrow">BTC · ETH / USDT</div>1,000 USDT 起步 · 60% 目标仓位<br><strong>仅为历史模拟 · 无未见行情</strong></div></div></div></header>
@@ -52,12 +54,27 @@ section{margin-top:22px;scroll-margin-top:16px}article,.card{background:white;bo
 <div class="scroll"><table><thead><tr><th>纽约日期</th><th>合约</th><th>方向</th><th>币数</th><th>入场价</th><th>出场价</th><th>出场时间</th><th>手续费</th><th>摩擦</th><th>资金费</th><th>净损益</th><th>余额</th></tr></thead><tbody id="ledger"></tbody></table></div>
 <div class="row spacer"><span class="small" id="detail"></span><div class="pagers"><button id="prev">上一页</button><span id="pager"></span><button id="next">下一页</button></div></div>
 <div class="small sep">点日期查看当笔判断。收支以 USDT 计。筛选和排序不重算资金，下载使用表格精度。完整精度与资金费结算时刻见研究目录的 CSV。</div></section>
-<section class="card" id="venues"><div class="row"><div><div class="key">06 &nbsp; 2026 年 12 月 1—28 日</div><h2>跨所复算 <span class="tag weak">相同行情 · 不做年化</span></h2></div><div id="venueTabs" class="tabs"></div></div>
+<section class="card" id="combined">
+<div class="key">06 &nbsp; 模型压力测试 &nbsp; / &nbsp; 2023.01 — 2026.11</div>
+<h2>八小时还能留下多少盈利？</h2>
+<p class="sub">这组实验固定为币安 M2 八小时，不随上方主图切换。每次从 1,000 USDT 起步，在计划成交时刻后再等 500 毫秒，按随后同方向的逐笔成交量重估。切换下方条件，查看删除大赢家和分币种重算的结果。</p>
+<div class="controls"><label>数据与训练<select id="stressFeed"><option value="original">保留原始入场预测</option><option value="lagged" selected>外部量再滞后 15 分钟 · 逐笔重训</option><option value="bars_rates">仅币安量价与资金费 · 逐笔重训</option></select></label>
+<label>成交条件<select id="stressExecution"><option value="base">单边 8 bp · 等 1 分钟</option><option value="joint" selected>单边 16 bp · 等 6 分钟</option></select></label></div>
+<p class="sub" id="combinedMethod"></p>
+<div class="twin spacer">
+<div><h3>剔除赢家后重开 <small>USDT</small></h3>
+<div class="scroll"><table><thead><tr><th>排除项</th><th>交易</th><th>净利</th><th>年化</th><th>回撤</th></tr></thead><tbody id="omitRows"></tbody></table></div></div>
+<div><h3>资产和方向依赖 <small>USDT</small></h3>
+<div class="scroll"><table><thead><tr><th>保留</th><th>交易</th><th>贡献</th><th>重开净利</th><th>回撤</th></tr></thead><tbody id="splitRows"></tbody></table></div></div></div>
+<div class="note" id="combinedNote" aria-live="polite"></div>
+<p class="sub">贡献按同一账户的实际仓位拆分。重开净利只交易该组，独立复利，不用另一币递补。两币可相加的是贡献，方向同理。删除赢家后也重算后续仓位，分组与删除实验互相独立。</p>
+</section>
+<section class="card" id="venues"><div class="row"><div><div class="key">07 &nbsp; 2026 年 12 月 1—28 日</div><h2>跨所复算 <span class="tag weak">相同行情 · 不做年化</span></h2></div><div id="venueTabs" class="tabs"></div></div>
 <p class="sub">信号表使用各自市场的 10 次机会。收益表将独立预测与给定五个日期分开。每格为独立重开账户的净损益，单位 USDT。</p>
 <div class="twin spacer"><div class="scroll"><table><thead><tr><th>日期</th><th>合约</th><th>方向</th><th>M2 基点</th><th>两市延长</th><th>F 基点</th></tr></thead><tbody id="decScores"></tbody></table></div>
 <div><div class="scroll"><table><thead><tr><th>入场与退出</th><th>基准</th><th>去掉 12/4</th><th>联合压力</th></tr></thead><tbody id="decValues"></tbody></table></div><div id="decNote" class="note"></div>
 <p class="small spacer">联合压力固定原判断，费用和摩擦翻倍，入场和离场各多等 5 分钟。附件 OKX 两市确认的 +75.53 还需要将续持判断窗口移到实际建仓四小时后。下方对账分开标明。</p></div></div></section>
-<section class="card" id="claims"><div class="row"><div><div class="key">07 &nbsp; 外部主张</div><h2>74 项数字逐项核对</h2></div>
+<section class="card" id="claims"><div class="row"><div><div class="key">08 &nbsp; 外部主张</div><h2>74 项数字逐项核对</h2></div>
 <div class="line"><select id="venueFilter" aria-label="筛选市场"><option value="">全部市场</option><option value="binance">Binance</option><option value="okx">OKX</option><option value="gate">Gate</option><option value="bitget">Bitget</option></select><select id="resultFilter" aria-label="筛选对账状态"><option value="primary">独立复算</option><option value="miss">独立复算有差异</option><option value="other">条件与其他口径</option><option value="all">全部口径</option></select></div></div>
 <p class="sub" id="claimNote"></p>
 <div class="scroll" id="claimGrid"><table><thead><tr><th>编号</th><th>市场</th><th>区间</th><th>规则</th><th>项目</th><th>附件</th><th>本次</th><th>口径</th><th>对账</th></tr></thead><tbody id="claimList"></tbody></table></div>
@@ -90,7 +107,16 @@ function choose(key,alternate){
  current=g[active];$('filter').value='';$('sort').value='date';
  paint();
 }
-function reset(){period='test';$('period').value=period;choose('M2_8','raw_8')}
+function combined(){
+ const f=$('stressFeed').value, e=$('stressExecution').value, r=D.combined[f+'_'+e];
+ const methods={original:'保留 168 笔入场信号，用不同的成交假设重放。',lagged:'Coinbase 开盘量和持仓量各再滞后 15 分钟。',bars_rates:'移除 Coinbase 量、持仓量与美国宏观指标。'};
+ $('combinedMethod').textContent=methods[f]+(f==='original'?'':'按相同成交条件重算四小时历史净收益和此前 40 次状态，每月再训练。与主模型相比，'+r.none.switches+' 次放行判断发生变化。');
+ $('omitRows').innerHTML=Object.entries({none:'不删除',one:'最佳一笔',five:'最佳五笔',month:'最佳月'}).map(([k,n])=>{let b=r[k];return tr([n,b.trades,tint(b.net),tint(b.cagr,rate(b.cagr)),pct(b.mtm_dd)],k==='none'?'pick':'')}).join('');
+ $('splitRows').innerHTML=Object.entries({ETH:'仅 ETH',BTC:'仅 BTC',long:'只做多',short:'只做空'}).map(([k,n])=>{let b=r[k];return tr([n,b.trades,tint(b.contribution),tint(b.net),pct(b.mtm_dd)])}).join('');
+ $('combinedNote').textContent='本情景净额 '+fmt(r.none.net)+' USDT。删去最佳五笔后为 '+fmt(r.five.net)+' USDT，最大回撤 '+pct(r.five.mtm_dd)+'。只保留原来选中的 BTC 交易，净额为 '+fmt(r.BTC.net)+' USDT。';
+}
+$('stressFeed').onchange=$('stressExecution').onchange=combined;
+function reset(){period='test';$('period').value=period;choose('M2_8','raw_8');$('stressFeed').value='lagged';$('stressExecution').value='joint';combined()}
 options('period',periods,period);
 $('period').onchange=e=>{period=e.target.value;choose(active,other)};
 $('strategy').onchange=e=>choose(e.target.value,other);
