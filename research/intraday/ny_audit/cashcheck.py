@@ -4,6 +4,7 @@ from collections import defaultdict
 from bisect import bisect_right
 from datetime import date
 from functools import cache
+from itertools import chain
 import json
 import math
 from offline import ROOT, rows, check, close, stamp, MINUTE
@@ -54,7 +55,7 @@ def key(venue, r):
 
 def fills():
     d = {}
-    for p in rows("participation.csv.gz"):
+    for p in chain(rows("participation.csv.gz"), rows("byfills_proof.csv.gz")):
         k = key(p["venue"], p)
         check(k not in d, "duplicate fill", k)
         d[k] = p
@@ -225,9 +226,9 @@ def ticket(r, ev, venue, proof):
 
 def book(name, proof):
     venue = name.removeprefix("dec_") if name.startswith("dec_") else "binance"
-    if name == "bybit":
-        venue = name
-    tape = name.startswith("dec_") or name == "ticks"
+    if name in ("bybit", "byfills"):
+        venue = "bybit"
+    tape = name.startswith("dec_") or name in ("ticks", "byfills")
     accounts = defaultdict(list)
     activity = defaultdict(list)
     total = 0
@@ -330,6 +331,7 @@ def audit():
             "dec_bitget",
             "dec_gate",
             "bybit",
+            "byfills",
         )
     )
     check(not p, "unmatched proof", len(p))

@@ -160,7 +160,8 @@ def alignment(m):
     return z, b[b.signal].copy()
 
 
-def test(m, bn, by):
+def test(m, bn, by, tape=False):
+    key = "byfills" if tape else "bybit"
     records = []
     books = []
     flows = []
@@ -179,8 +180,10 @@ def test(m, bn, by):
                     if case != "base" and label not in ("late", "overlap"):
                         continue
                     tag = dict(signal_source=source, period=label, rule=rule, case=case)
-                    cfg = replace(c, fee=c.fee * 1.1)
-                    full = label in ("overlap", "late")
+                    cfg = replace(
+                        c, fee=c.fee * 1.1, capacity="tape" if tape else "minute"
+                    )
+                    full = label in ("overlap", "late") and (not tape or case == "base")
                     t, e = run(m, todo, cfg, risk=True, details=full)
                     records.append(dict(**tag, **stats(t, span)))
                     if full:
@@ -202,9 +205,9 @@ def test(m, bn, by):
                                             **stats(test, span),
                                         )
                                     )
-    csv(records, "bybit_performance.csv")
-    csv(pd.concat(books), "bybit_trades.csv.gz")
-    csv(pd.concat(flows), "bybit_events.csv.gz")
+    csv(records, key + "_performance.csv")
+    csv(pd.concat(books), key + "_trades.csv.gz")
+    csv(pd.concat(flows), key + "_events.csv.gz")
 
 
 if __name__ == "__main__":
