@@ -126,14 +126,14 @@ def unpack_minute(raw, kind, tag):
         & (y[6].to_numpy() - t + 1 == 60000 * unit)
     )
     values = y[[1, 2, 3, 4, 5, 7, 8, 9, 10]].to_numpy(dtype="f8")
-    o, h, l, c, v, q, ntr, buy, bq = values.T
+    o, h, low, c, v, q, ntr, buy, bq = values.T
     ok &= (
         np.isfinite(values[:, :dim]).all(1)
-        & (l > 0)
+        & (low > 0)
         & (h >= o)
         & (h >= c)
-        & (l <= o)
-        & (l <= c)
+        & (low <= o)
+        & (low <= c)
     )
     if dim == 9:
         ok &= (
