@@ -334,6 +334,40 @@ class ScoreIntervals(unittest.TestCase):
 
 
 class Exchange(unittest.TestCase):
+    def test_receipt_clocks(self):
+        from coinbase_arrival import measure
+
+        end = 2_000_000_000
+        # The arriving event exactly on the upper exchange-time boundary
+        # belongs to the next candle, even with zero vendor latency.
+        a = pd.DataFrame(
+            {
+                "timestamp": [
+                    end - 1_800_000_001,
+                    end - 1_800_000_000,
+                    end - 300,
+                    end - 1,
+                    end,
+                ],
+                "local_timestamp": [
+                    end - 1_800_000_001,
+                    end - 1,
+                    end,
+                    end + 500_000,
+                    end,
+                ],
+                "amount": [9.0, 1.0, 2.0, 4.0, 8.0],
+                "id": [2, 3, 4, 6, 7],
+            }
+        )
+        got = measure(a, end)
+        self.assertEqual(got["n"], 3)
+        self.assertEqual(got["volume"], 7)
+        self.assertEqual(got["absent"], 1)
+        self.assertEqual(got["volume_0"], 3)
+        self.assertEqual(got["volume_500"], 7)
+        self.assertEqual(got["missing_0"], 1)
+
     def test_roundtrip(self):
         import csv
         import io

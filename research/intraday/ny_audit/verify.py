@@ -5,6 +5,7 @@ from bisect import bisect_right
 from collections import Counter
 import hashlib
 import math
+from statistics import median
 from pathlib import Path
 import sys
 
@@ -243,6 +244,139 @@ def reconcile():
     )
 
 
+def concentration():
+    pieces = group(
+        rows("exposures.csv.gz"),
+        ["market", "period", "rule", "case", "inputs", "training"],
+    )
+    path = group(rows("performance.csv"), ["data", "period", "rule", "case"])
+    tape = group(
+        rows("joint_clock.csv"),
+        ["period", "rule", "case", "inputs", "training", "remove"],
+    )
+    for k, data in pieces.items():
+        market, period, rule, case, inputs, training = k
+        x = {r["cohort"]: r for r in data}
+        check(len(data) == len(x) == 9, k)
+        full = x["all"]
+        for pair in (
+            ("BTC", "ETH"),
+            ("long", "short"),
+            ("BTC_long", "BTC_short", "ETH_long", "ETH_short"),
+        ):
+            check(
+                sum(int(x[c]["trades"]) for c in pair) == int(full["trades"]), k, pair
+            )
+            close(
+                math.fsum(float(x[c]["contribution"]) for c in pair),
+                full["net"],
+                k,
+                pair,
+            )
+        if market == "tape":
+            parent = tape[period, rule, case, inputs, training, "none"]
+        elif period.isnumeric():
+            continue
+        else:
+            parent = path["gaps", period, rule, case]
+        check(len(parent) == 1, k)
+        for col in ("trades", "net", "mtm_dd"):
+            close(parent[0][col], full[col], k, col)
+    check(len(pieces) > 100, "missing concentration results")
+    print(
+        "Exposure contributions and independent account controls verified", len(pieces)
+    )
+
+
+def volumes():
+    x = {(v["date"], v["asset"]): v for v in rows("coinbase_minutes.csv.gz")}
+    hist = {}
+    seen = complete = different = 0
+    days = set()
+    changed = []
+    for r in rows("coinbase_minutes.csv.gz", HERE / "sources"):
+        d, s = key = r["date"], r["asset"]
+        t = stamp(d, 10) // 1000
+        check(key not in days and t == int(r["end_s"]) == int(r["start_s"]) + 1800, key)
+        days.add(key)
+        ok = r["used"] == r["unique"] == "30"
+        check(ok == (r["complete"] == "True") == bool(r["volume1"]), key)
+        if ok:
+            complete += 1
+            close(float(r["vol0"]) + float(r["vol1"]), r["volume1"], key)
+            different += int(abs(float(r["difference"])) > 1e-8)
+        if key in x:
+            seen += 1
+            if x[key]["flip"] == "True":
+                changed.append(key)
+        for k in ("volume1", "volume15"):
+            z = hist.setdefault((s, k), [])
+            if key in x:
+                denom = median(v for v in z[-20:] if v is not None)
+                if r[k]:
+                    close(float(r[k]) / denom, x[key]["mult_" + k], key, k)
+                else:
+                    check(not x[key]["mult_" + k], key, k)
+            z.append(float(r[k]) if r[k] else None)
+    check((len(days), complete, different, seen) == (3170, 3168, 21, 644), "CB volumes")
+    check(changed == [("2024-01-12", "BTC")], "unexpected flip", changed)
+    alt = {r["method"]: r for r in rows("coinbase_trace.csv")}
+    for name, r in alt.items():
+        check(int(r["flips"]) == int(name in ("minute", "only_incomplete")), name)
+    check(
+        float(alt["base"]["score_jan12"]) > 0 > float(alt["minute"]["score_jan12"]),
+        "threshold",
+    )
+    print(
+        "Coinbase volume histories", len(days), "windows and", seen, "rolling medians"
+    )
+
+
+def receipts():
+    a = {(r["date"], r["asset"]): r for r in rows("coinbase_arrival.csv")}
+    check(
+        len(a) == 104 and sum(int(r["records"]) for r in a.values()) == 44299003,
+        "Coinbase samples",
+    )
+    for (d, s), r in a.items():
+        dec = stamp(d, 10) * 1000
+        check(
+            dec == int(r["decision_us"])
+            and dec - 1800000000 <= int(r["start_us"]) <= int(r["end_us"]) < dec,
+            d,
+            s,
+        )
+        check(int(r["max_local_us"]) <= dec + 500000, d, s)
+        check(float(r["volume_0"]) <= float(r["volume_500"]), d, s)
+        close(r["volume_500"], r["volume"], d, s)
+    coeff = {
+        r["month"]: r
+        for r in rows("coefficients_gaps.csv.gz")
+        if r["feature"] == "cb20" and r["model"] == "M2"
+    }
+    seen = set()
+    for r in rows("coinbase_scores.csv"):
+        key = r["date"], r["asset"]
+        q = a[key]
+        term = coeff[key[0][:7]]
+        w = r["wait"]
+        seen.add((*key, w))
+        close(r["alternative"], q["volume" if w == "all" else "volume_" + w], key, w)
+        close(q["cb_open_0"], float(q["cb_mult_0"]) * float(r["median20"]), key)
+
+        def contribution(x):
+            z = (float(x) - float(term["mean"])) / float(term["sd"])
+            return min(3, max(-3, z)) * float(term["beta"])
+
+        diff = contribution(
+            float(r["alternative"]) / float(r["median20"])
+        ) - contribution(q["cb_mult_0"])
+        close(float(q["M2_bp"]) + diff, r["new_bp"], key, w)
+        check((float(q["M2_bp"]) > 0) == (float(r["new_bp"]) > 0), key, w)
+    check(len(seen) == 66, "receipt clocks")
+    print("Coinbase exchange-time and receipt-time volume checks", len(a), len(seen))
+
+
 def evidence():
     inputs = HERE / "sources"
     current = list(rows("prints.csv.gz", inputs))
@@ -308,6 +442,9 @@ def main():
             sorted(set(saved.splitlines()) ^ set(hashes.splitlines()))[:8],
         )
     evidence()
+    concentration()
+    volumes()
+    receipts()
     old()
     replay()
     december()

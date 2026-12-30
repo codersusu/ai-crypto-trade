@@ -48,6 +48,9 @@ STAGES = {
         "api_audit.py",
         "fed_days.py",
         "score_bounds.py",
+        "coinbase_minutes.py",
+        "coinbase_trace.py",
+        "coinbase_arrival.py",
     ],
     "legacy": ["old_tape.py --workers 2", "legacy_seconds.py"],
     "binance": [
@@ -56,6 +59,7 @@ STAGES = {
         "data_impact.py",
         "joint_clock.py",
         "binance_book.py",
+        "exposures.py",
     ],
     "december": [
         "venue_sources.py",
