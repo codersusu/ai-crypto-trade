@@ -486,7 +486,8 @@ def stats(x, span, initial=1000.0):
         rejects=len(x) - len(t),
         net=nav[-1] - initial,
         ret=nav[-1] / initial - 1,
-        cagr=(nav[-1] / initial) ** (365 / days) - 1,
+        # A known 28-day cross-venue check is too short to annualize.
+        cagr=(nav[-1] / initial) ** (365 / days) - 1 if days >= 90 else np.nan,
         dd=(1 - nav / peak).max(),
         ending=nav[-1],
     )
