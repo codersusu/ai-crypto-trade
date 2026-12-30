@@ -14,7 +14,6 @@ from vision import COLUMNS
 from venue_sources import DIR, DAYS
 from venue_trades import chunks, kind_name, dates, TIMES
 from venue_windows import keys, names, preliminary
-from venue_warm import HISTORY
 
 FEES = {"okx": 5.0, "gate": 7.5, "bitget": 6.0}
 ORIGIN = ms(WARM)
@@ -26,11 +25,7 @@ def pos(time_ms):
 
 
 def dense(offset=0):
-    # The array prefix is never indexed before the actual warmup. Reserve
-    # virtual memory but touch only the last 4 months for these three markets.
-    y = np.zeros(minute(DEC) - offset)
-    y[pos(HISTORY) - offset - 1500 :] = np.nan
-    return y
+    return np.full(minute(DEC) - offset, np.nan)
 
 
 def missing_windows(venue):
