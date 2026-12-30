@@ -16,6 +16,7 @@ from account import BASE, IDX, Book
 from base import CAL, HOURS, OUT, PERIODS, SRC, YEARS, read, save
 from choose import RULES
 from increment import choices
+from paired import CORE, EXPANDED
 from same_side import LAGS, daily_path, inputs
 from uncertainty import BLOCK, NBOOT, bands, draw
 
@@ -111,6 +112,42 @@ def tape(mode):
     return results, pd.DataFrame(replay)
 
 
+def summarize(period, labels, data):
+    raw = np.array(data).T
+    reports = []
+    for width in BLOCK:
+        stats = bands(raw, draw(raw, width))
+        rows = pd.DataFrame(labels, columns=["mode", "rule", "hours", "lag", "kind"])
+        rows["period"] = period
+        rows["block"] = width
+        rows["draws"] = NBOOT
+        for key, vals in stats.items():
+            rows[key] = vals
+            if key in ["mean", "lo", "hi", "sim_lo", "sim_hi"]:
+                rows["annual_" + key] = np.expm1(vals * 365)
+        reports.append(rows)
+    print("family", period, raw.shape, flush=True)
+    return reports
+
+
+def append_matched(labels, data, period, values):
+    with np.load(OUT / "paired_daily.npz") as f:
+        for mode in MODES:
+            for h in HOURS:
+                ref = f[f"{period}_{mode}_B2_{h}"]
+                for rule in (*CORE, *EXPANDED):
+                    x = f[f"{period}_{mode}_{rule}_{h}"]
+                    if rule in CORE:
+                        labels.append((mode, rule, h, 500, "standalone"))
+                        data.append(x)
+                    else:
+                        np.testing.assert_array_equal(x, values[mode, rule, h, 500])
+                    if rule != "B2":
+                        labels.append((mode, rule, h, 500, "matched"))
+                        data.append(x - ref)
+    assert len(labels) == 369 and len(set(labels)) == 369
+
+
 def check_family(jobs):
     if jobs > 1:
         with ProcessPoolExecutor(max_workers=min(jobs, 3)) as pool:
@@ -129,6 +166,7 @@ def check_family(jobs):
         ["rule", "hours", "period"]
     )
     reports = []
+    extended = []
     for period in PERIODS:
         values = {}
         for rule, scheduled in picks.items():
@@ -157,26 +195,17 @@ def check_family(jobs):
                 labels.append((mode, rule, h, lag, "relative"))
                 data.append(x - ref)
         assert len(values) == 132 and len(labels) == 261
-        raw = np.array(data).T
-        for width in BLOCK:
-            stats = bands(raw, draw(raw, width))
-            rows = pd.DataFrame(
-                labels, columns=["mode", "rule", "hours", "lag", "kind"]
-            )
-            rows["period"] = period
-            rows["block"] = width
-            rows["draws"] = NBOOT
-            for key, vals in stats.items():
-                rows[key] = vals
-                if key in ["mean", "lo", "hi", "sim_lo", "sim_hi"]:
-                    rows["annual_" + key] = np.expm1(vals * 365)
-            reports.append(rows)
-        print("family", period, raw.shape, flush=True)
+        reports.extend(summarize(period, labels, data))
+        append_matched(labels, data, period, values)
+        extended.extend(summarize(period, labels, data))
     answer = pd.concat(reports, ignore_index=True)
     assert (answer.n_tests <= 261).all() and (
         answer.annual_lo <= answer.annual_hi
     ).all()
     save(answer, OUT / "combined.csv.gz")
+    family = pd.concat(extended, ignore_index=True)
+    assert (family.n_tests == 369).all()
+    save(family, OUT / "family.csv.gz")
 
 
 if __name__ == "__main__":
