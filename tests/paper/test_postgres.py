@@ -10,7 +10,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from paper import BANK, BOOKS, DAY, HOUR
+from paper import BANK, BOOKS, DAY, HOUR, worker
 from paper.db import Store, connect
 from paper.engine import OPEN_GRACE, Engine, account_cards, initial
 from paper.ledger import Incomplete
@@ -91,6 +91,7 @@ def runner(monkeypatch):
     cfg = os.environ["TEST_DATABASE_URL"]
     # The role is cluster-wide. Use only a dedicated test cluster or existing test password.
     pwd = os.environ.get("TEST_READER_PASSWORD") or secrets.token_urlsafe(34)
+    monkeypatch.setenv("DB_READER_PASSWORD", pwd)
     api = Clock()
     run = "test-" + secrets.token_hex(6)
     monkeypatch.setenv("PAPER_RUN", run)
@@ -444,3 +445,47 @@ def test_stress_alert_states_shock_and_order_status(runner):
     assert len(messages) == 2
     assert all(x in messages[0] for x in ("假设", "500%", "-152.", "待成交意向", "1000.00"))
     assert all(x in messages[1] for x in ("已恢复", "已成交持仓", "+110.00"))
+
+
+def test_checkpoint_failure_delivers_before_background_tasks(runner, monkeypatch):
+    """The failed boot must still notify, without starting the accounting loop."""
+    e, reqs = runner, []
+    db = e.db
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:" + "T" * 35)
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "123456")
+    monkeypatch.setattr(worker, "HEALTH", dict(mode="standby", beat=0))
+    real_client = httpx.AsyncClient
+
+    def accept(req):
+        reqs.append(json.loads(req.content)["text"])
+        assert req.url.host == "api.telegram.org"
+        return httpx.Response(200, json={"ok": True})
+
+    monkeypatch.setattr(
+        worker.httpx,
+        "AsyncClient",
+        lambda **kw: real_client(transport=httpx.MockTransport(accept), **kw),
+    )
+    with db.atomic():
+        db.conn.execute("UPDATE sim.runs SET last_seq=1 WHERE run=%s", (db.run,))
+    for _ in range(2):
+        with pytest.raises(Incomplete):
+            asyncio.run(worker.run_worker(db, e.api))
+    assert len(reqs) == 1 and "禁止启动" in reqs[0]
+    assert worker.HEALTH["mode"] == "error"
+    assert db.conn.execute("SELECT count(*) FROM sim.journal WHERE run=%s", (db.run,)).fetchone()[0] == 0
+    with db.atomic():
+        db.conn.execute("UPDATE sim.runs SET last_seq=0 WHERE run=%s", (db.run,))
+    worker.Runner(db, e.api)
+    worker.Runner(db, e.api)
+    rows = db.conn.execute(
+        "SELECT body FROM sim.outbox WHERE run=%s AND dedup LIKE 'clear:journal:%%'", (db.run,)
+    ).fetchall()
+    assert len(rows) == 1 and "已恢复" in rows[0][0]
+
+    async def flush():
+        async with httpx.AsyncClient() as http:
+            await deliver(db, http, worker.time.time())
+
+    asyncio.run(flush())
+    assert len(reqs) == 2 and "已恢复" in reqs[1] and "启动与账本核验" in reqs[1]

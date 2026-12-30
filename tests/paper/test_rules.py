@@ -324,3 +324,14 @@ def test_historical_close_retained_after_retirement():
     tiny.update(asof=DAY, bound=True, market={"A": {}, "B": {}})
     with pytest.raises(Incomplete, match="catalog coverage"):
         asyncio.run(refresh(Adapter(), tiny, rules, 2 * DAY))
+
+
+def test_watchdog_requires_recent_leader_heartbeat(monkeypatch):
+    from paper import worker
+
+    monkeypatch.setattr(worker, "HEALTH", dict(mode="leader", beat=worker.time.monotonic()))
+    assert worker.recent_leader()
+    worker.HEALTH["mode"] = "standby"
+    assert not worker.recent_leader()
+    worker.HEALTH.update(mode="leader", beat=worker.time.monotonic() - 46)
+    assert not worker.recent_leader()

@@ -102,24 +102,28 @@ class Runner:
     """Independent loops for prices, accounting, diagnostics and alert delivery."""
 
     def __init__(self, db, api):
-        frozen = seed()
         start = int(time.time())
-        password = os.getenv("DB_READER_PASSWORD")
-        if not password:
-            raise ValueError("Missing DB_READER_PASSWORD")
-        s, market = db.setup(initial(start), start, password)
+        password = os.getenv("DB_READER_PASSWORD", "")
+        if len(password) < 28 or not password.isascii():
+            raise ValueError("Use a strong DB_READER_PASSWORD")
         self.db = db
         self.api = api
         try:
+            s, market = db.setup(initial(start), start, password)
+            frozen = seed()
             self.audit = db.verify(s)
             s["last_check"] = start
             s["checked"] = self.audit
             with db.atomic():
                 db.save(s)
-        except Exception:
-            with db.atomic():
-                db.issue("journal", True, "账本重建失败，已禁止启动", start)
+        except psycopg.Error:
             raise
+        except Exception as exc:
+            with db.atomic():
+                db.issue(
+                    "journal", True, "启动核验失败，已禁止启动。请检查预热文件、账本和检查点", start
+                )
+            raise Incomplete("Startup verification failed") from exc
         self.engine = Engine(db, api, s, market or frozen["state"])
         self.reference = frozen["alpha"]
         self.mode = "starting"
@@ -134,7 +138,7 @@ class Runner:
         self.count = 0
         self.ready = asyncio.Event()
         with db.atomic():
-            db.issue("journal", False, "账本重建", start)
+            db.issue("journal", False, "启动与账本核验", start)
             db.show(
                 "reference",
                 dict(first=frozen["first"], last=frozen["last"], series=self.reference),
@@ -314,7 +318,7 @@ class Runner:
             while True:
                 now = time.time()
                 await deliver(self.db, http, now)
-                if heartbeat_url() and self.progress and now - last >= 60:
+                if heartbeat_url() and self.progress and recent_leader() and now - last >= 60:
                     if await ping(http):
                         self.pinged = int(now)
                     last = now
@@ -334,6 +338,25 @@ class Runner:
                 group.create_task(fn())
 
 
+def recent_leader():
+    # A running message sender alone must never keep the external watchdog green.
+    return HEALTH["mode"] == "leader" and time.monotonic() - HEALTH["beat"] < 45
+
+
+async def run_worker(db, api):
+    try:
+        runner = Runner(db, api)
+    except Incomplete:
+        # The normal delivery loop has not started yet. Drain one message under
+        # the same writer lease, respecting the existing FIFO and retry time.
+        HEALTH.update(mode="error")
+        if telegram():
+            async with httpx.AsyncClient(timeout=8, follow_redirects=False) as http:
+                await deliver(db, http, time.time())
+        raise
+    await runner.run()
+
+
 async def serve():
     while True:
         api = Public()
@@ -344,7 +367,7 @@ async def serve():
                     HEALTH.update(mode="standby", beat=time.monotonic())
                     await asyncio.sleep(4)
                 LOG.info("Writer lease acquired")
-                await Runner(db, api).run()
+                await run_worker(db, api)
         except (psycopg.Error, Incomplete, ExceptionGroup) as e:
             for ex in getattr(e, "exceptions", [e]):
                 log_error("worker-restart", ex)
