@@ -4,11 +4,47 @@ from collections import defaultdict
 from math import fsum, sqrt
 from statistics import fmean
 
-from . import DAY
+from . import BOOKS, DAY
 
 HORIZONS = (1, 3, 7)
 WINDOWS = (30, 90)
 METRICS = ("ic", "spread", "early", "dispersion")
+
+# Funding P10 and friction P90 over 2,157 rolling 30-day R12 windows.
+# Independently reproducible with verify_paper.py --costs. Observation only.
+CARRY_LIMITS = {
+    "C_base": (-0.001159699371, 0.004800469281),
+    "E_base": (-0.001428645326, 0.004763412275),
+    "C_guard": (-0.001204352256, 0.006005283773),
+    "E_long150": (-0.001353217155, 0.005778278970),
+    "F_base": (-0.004334922765, 0.006078630612),
+    "CF_guard": (-0.000832109796, 0.006850999603),
+}
+
+
+def carrying_costs(daily, day, committed):
+    """Use only the last 30 fully closed days and a complete set of order windows."""
+    slots = [t for t, _, _ in daily]
+    complete = slots == list(range(day - 30 * DAY, day, DAY)) and committed
+    out = {}
+    for name in BOOKS:
+        ref, ceiling = CARRY_LIMITS[name]
+        rows = [items[name] for _, _, items in daily]
+        base = rows[0]["nav"] - rows[0]["change"] if rows else 0
+        ready = complete and base > 0
+        funding = fsum(x["funding"] for x in rows) / base if ready else None
+        costs = fsum(x["fees"] + x["terminal"] for x in rows) / base if ready else None
+        out[name] = dict(
+            funding=funding,
+            costs=costs,
+            days=len(slots),
+            ready=ready,
+            p10=ref,
+            p90=ceiling,
+            poor=ready and funding < ref,
+            expensive=ready and costs > ceiling,
+        )
+    return out
 
 
 def midranks(a):

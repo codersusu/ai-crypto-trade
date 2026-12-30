@@ -369,3 +369,61 @@ def test_lot_probe_duplicates_do_not_inflate_report(runner, monkeypatch):
         assert p["lower"] == 0 and p["timeout"] == p["passive_seen"] - p["passive_min"]
         assert p["p95"] == pytest.approx(10)
     assert e.db.verify(e.state) == e.state["checked"]
+
+
+def test_data_gap_does_not_clear_active_weakness(runner):
+    e = runner
+    d = e.api.start
+    tick(e, 0)
+    with e.db.atomic():
+        e.db.add("origin", d - 31 * DAY, {})
+        e.db.issue("watch-C", True, "弱势", d - 2 * DAY, "orange")
+    e.api.clock = d + 3 * HOUR + 300
+    asyncio.run(cohort(e.db, e.api, e.api.rules, d, seed()["alpha"]))
+    codes = {
+        r[0]
+        for r in e.db.conn.execute(
+            "SELECT code FROM sim.alerts WHERE run=%s AND closed IS NULL", (e.db.run,)
+        )
+    }
+    assert {"watch-C", "coverage-C"} <= codes
+
+
+def test_carry_requires_full_days_and_complete_execution(runner):
+    from paper.alpha import carrying_costs
+
+    e = runner
+    d = e.api.start
+    rows = [
+        (
+            d + i * DAY,
+            "",
+            {k: dict(nav=1000, change=0, funding=-1, fees=0.5, terminal=0.1) for k in BOOKS},
+        )
+        for i in range(30)
+    ]
+    end = d + 30 * DAY
+    assert not carrying_costs(rows, end, False)["C_base"]["ready"]
+    assert not carrying_costs(rows[1:], end, True)["C_base"]["ready"]
+    assert not carrying_costs(rows[:-1] + [rows[-2]], end, True)["C_base"]["ready"]
+    result = carrying_costs(rows, end, True)
+    for k in BOOKS:
+        v = result[k]
+        assert v["ready"] and v["poor"] and v["expensive"]
+        assert v["funding"] == pytest.approx(-0.03)
+        assert v["costs"] == pytest.approx(0.018)
+    with e.db.atomic():
+        for ts, _, a in rows:
+            e.db.add("daily", ts, a)
+            for h in (1, 2):
+                e.db.add("summary", ts + h * HOUR, dict(committed=True))
+    e.state["last_ts"] = end + 3 * HOUR
+    report(e.db, end, e.state, end + 4 * HOUR)
+    assert e.db.recent("report")[0][2]["carry"] == result
+    codes = {
+        r[0]
+        for r in e.db.conn.execute(
+            "SELECT code FROM sim.alerts WHERE run=%s AND closed IS NULL", (e.db.run,)
+        )
+    }
+    assert {"carry-poor", "carry-expensive"} <= codes

@@ -326,6 +326,19 @@ function attribution(){
    sub("各项按本账户区间起始净值归一化。差值行比较两账收益率，成本包含终止惩罚。CF 与 C+ 还存在净额和限仓差异。未满窗口时只展示已有完整日。"),
    badge(days.length+" / "+n+" 个 UTC 日",days.length===n?"soft":"amber"));
 }
+function carryPanel(){
+ const rows=data.report?.carry;
+ if(!rows)return "";
+ const observed=rows.C_base;
+ if(!observed?.ready) return panel("资金费与摩擦监测",empty(observed?.days===30?"近 30 日存在漏窗或无有效本金，保留上次告警，等待完整记录。":"已核对 "+(observed?.days||0)+" / 30 个完整 UTC 日。信号强度与持仓成本分开观察。"));
+ return panel("资金费与摩擦监测",table(["账户","资金费贡献","历史 P10","摩擦支出","历史 P90","观察结果"],
+  names.map(k=>{
+    const v=rows[k];
+    const label=v.poor&&v.expensive?"两项异常":v.poor?"资金费低":v.expensive?"摩擦偏高":"常态";
+    return tr([idLabel(k),pct(v.funding,3,true),pct(v.p10,3,true),pct(v.costs,3),pct(v.p90,3),badge(v.ready?label:"待核对",v.ready&&!v.poor&&!v.expensive?"soft":"amber")]);
+  }))+sub("按近 30 个完整交易日归一到各账户期初权益。资金费为净收支，摩擦以支出列示。与本账户历史 2,157 个滚动窗口对照。"),
+  badge("30 日 · 独立于信号监测"));
+}
 function alphaPage(){
  const key=`${group}/${h}/${n}`;
  const s=data.alpha?.series?.[key]||{days:0,valid:0,ready:false};
@@ -361,7 +374,7 @@ function alphaPage(){
  <li><b>疑似拥挤</b> 入场前强弱差高于历史 P90，同时入场后低于 P10。先查时延和流动性。</li>
  <li><b>复核</b> 以 1 日收益为告警口径。30 日双弱先排查，90 日两次连续月末双弱再提示人工复核。</li>
  </ol>`)}
- </div>${attribution()}${panel("最近成熟样本",table(["入场日","成熟日","覆盖","IC","入场前差","入场后差"],history.slice(-14).reverse().map(r=>
+ </div>${attribution()}${carryPanel()}${panel("最近成熟样本",table(["入场日","成熟日","覆盖","IC","入场前差","入场后差"],history.slice(-14).reverse().map(r=>
  tr([time(r.origin,"date"),time(r.day,"date"),r.paired+" / "+r.total,fmt(r.ic,4),pct(r.early,2,true),pct(r.spread,2,true)])),
  "当前持有期尚无已成熟的样本"))}`;
 }

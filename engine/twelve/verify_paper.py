@@ -15,7 +15,7 @@ from plan12 import FROZEN, IN, ROOT, Day, load, sha
 
 sys.path.insert(0, str(ROOT))
 from paper import BOOKS, DAY, VERSION
-from paper.alpha import METRICS, WINDOWS, mature, window
+from paper.alpha import CARRY_LIMITS, METRICS, WINDOWS, mature, window
 from paper.strategy import advance, initial
 
 
@@ -217,11 +217,35 @@ def ledger():
     print("All fills", total, "settlements", nsettled)
 
 
+def costs():
+    """Check monitors against the existing daily income and expense tapes."""
+    import pandas as pd
+
+    src = ROOT / "results/round12/nav.csv.gz"
+    assert sha(src) == "16c5a736c9037b6928cde957c17dd9558b86c307645d9955e6492920791d5742"
+    data = pd.read_csv(src, float_precision="round_trip")
+    for k in BOOKS:
+        v = data[(data.name == k) & (data.period == "whole")].sort_values("day")
+        assert len(v) == 2186 and (np.diff(v.day) == 1).all()
+        before = v.nav.shift().fillna(1000).shift(29)
+        samples = (v.income.rolling(30).sum() / before, v.fees.rolling(30).sum() / before)
+        assert all(x.count() == 2157 for x in samples)
+        measured = tuple(
+            round(float(x.quantile(p)), 12) for x, p in zip(samples, (0.1, 0.9), strict=True)
+        )
+        assert measured == CARRY_LIMITS[k], (k, measured)
+        print(k, "funding P10, cost P90", measured)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--write-seed", action="store_true")
     parser.add_argument("--ledger", action="store_true")
+    parser.add_argument("--costs", action="store_true")
     args = parser.parse_args()
+    if args.costs:
+        costs()
+        return
     if args.ledger:
         ledger()
         return

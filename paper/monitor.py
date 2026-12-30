@@ -5,7 +5,7 @@ from math import ceil, floor, fsum
 from statistics import median
 
 from . import BOOKS, DAY, HOUR, UTC, daystr
-from .alpha import HORIZONS, mature, summarize
+from .alpha import HORIZONS, carrying_costs, mature, summarize
 from .engine import DEPTH_AT
 from .execution import diagnostics
 from .ledger import Incomplete
@@ -145,8 +145,19 @@ async def cohort(db, api, rules, day, reference):
         recent = [r for t, k, r in db.recent("alpha", day - 90 * DAY, day)]
         charts = summarize(recent, reference, day)
         db.show("alpha", dict(end=day, series=charts), now)
+        first = db.first_slot("origin")
         for g in "CEF":
             z = charts[f"{g}/1/30"]
+            if first is not None and day >= first + 30 * DAY:
+                db.issue(
+                    "coverage-" + g,
+                    not z["ready"],
+                    f"{g} · 30 日配对或样本天数不足，暂停预测力判定",
+                    now,
+                    "orange",
+                )
+            if not z["ready"]:
+                continue  # Missing observations never resolve an existing weakness alert.
             db.issue(
                 "crowded-" + g,
                 z["crowding"],
@@ -214,7 +225,11 @@ def report(db, day, state, now):
         or state["last_ts"] < day + 3 * HOUR
     ):
         return
-    rows = db.recent("daily", day - 7 * DAY, day - DAY)
+    closed = db.recent("daily", day - 30 * DAY, day - DAY)
+    rows = closed[-7:]
+    prior_windows = db.recent("summary", day - 30 * DAY, day - 1)
+    intact = len(prior_windows) == 60 and all(row["committed"] for _, _, row in prior_windows)
+    carry = carrying_costs(closed, day, intact)
     y = rows[-1][2] if rows and rows[-1][0] == day - DAY else {}
     exe = execution(db, day)
     observed = diagnostics(db, day)
@@ -253,7 +268,24 @@ def report(db, day, state, now):
         text.append(line)
     text.append(alpha_line())
     with db.atomic():
-        db.add("report", day, dict(execution=exe, complete=ok, summary=text), now=now)
+        db.add("report", day, dict(execution=exe, carry=carry, complete=ok, summary=text), now=now)
+        if day - state["start"] >= 30 * DAY:
+            ready = all(x["ready"] for x in carry.values())
+            db.issue(
+                "carry-data",
+                not ready,
+                "30 日窗口存在漏窗或账本不完整，成本与资金费判定待核",
+                now,
+                "orange",
+            )
+            if ready:
+                for kind, msg in (
+                    ("poor", "资金费贡献低于历史 P10"),
+                    ("expensive", "摩擦成本高于历史 P90"),
+                ):
+                    affected = [BOOKS[name][0] for name, v in carry.items() if v[kind]]
+                    label = " · " + " / ".join(affected) if affected else ""
+                    db.issue("carry-" + kind, bool(affected), "30 日" + msg + label, now, "orange")
         db.notify(f"daily-{day}", "\n".join(text), now)
         poor = [
             BOOKS[name][0]

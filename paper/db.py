@@ -218,6 +218,11 @@ class Store:
             ).fetchone()
         )
 
+    def first_slot(self, kind):
+        return self.conn.execute(
+            "SELECT min(slot) FROM sim.timeline WHERE run=%s AND kind=%s", (self.run, kind)
+        ).fetchone()[0]
+
     def recent(self, kind, start=0, end=2**62):
         return [
             (t, key, z)

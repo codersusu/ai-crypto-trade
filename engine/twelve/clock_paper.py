@@ -204,7 +204,13 @@ async def run():
                 print(daystr(t), e.state["cycles"], "cycles", "error", max(errors or [0.0]), flush=True)
         assert e.state["cycles"] == period and not e.state["gaps"]
         n = db.verify(e.state)
-        assert len(db.recent("report")) == period
+        reports = db.recent("report")
+        assert len(reports) == period
+        for i, (_, _, r) in enumerate(reports):
+            assert all(v["ready"] == (i >= 30) for v in r["carry"].values())
+            assert r["complete"]
+            # The tape has no live order book. Simulated web stream coverage must stay missing.
+            assert all(not e["probe"]["seen"] for e in r["execution"].values())
         assert len(db.recent("alpha")) == 3 * sum(period - h for h in (1, 3, 7))
         expected = sum(len(s.trades) for s in refs.values())
         actual = c.execute(
