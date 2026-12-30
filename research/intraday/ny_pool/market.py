@@ -74,6 +74,16 @@ def build(a=None, name="market"):
                 room = np.floor(cap[:, delay - 1 :] * part / tick[ix] + 1.0e-10)
                 minutes = (room.cumsum(axis=1) < qty[:, j, None]).sum(1)
                 sizes = np.maximum(sizes, minutes + delay + 1)
+        if name == "tape_market":
+            # Worst-case first exit minute is empty, the entry is prior-volume capped.
+            ask = np.minimum(
+                np.floor(entry[ix, 0] * 0.001 / step[ix] + 1.0e-10), nominal[ix, 0]
+            )
+            room = np.floor(
+                np.minimum(v[:, 1:-1], v[:, 2:]) * 0.001 / tick[ix] + 1.0e-10
+            )
+            n = (room.cumsum(axis=1) < ask[:, None]).sum(1)
+            sizes = np.maximum(sizes, n + 3)
         return sizes
 
     ix = np.arange(len(ids))
