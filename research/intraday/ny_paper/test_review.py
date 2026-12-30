@@ -12,6 +12,10 @@ from ledger import initial
 from monitor import live_legs
 from paper import identity, current_build
 from report import group_stats, export
+from foundation import decision, target
+from checkpoint import write, restore, safe
+from service import health, resume_source
+from foundation import now
 from verify import check_orders
 from window import opening_sizes
 
@@ -147,6 +151,95 @@ class ReviewTest(unittest.TestCase):
                 with self.assertRaises(Invalid):
                     check_orders(s, r, TICKET, initial(), T, T + 480 * M)
             self.assertTrue(stamp(T).endswith("Z"))
+
+
+class CheckpointTest(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.directory = Path(tmp.name)
+        self.bundle = self.directory / "flat.zip"
+        self.state = Store(self.directory / "paper")
+        identity(self.state)
+        self.state.put(
+            f"start/{START}",
+            dict(day=str(START), capital=initial(), build=current_build()),
+        )
+
+    def flat(self):
+        self.state.put(
+            f"decision/{START}",
+            dict(
+                time=decision(START),
+                entry=target(START),
+                exit=target(START, True),
+                reason="missed_window",
+                selected=None,
+                finished=target(START) + 1,
+            ),
+        )
+        self.state.put(
+            f"result/{START}",
+            dict(opening=initial(), closing=initial(), reason="missed_window"),
+        )
+        self.state.put("temp/cached", dict(y=2))
+        self.state.put("live_mark", dict(y=3))
+
+    def test_refuse_running_and_open_state(self):
+        with self.assertRaises(Invalid):
+            write(self.state, self.bundle)
+        self.flat()
+        with self.state.lock(), self.assertRaises(Invalid):
+            write(self.state, self.bundle)
+        self.assertFalse(self.bundle.exists())
+
+    def test_restore_sealed_only(self):
+        self.flat()
+        stats = write(self.state, self.bundle)
+        self.assertEqual(stats["records"], 4)
+        backup = self.directory / "recovered"
+        check = restore(self.bundle, backup)
+        self.assertEqual(check["closed_balances"], initial())
+        self.assertIsNone(Store(backup).get("temp/cached"))
+        with self.assertRaises(Invalid):
+            restore(self.bundle, self.state.home)
+        with self.assertRaises(Invalid):
+            write(self.state, self.bundle)
+
+    def test_resume_checks_volume_and_pulse(self):
+        missing = self.directory / "not-mounted"
+        with self.assertRaises(Invalid):
+            resume_source(missing)
+        self.assertFalse(missing.exists())
+        empty = self.directory / "empty"
+        empty.mkdir()
+        with self.assertRaises(Invalid):
+            resume_source(empty)
+        s = resume_source(self.state.home)
+        s.put("status", dict(at=now()), replace=True)
+        s.put("health", dict(stage="armed"), replace=True)
+        self.assertFalse(health(s)["healthy"])
+        with s.lock():
+            self.assertTrue(health(s)["healthy"])
+            s.put("health", dict(stage="holding"), replace=True)
+            self.assertFalse(health(s)["healthy"])
+            s.put("live_mark", dict(last=dict(E=now())), replace=True)
+            self.assertTrue(health(s)["healthy"])
+            s.put("status", dict(at=now() - M), replace=True)
+            self.assertFalse(health(s)["healthy"])
+
+    def test_containment(self):
+        for path in (
+            "../file",
+            "root//secret",
+            "/tmp/state",
+            "credentials",
+            "session/../../log",
+            ".env",
+            "status",
+        ):
+            self.assertFalse(safe(path))
+        self.assertTrue(safe("session/2026-12-30/obs/123"))
 
 
 if __name__ == "__main__":
