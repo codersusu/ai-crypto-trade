@@ -210,8 +210,11 @@ def run_day(s, day, build):
         s.put(key, dict(day=str(day), capital=capital, build=build, time=now()))
     else:
         require(s.get(key)["capital"] == capital, "invalid restart capital")
-        if s.get(key)["build"] != build:
-            s.put(f"revision/{day}/{now()}", dict(build=build, time=now()))
+        revisions = s.keys(f"revision/{day}")
+        active = s.get(revisions[-1]) if revisions else s.get(key)
+        if active["build"] != build:
+            version = now()
+            s.put(f"revision/{day}/{version}", dict(build=build, time=version))
     pick = decision_for(api, s, day)
     if pick["selected"]:
         result = run_selected(api, s, day, pick, capital)

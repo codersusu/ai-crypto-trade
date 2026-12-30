@@ -253,8 +253,27 @@ def audit(s):
         )
         pick = s.get(f"decision/{day}")
         final = s.get(f"result/{day}")
+        changeset = [s.get(q) for q in s.keys(f"revision/{day}")]
+        active = changeset[-1] if changeset else start
+        previous = start
+        versions = []
+        for record in changeset:
+            versions.append(
+                dict(
+                    time=record["time"],
+                    files=sorted(
+                        k
+                        for k in record["build"]
+                        if record["build"][k] != previous["build"].get(k)
+                    ),
+                )
+            )
+            previous = record
         meta = dict(
-            day=str(day), closed=bool(final), current_code=start["build"] == current
+            day=str(day),
+            closed=bool(final),
+            current_code=active["build"] == current,
+            revisions=versions,
         )
         trials.append(meta)
         if not pick:

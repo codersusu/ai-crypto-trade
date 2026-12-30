@@ -175,7 +175,7 @@ function draw(){
  if(d.stale)a+='<p class="hint">标记价已过期，以下余额只代表最后一次有效观察。</p>';
  if(d.pending?.length)a+='<p class="hint">尚有 '+d.pending.length+' 笔资金结算待核，当前权益为暂估。</p>';
  if(d.final?.blocked.length)a+='<p class="hint">触发复核，暂停新增风险。</p>';
- if(!d.audit.current_code)a+='<p class="hint">本日启动版本与当前代码有差异，需查阅版本记录。</p>';
+ if(!d.audit.current_code)a+='<p class="hint">当日最近登记的执行版本与当前代码有差异，需查阅版本记录。</p>';
  a+='<div class="cards">'+models.map(m=>{
     const v=s?.[m], equity=s?v.balance:d.capital[m], diff=equity!=null?equity-d.capital[m]:null;
     const noInfo=k&&(!d.legs.length||(!d.legs[0].matched&&m!=="BOOK"&&!d.legs[0].orders[m]));
@@ -208,7 +208,8 @@ function draw(){
  if(d.shadow)b+='<details><summary>独立影子观察 · '+escapeHTML(d.shadow.symbol)+'</summary><p>固定 600 USDT 目标，仅记录入场。所有结果都排除在三个账户和配对样本之外。</p>'+d.shadow.legs.map(z=>legView(z,{ticket:{info:{step:z.matched.intent_qty/z.orders.BOOK.intent}}})).join("")+'</details>';
  if(D.days.length>1)b+='<details><summary>全部运行日</summary>'+table(["纽约交易日","信号","合约","盘口权益","分钟权益","逐笔权益"],
  D.days.slice().reverse().map(v=>[v.day,reason[v.group],escapeHTML(v.ticket?.symbol||"—"),...models.map(m=>val(v.final?.closing[m],3))]))+'</details>';
- b+='<details><summary>数据与版本检查</summary><p>本快照由已记录的输入离线复核生成。'+(d.audit.current_code?"本日执行代码与启动时一致。":"执行版本变更。")+'已复算 '+(d.audit.legs||0)+' 个执行分钟，校验 '+(d.audit.prints||0)+' 条聚合成交。</p>';
+ b+='<details><summary>数据与版本检查</summary><p>本快照由已记录的输入离线复核生成。'+(d.audit.current_code?"当前代码与当日最近登记的执行版本一致。":"执行版本变更。")+'已复算 '+(d.audit.legs||0)+' 个执行分钟，校验 '+(d.audit.prints||0)+' 条聚合成交。</p>';
+ for (const rev of d.audit.revisions||[]) b+='<p class="small">程序变更登记　'+utc(rev.time,true)+' UTC　'+escapeHTML(rev.files.join("、"))+'</p>';
  if(d.audit.notices?.length)b+='<p class="hint">发现 '+d.audit.notices.length+' 项数据差异或缺口，详见逐笔明细及 JSON 核查记录。</p>';
  if(D.missing.length)b+='<p class="hint">没有运行记录的工作日　'+D.missing.join("、")+'</p>';
  $("details").innerHTML=b+'<p class="small">开盘信号只取已确认收盘的公开数据。聚合成交按交易所时间戳归属，临近分钟边界可能与分钟线不同。已记录的盘口只能反映当时可见的流动性。</p></details>';

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from foundation import F, M, require, now, stamp
 from streams import Feed, wait_at
 from execution import MODELS, book, controls, paired, requested
@@ -211,7 +211,19 @@ def execute(api, s, root, t0, ticket, sizes, opening, shadow=False):
         while any(remaining.values()):
             # A reduction at t+60.5s must happen even while pricing t's VWAP.
             wait_at(t + M + 2300)
-            if fast.done():
+            # On recovery an already saved minute can be ready before the
+            # independent IOC thread has reconstructed the corresponding fill.
+            # Wait only for this order, never for a future reduction.
+            if remaining["BOOK"]:
+                key = f"{root}/book/{t}"
+                while not s.path(key).is_file() and not fast.done():
+                    wait([fast], timeout=0.05)
+                if fast.done():
+                    fast.result()
+                require(
+                    s.path(key).is_file(), "IOC timeline ended before the current leg"
+                )
+            elif fast.done():
                 fast.result()
             leg = collect_one(
                 api, s, root, t, ticket, remaining.copy(), opening, t == t0
