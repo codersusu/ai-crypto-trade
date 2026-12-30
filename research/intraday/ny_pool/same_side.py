@@ -2,6 +2,7 @@
 
 import argparse
 import math
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -174,7 +175,10 @@ def daily_path(b, ids, h, case, data, lag):
     return np.asarray(history), np.asarray(extra)
 
 
-def expanded(b):
+def expanded(b, name_prefix="tape"):
+    assert name_prefix in ("tape", "wide", "direction")
+    is_signed = name_prefix == "direction"
+    share = 0.001 if name_prefix == "tape" else 0.01
     selected = read("expanded", SRC)
     x = b.x.loc[selected.oid]
     assert len(x) == 2048
@@ -183,7 +187,14 @@ def expanded(b):
     risk = read("risk_day", SRC)
     p = b.picks[["B36", "U36"]].copy()
     p["U36_range"] = np.where(p.U36.isin(risk.oid[risk.ratio < 2]), p.U36, -1)
-    market = Book(override=(b.x, b.feat, p, SRC / "tape_market.npz"))
+    market = Book(
+        override=(
+            b.x,
+            b.feat,
+            p,
+            SRC / ("direction_market.npz" if is_signed else "tape_market.npz"),
+        )
+    )
     raw = inputs("expanded")
     accounts = []
     references = []
@@ -193,11 +204,14 @@ def expanded(b):
             ids = market.select(name, period)
             for h in HOURS:
                 matched = b.path(ids, h)
-                rebuilt = market.path(ids, h)
-                np.testing.assert_allclose(matched, rebuilt, rtol=0, atol=1.0e-10)
+                if not is_signed:
+                    rebuilt = market.path(ids, h)
+                    np.testing.assert_allclose(matched, rebuilt, rtol=0, atol=1.0e-10)
                 for case in ["base", "c16"]:
                     for lag in LAGS:
-                        v, extra = daily_path(market, ids, h, CASES[case], raw, lag)
+                        v, extra = daily_path(
+                            market, ids, h, replace(CASES[case], share=share), raw, lag
+                        )
                         who = ids[: len(v)]
                         info = market.summary(who, v, period)
                         tag = dict(
@@ -250,16 +264,17 @@ def expanded(b):
                                     )
                                 )
         print("tape replay", name, len(accounts), flush=True)
-    save(pd.DataFrame(accounts), OUT / "tape_accounts.csv")
-    save(pd.DataFrame(references), OUT / "tape_intervals.csv")
+    save(pd.DataFrame(accounts), OUT / (name_prefix + "_accounts.csv"))
+    save(pd.DataFrame(references), OUT / (name_prefix + "_intervals.csv"))
     ledger = pd.concat(ledgers, ignore_index=True)
     cols = "rule hours lag date symbol oid status before step lots entry exit in_ms out_ms first_exit_lots parts wait net funding after margin".split()
-    save(ledger[cols], OUT / "tape_ledger.csv.gz")
+    save(ledger[cols], OUT / (name_prefix + "_ledger.csv.gz"))
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--all", action="store_true")
+    p.add_argument("--mode", choices=["tape", "wide", "direction"])
     p.add_argument("--export", action="store_true")
     a = p.parse_args()
     b = Book()
@@ -269,4 +284,7 @@ if __name__ == "__main__":
         build(b.x.loc[read("expanded", SRC).oid], "tape_market")
     monthly(b)
     if a.all:
-        expanded(b)
+        for name in ["tape", "wide", "direction"]:
+            expanded(b, name)
+    elif a.mode:
+        expanded(b, a.mode)

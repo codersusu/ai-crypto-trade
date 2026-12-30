@@ -9,7 +9,7 @@ from base import HOURS, OUT, SRC, opens, save
 from choose import independent
 
 
-def build(a=None, name="market"):
+def build(a=None, name="market", buy=None):
     from extract import IR, bars, tape
 
     if a is None:
@@ -55,6 +55,23 @@ def build(a=None, name="market"):
             days[actual] == days[r[index, None]] + minute // 1440
         )
         s = m[actual, minute % 1440][:, :, [bars.OPEN, bars.VWAP, bars.VOLUME]]
+        if buy is not None and horizon > 0:
+            # First attempt still uses the previous full volume and the
+            # actual tape. For retries, both minutes are on the exit side.
+            b = buy[actual[:, 1:], minute[:, 1:] % 1440]
+            prev = s[:, 1:, 2]
+            usd = prev * s[:, 1:, 1]
+            selling = a.ret.to_numpy()[index, None] > 0
+            qty = np.where(selling, prev - b[:, :, 0], b[:, :, 0])
+            turnover = np.where(selling, usd - b[:, :, 1], b[:, :, 1])
+            ok = (
+                np.isfinite(qty + turnover)
+                & (qty > 1.0e-9)
+                & (turnover > 0)
+                & (prev >= qty - 1.0e-7)
+            )
+            s[:, 1:, 2] = np.where(ok, qty, 0.0)
+            s[:, 1:, 1] = np.divide(turnover, qty, out=np.zeros_like(qty), where=ok)
         s[~available] = 0.0
         s[~np.isfinite(s)] = 0.0
         assert (s >= 0).all()
@@ -74,7 +91,7 @@ def build(a=None, name="market"):
                 room = np.floor(cap[:, delay - 1 :] * part / tick[ix] + 1.0e-10)
                 minutes = (room.cumsum(axis=1) < qty[:, j, None]).sum(1)
                 sizes = np.maximum(sizes, minutes + delay + 1)
-        if name == "tape_market":
+        if name in ("tape_market", "direction_market"):
             # Worst-case first exit minute is empty, the entry is prior-volume capped.
             ask = np.minimum(
                 np.floor(entry[ix, 0] * 0.001 / step[ix] + 1.0e-10), nominal[ix, 0]
