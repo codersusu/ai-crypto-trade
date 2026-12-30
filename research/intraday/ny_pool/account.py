@@ -119,6 +119,9 @@ def compiled():
         d,
         ptr(np.int8),
         d,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
     ]
     func.restype = ctypes.c_int
     return func
@@ -137,13 +140,18 @@ def floors(x):
 
 
 class Book:
-    def __init__(self, repair=False):
-        self.x = opens()
-        self.feat = measures(self.x)
-        self.picks = decide(self.x, self.feat)
-        p = read("decisions")
-        assert np.array_equal(self.picks, p[RULES])
-        with np.load(SRC / "market.npz", allow_pickle=False) as m:
+    def __init__(self, repair=False, override=None):
+        if override is None:
+            self.x = opens()
+            self.feat = measures(self.x)
+            self.picks = decide(self.x, self.feat)
+            p = read("decisions")
+            assert np.array_equal(self.picks, p[RULES])
+            market = SRC / "market.npz"
+        else:
+            assert not repair
+            self.x, self.feat, self.picks, market = override
+        with np.load(market, allow_pickle=False) as m:
             self.oid = m["oid"]
             self.offsets = m["offsets"]
             self.hours = m["hour_ptr"]
@@ -160,10 +168,15 @@ class Book:
         self.days = self.x.day.to_numpy()
         self.symbols = self.x.symbol.to_numpy()
         self.effective = {
-            rule: z[z >= 0] for rule in RULES for z in [self.picks[rule].to_numpy()]
+            rule: z[z >= 0]
+            for rule in self.picks.columns
+            for z in [self.picks[rule].to_numpy()]
         }
         self.single = {s: g.oid.to_numpy() for s, g in a.groupby("symbol")}
-        assert all(np.array_equal(self.effective[k], self.single[k]) for k in MAJORS)
+        if override is None:
+            assert all(
+                np.array_equal(self.effective[k], self.single[k]) for k in MAJORS
+            )
         scale = self.feat.scale.to_numpy()
         den = scale[self.oid]
         eth = scale[(self.oid // N) * N + 1]
@@ -209,7 +222,7 @@ class Book:
                     assert self.quotes[ix, 2] == 0
                     self.quotes[ix] = [a.trade_o, a.trade_q / a.trade_v, a.trade_v]
 
-    def path(self, ids, h, case=BASE, capital=START_CASH):
+    def path(self, ids, h, case=BASE, capital=START_CASH, *, band=None, tape=None):
         ids = np.asarray(ids, dtype="i8")
         pick = np.ascontiguousarray(self.index[ids])
         assert (
@@ -219,6 +232,17 @@ class Book:
         )
         pars = np.array(astuple(case), dtype="f8")
         out = np.zeros((len(pick), len(FIELDS)), dtype="f8")
+        if band is not None:
+            assert (
+                band.ndim == 2
+                and band.shape[1] == 3
+                and band.dtype == np.float64
+                and band.flags.c_contiguous
+                and band.flags.writeable
+            )
+        if tape is not None:
+            tape = np.ascontiguousarray(tape, dtype="f8")
+            assert tape.shape == (4,) and np.isfinite(tape).all() and case.delay == 1
         status = self.run(
             len(pick),
             self.n,
@@ -237,6 +261,9 @@ class Book:
             self.fund,
             self.conflicts,
             out,
+            0 if band is None else len(band),
+            None if band is None else band.ctypes.data,
+            None if tape is None else tape.ctypes.data,
         )
         if status > 0:
             raise RuntimeError(

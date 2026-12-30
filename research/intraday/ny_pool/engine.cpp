@@ -101,13 +101,14 @@ inline void range(double *s, double hi, double lo, double &peak) {
   peak = max(peak, hi);
   s[LOCAL_DD] = max(s[LOCAL_DD], 1 - lo / peak);
 }
-extern "C" int run_pool(i64 n, i64 market_n, int hidx, double capital,
-                        int fields, int nin, int npar, const i64 *pick,
-                        const double *inputs, const double *cfg,
-                        const i64 *offsets, const i64 *hours,
-                        const double *quote, const double *mark,
-                        const double *fund, const signed char *conflicts,
-                        double *out) {
+extern "C" int
+run_pool(i64 n, i64 market_n, int hidx, double capital, int fields, int nin,
+         int npar, const i64 *pick, const double *inputs, const double *cfg,
+         const i64 *offsets, const i64 *hours, const double *quote,
+         const double *mark, const double *fund, const signed char *conflicts,
+         double *out, int band_len, double *band, const double *tape) {
+  if ((band_len && (!band || n != 1)) || (tape && n != 1))
+    return -9;
   if (fields != NS || nin != NI || npar != NP || hidx < 1 || hidx > 3)
     return -1;
   const int lag = static_cast<int>(cfg[LAG]),
@@ -162,6 +163,12 @@ extern "C" int run_pool(i64 n, i64 market_n, int hidx, double capital,
     }
     i64 accepted = min(order, lots(b[2] * participation, step));
     double entry = price(b, u, style);
+    if (tape) {
+      accepted = static_cast<i64>(tape[0]);
+      entry = tape[1];
+      if (accepted > order || accepted < 0)
+        return -10;
+    }
     if (accepted < 1 || entry <= 0 ||
         (style == LEGACY && accepted * step * entry < floor)) {
       s[STATUS] = PARTICIPATION;
@@ -223,6 +230,14 @@ extern "C" int run_pool(i64 n, i64 market_n, int hidx, double capital,
         }
       }
       range(s, hi, lo, peak);
+      if (band_len) {
+        if (t / 5 >= band_len)
+          return -11;
+        double *record = band + 3 * (t / 5);
+        record[0] = lo - cash;
+        record[1] = hi - cash;
+        record[2] = q * k[1];
+      }
       s[CONFLICT] += int(conflicts[pos] != 0);
       if (t + 5 <= target)
         continue;
@@ -233,9 +248,16 @@ extern "C" int run_pool(i64 n, i64 market_n, int hidx, double capital,
         const double *c = quote + 3 * (offset + j);
         double volume = (style == LEGACY) ? c[2] : min(c[2], c[-1]);
         i64 part = min(left, lots(participation * volume, step));
+        double p = price(c, -u, style);
+        if (tape && tm == target) {
+          part = static_cast<i64>(tape[2]);
+          p = tape[3];
+          if (part > left || part < 0 ||
+              part > lots(c[-1] * participation, step))
+            return -12;
+        }
         if (part <= 0)
           continue;
-        double p = price(c, -u, style);
         if (!(p > 0))
           return -6;
         double qx = step * part;
@@ -264,6 +286,17 @@ extern "C" int run_pool(i64 n, i64 market_n, int hidx, double capital,
     s[UNFUNDED] = s[BANKRUPT] ? net + cash : 0.;
     s[NET] = s[BANKRUPT] ? -cash : net;
     s[NET_BP] = 10000 * s[NET] / s[NOTIONAL];
+    if (band_len) {
+      int done = static_cast<int>(s[END_MIN]) / 5;
+      if (done >= band_len)
+        return -13;
+      double *closing = band + 3 * done;
+      closing[0] = min(closing[0], s[NET]);
+      closing[1] = max(closing[1], s[NET]);
+      for (int tm = done + 1; tm < band_len; tm++) {
+        band[3 * tm] = band[3 * tm + 1] = s[NET];
+      }
+    }
     cash += s[NET];
     s[AFTER] = cash;
     range(s, cash, cash, peak);
