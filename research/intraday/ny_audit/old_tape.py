@@ -138,6 +138,14 @@ def process(asset, tag, archives, binary, days):
             compared = True
             if before["sec"] != checksum:
                 raise IOError(("seconds divergent", asset, tag))
+    # The release also preserves the whole-second digest so a clean clone
+    # can compare it even without the previous round's local working cache.
+    baseline = SRC / "legacy_seconds.csv"
+    if baseline.is_file():
+        saved = pd.read_csv(baseline)
+        official = saved.loc[(saved.asset == asset) & (saved.month == tag), "whole"]
+        if len(official) and official.item() != checksum:
+            raise IOError(("released second digest mismatch", asset, tag))
     s0 = minute(tag)
     kept = np.concatenate([x[(t - s0) * 60 : (t - s0) * 60 + HOURS] for t in days.t])
     assert len(kept) == len(days) * HOURS

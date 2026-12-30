@@ -29,7 +29,11 @@ def response(row, download):
     fresh = CACHE / "v5" / key
     old = OLD / "cache" / "bybit" / key
     path = old if old.is_file() else fresh
-    if path.is_file():
+    if row.kind == "filters":
+        # Current contract metadata can change. Pin this public response.
+        chunk = (SRC / f"bybit_{row.asset}_filters.json").read_bytes()
+        assert hashlib.sha256(chunk).hexdigest() == row.sha256
+    elif path.is_file():
         chunk = zstd.ZstdDecompressor().decompress(path.read_bytes())
     else:
         if not download:
@@ -43,7 +47,7 @@ def response(row, download):
     digest = hashlib.sha256(orjson.dumps(obj["result"])).hexdigest()
     if digest != row.payload_sha:
         raise ValueError(("changed public data", row.url, digest, row.payload_sha))
-    if not path.is_file():
+    if row.kind != "filters" and not path.is_file():
         cache_bytes(fresh, zstd.ZstdCompressor(level=7).compress(chunk))
     return obj["result"]["list"][::-1]
 

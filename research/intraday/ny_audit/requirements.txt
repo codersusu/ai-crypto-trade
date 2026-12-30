@@ -1,0 +1,13 @@
+# Tested with CPython 3.12.14 on Linux. verify.py only needs stdlib + tzdata.
+numpy==2.3.5
+pandas==2.2.3
+scipy==1.17.0
+scikit-learn==1.8.0
+pyarrow==22.0.0
+exchange_calendars==4.13.4
+tzdata==2026.6
+requests==2.34.2
+zstandard==0.25.0
+orjson==3.13.0
+beautifulsoup4==4.15.0
+lxml==6.1.1
