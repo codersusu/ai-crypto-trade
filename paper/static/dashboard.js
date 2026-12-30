@@ -89,6 +89,7 @@ function countdown(){
  const alerts=(data?.alerts||[]).filter(a=>!a.closed);
  const pause=status?.phase==="paused"||status?.delay>300;
  const safe=fresh&&!failed&&!pause;
+ for(const tag of document.querySelectorAll("[data-phase]"))tag.textContent=failed?"断开连接":!alive?"心跳失效":!fresh?"估值待核":pause?"暂停核验":phase[status?.phase]||status?.phase||"等待数据";
  $("health").className=failed||!alive||!fresh||pause?"bad":alerts.length?"warn":"good";
  $("health").textContent=failed?"连接中断":!status?"连接中":!alive?"心跳失效":!fresh?"行情过期":pause?"暂停核验":alerts.length?"有告警":"行情正常";
  $("led").className=safe?"ok":"off";
@@ -190,7 +191,7 @@ function overview(){
   ${stat("独立账户",`6 <em>个</em>`,equity.length===6?"各自记账 · 同步比较":"等待首次估值")}
   ${stat("单户起始本金",`1,000 <em>USDT</em>`,"不汇总为一个投资组合")}
   ${stat("符合条件的合约",`${fmt(s.eligible,0)} <em>/ ${fmt(s.count,0)}</em>`,time(s.complete,"date")+" 收盘筛选")}
-  ${stat("完整调仓周期",`${fmt(s.settled,0)} <em>次</em>`,`${s.gaps} 次漏窗 · ${esc(phase[s.phase]||s.phase)}`)}
+  ${stat("完整调仓周期",`${fmt(s.settled,0)} <em>次</em>`,`${s.gaps} 次漏窗 · <span data-phase></span>`)}
  </section>
  <div class="twocol">${hero}${schedule()}</div>
  ${panel("六账对照",table(["策略账户","净值 / USDT","日内损益","累计收益","总敞口","当前回撤","持仓数","状态",""],rows,"","overviewtable"),
@@ -237,6 +238,16 @@ function account(){
  ${panel("压力后剩余额度",`<div class="rows">${remain}${kv("最近 24 小时最低 10% 余量",fmt(worst))}</div>`+
  sub(`USDT · 最大空头 ${coin(risk.leader)||"—"}。负数表示该压力情景出现缺口。仅为保守估算，无法推断真实强平价。`))}
  </div>${panel("单币累计贡献",table(["合约","价格及交易成本","资金费","净贡献"],pnl.map(([k,v,f])=>tr([coin(k),cash(v-f),cash(f),cash(v)])),"尚无成交，暂无单币归因"),"USDT")}`;
+}
+function missedPanel(stats){
+ const entries=Object.entries(stats.missed||{}).filter(([_,v])=>v>1e-6).sort((a,b)=>b[1]-a[1]);
+ if(!entries.length)return "";
+ const names={...labels,capacity:"日容量与单笔上限",minimum:"提交前最小单",post_min:"成交时最小单",unknown:"无法复核",hour_limit:"小时成交量上限"};
+ const sum=entries.reduce((s,[_,x])=>s+x,0);
+ return panel("未成交金额拆解",table(["受限环节","金额 / USDT","占未成交","占全部意向"],entries.map(([key,x])=>
+   tr([esc(names[key]||key),fmt(x,3),pct(share(x,sum),1),pct(share(x,stats.desired),1)])))+
+   sub("按开盘参考价依次扣除额度、日容量、交易规格、小时容量与结算时的最小单，每笔差额只计算一次。未成交名义额不代表交易损失。"),
+   badge(fmt(sum)+" USDT"));
 }
 function bookProbe(p){
  if(!p?.count)return panel("按最小单拆分",empty("有调仓指令后，在日报中显示公开盘口与成交样本。"));
@@ -295,7 +306,7 @@ function ordersPage(){
  <div class="split">${panel("冻结模型",`<div class="rows">${kv("意向名义金额",fmt(stats.desired)+" USDT")}${kv("提交名义金额",fmt(stats.quote)+" USDT")}${kv("已成交名义金额",fmt(stats.notional)+" USDT")}${kv("未成交意向",fmt(stats.skipped,0)+" 笔")}</div>`+
  sub("按开盘参考价统计。01 时减仓、02 时加仓。在整小时结束后按该小时成交均价与容量结算，每侧计入 12–24 个基点的综合摩擦。"))}
  ${panel("四等份盘口参考",`<div class="rows">${kv("已观察快照",fmt(stats.seen,0))}${kv("可见深度覆盖下的可执行比例",pct(stats.depth,1))}${kv("相对小时均价的中位成本",fmt(stats.vs)+" bp")}</div>`+
- sub("用公开十档盘口，在窗口内分四次估算主动吃单。缺失采样计入分母，无法确定排队或真实成交。此处未逐份取整。该估算不改变主账净值。"))}</div>${bookProbe(stats.probe)}`;
+ sub("用公开十档盘口，在窗口内分四次估算主动吃单。缺失采样计入分母，无法确定排队或真实成交。此处未逐份取整。该估算不改变主账净值。"))}</div>${missedPanel(stats)}${bookProbe(stats.probe)}`;
 }
 function attribution(){
  const days=data.daily.slice(-n);
@@ -383,7 +394,7 @@ function logs(){
  const alerts=data.alerts.map(x=>tr([time(x.opened),badge(x.closed?"已恢复":x.severity==="red"?"严重":"关注",x.closed?"soft":x.severity==="red"?"red":"amber"),esc(x.detail),time(x.closed)]));
  const alertsOpen=data.alerts.filter(z=>!z.closed).length;
  return `<div class="split">${panel("数据与进程",`<div class="rows">
- ${kv("模拟进程",esc(phase[s.phase]||s.phase))}${kv("最近心跳",time(data.health.heartbeat))}
+ ${kv("模拟进程","<span data-phase></span>")}${kv("最近心跳",time(data.health.heartbeat))}
  ${kv("公开标记价",time(s.observed))}${kv("秒级流覆盖",s.stream?s.stream.recent+" / "+s.stream.expected+(s.stream.recent<s.stream.expected?" · REST 补充":""):"—")}${kv("最近完整日线",time(s.complete,"date"))}
  ${kv("已处理整点",time(s.last))}${kv("账本重建",`${s.journal} 条事件`)}
  ${kv("全量对账时间",time(s.checked))}${kv("费率二次核对",time(s.rate_checked))}

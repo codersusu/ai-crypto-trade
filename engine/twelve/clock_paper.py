@@ -211,6 +211,8 @@ async def run():
             assert r["complete"]
             # The tape has no live order book. Simulated web stream coverage must stay missing.
             assert all(not e["probe"]["seen"] for e in r["execution"].values())
+            for stats in r["execution"].values():
+                assert abs(stats["desired"] - stats["notional"] - sum(stats["missed"].values())) < 1e-6
         assert len(db.recent("alpha")) == 3 * sum(period - h for h in (1, 3, 7))
         expected = sum(len(s.trades) for s in refs.values())
         actual = c.execute(

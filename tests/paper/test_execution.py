@@ -133,3 +133,21 @@ def test_observation_worker_with_delayed_quotes(monkeypatch):
     a.clock = 5000
     src = asyncio.run(x.observe(10020))["S"]
     assert src["active"]["observed"] == 10520 and src["trades"][0][3] == 7
+
+
+def test_shortfall_waterfall_preserves_target_dollars():
+    from paper.monitor import shortfall
+
+    o = dict(order(3.2), diff=6.7, scale=0.8, budget=32.4)
+    f = dict(qty=0, reason="minimum")
+    result = shortfall(o, f, dict(size=4600))
+    assert result == pytest.approx(
+        dict(collateral=13.4, capacity=21.2, rounded=0.4, hour_limit=28, post_min=4)
+    )
+    assert sum(result.values()) == pytest.approx(67)
+    assert shortfall(dict(o, reason="contract", delta=0), f, {}) == {"contract": 67}
+    small = dict(order(0.3), diff=0.33, scale=1, budget=3.3, reason="minimum", delta=0)
+    assert shortfall(small, f, {}) == pytest.approx(dict(rounded=0.3, minimum=3))
+    partial = shortfall(o, dict(qty=2, reason="hour_limit"), dict(size=20400))
+    assert sum(partial.values()) == pytest.approx(47)
+    assert partial["hour_limit"] == 12

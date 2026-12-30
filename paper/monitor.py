@@ -67,10 +67,65 @@ async def sample_depth(db, api, s):
             db.add("depth_source", t, quotes, str(j), api.now())
 
 
+LOSS_NAMES = {
+    "collateral": "可用额度",
+    "capacity": "日容量与单笔上限",
+    "rounded": "步长取整",
+    "minimum": "提交前最小单",
+    "contract": "合约状态变化",
+    "risk_stop": "风险冻结",
+    "hour_limit": "小时成交量上限",
+    "post_min": "成交时最小单",
+    "no_price": "无有效报价",
+    "unknown": "无法复核",
+}
+
+
+def shortfall(order, fill, bar):
+    """Attribute each missed reference dollar to exactly one execution stage."""
+    px = order["ref"]
+    left = abs(order["diff"]) * px
+    result = {}
+
+    def step(stage, permitted):
+        nonlocal left
+        remaining = min(max(0.0, permitted), left)
+        if left - remaining > 1e-10:
+            result[stage] = result.get(stage, 0.0) + left - remaining
+        left = remaining
+
+    reason = order["reason"]
+    if reason in ("contract", "risk_stop"):
+        return {reason: left}
+    step("collateral", left * order["scale"])
+    step("capacity", order["budget"])
+    quantum = order["step"]
+    if reason:
+        stepped = floor(left / px / quantum + 1e-8) * quantum * px
+        step("rounded", stepped)
+        step("minimum", 0)
+        return result
+    step("rounded", abs(order["delta"]) * px)
+    if fill is None:
+        step("unknown", 0)
+        return result
+    if fill["reason"] == "no_price":
+        step("no_price", 0)
+        return result
+    if bar:
+        lots = floor(0.0001 * bar["size"] / quantum + 1e-8)
+        step("hour_limit", lots * quantum * px)
+    elif fill["reason"] == "hour_limit":
+        step("hour_limit", abs(fill["qty"]) * px)
+    step("post_min" if fill["reason"] == "minimum" else "unknown", abs(fill["qty"]) * px)
+    return result
+
+
 def execution(db, day):
     intents = db.recent("intent", day + HOUR, day + 2 * HOUR)
     fills = db.recent("fills", day + HOUR, day + 2 * HOUR)
     depth = db.recent("depth", day + HOUR, day + 2 * HOUR)
+    inputs = {t: raw["bars"] for t, _, raw in db.recent("hour_input", day + HOUR, day + 2 * HOUR)}
     result = {}
     for name in BOOKS:
         planned = [(t, o) for t, _, a in intents for o in a.get(name, [])]
@@ -89,8 +144,16 @@ def execution(db, day):
         quoted = fsum(abs(o["delta"] * o["ref"]) for t, o in requests)
         refs = {(t, o["symbol"]): o["ref"] for t, o in requests}
         got = fsum(o["qty"] * refs[t, o["symbol"]] for t, o in seen)
+        done = {(t, x["symbol"]): x for t, x in actual}
+        missed = {}
+        for t, o in planned:
+            k = o["symbol"]
+            reasons = shortfall(o, done.get((t, k)), inputs.get(t, {}).get(k))
+            for stage, cash in reasons.items():
+                missed[stage] = missed.get(stage, 0.0) + cash
         result[name] = dict(
             count=len(planned),
+            missed=missed,
             submitted=len(requests),
             filled=sum(1 for t, o in actual if o["qty"]),
             skipped=sum(1 for t, o in actual if not o["qty"]),
@@ -265,6 +328,9 @@ def report(db, day, state, now):
         line += f"有成交 {e['filled']}/{e['count']} · 部分 {e['partial']}"
         if e["ratio"] is not None:
             line += f" · 名义执行 {e['ratio']:.1%}"
+            if e["ratio"] < 0.95 and e["missed"]:
+                top = max(e["missed"], key=e["missed"].get)
+                line += f" · {LOSS_NAMES[top]}受限 {e['missed'][top]:.2f}"
         text.append(line)
     text.append(alpha_line())
     with db.atomic():
