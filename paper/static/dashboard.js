@@ -236,7 +236,7 @@ function account(){
  ${kv("已结算资金费",cash(z.funding))}${kv("综合交易摩擦",cash(costs))}${kv("终止损失",cash(-z.terminal))}
  ${kv("净损益",cash(z.nav-1000))}</div>${sub("USDT · 交易摩擦已包含手续费、价差和冲击，盘口估算单列。")}`)}
  ${panel("压力后剩余额度",`<div class="rows">${remain}${kv("最近 24 小时最低 10% 余量",fmt(worst))}</div>`+
- sub(`USDT · 最大空头 ${coin(risk.leader)||"—"}。负数表示该压力情景出现缺口。仅为保守估算，无法推断真实强平价。`))}
+ sub(`USDT · ${z.awaiting?"同时考虑待成交指令成交前后的较差结果。":"按已成交持仓估算。"}最大空头 ${coin(risk.leader)||"—"}。负数表示假设情景下的缺口，不等于实际亏损，也不能推断真实强平价。`))}
  </div>${panel("单币累计贡献",table(["合约","价格及交易成本","资金费","净贡献"],pnl.map(([k,v,f])=>tr([coin(k),cash(v-f),cash(f),cash(v)])),"尚无成交，暂无单币归因"),"USDT")}`;
 }
 function missedPanel(stats){

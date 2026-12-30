@@ -253,6 +253,14 @@ async def cohort(db, api, rules, day, reference):
             db.add("monthly", day, review, now=now)
 
 
+SCENARIOS = {
+    "single": "最大空头上涨 500%",
+    "pair": "前两大空头各上涨 500%",
+    "broad": "全部空头上涨 200%",
+    "joint": "多头跌 50% 且空头涨 100%",
+}
+
+
 def risk_checks(db, cards, now):
     for name, z in cards.items():
         r = z["risk"]
@@ -263,13 +271,15 @@ def risk_checks(db, cards, now):
             f"{label} · 当前持仓与待成交压力触及 10% 保证金线",
             now,
         )
-        db.issue(
-            "squeeze-" + name,
-            min(r["single"], r["pair"], r["broad"], r["joint"]) <= 0,
-            f"{label} · 挤空或多空联合压力缺口，请查看风险页",
-            now,
-            "orange",
-        )
+        worst = min(SCENARIOS, key=r.__getitem__)
+        basis = "含待成交意向" if z["awaiting"] else "按已成交持仓"
+        detail = f"{label} · 四项压力情景的最低余量 {r[worst]:+.2f} USDT（{basis}）"
+        if r[worst] <= 0:
+            detail = (
+                f"{label} · 假设{SCENARIOS[worst]}，压力余量 {r[worst]:+.2f} USDT"
+                f"（{basis}）。这是压力测试，当前模拟净值 {z['nav']:.2f} USDT。"
+            )
+        db.issue("squeeze-" + name, r[worst] <= 0, detail, now, "orange")
         db.issue(
             "weight-" + name,
             max((abs(i["value"]) for i in z["pos"].values()), default=0.0) > 0.20 * max(0.0, z["nav"]),

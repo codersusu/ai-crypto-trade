@@ -427,3 +427,20 @@ def test_carry_requires_full_days_and_complete_execution(runner):
         )
     }
     assert {"carry-poor", "carry-expensive"} <= codes
+
+
+def test_stress_alert_states_shock_and_order_status(runner):
+    from paper.monitor import risk_checks
+
+    e = runner
+    d = e.api.start
+    r = dict(room10=910, single=150, pair=-152.115, broad=270, joint=400)
+    card = dict(risk=r, nav=1000, pos={}, awaiting=6)
+    with e.db.atomic():
+        risk_checks(e.db, {"F_base": card}, d)
+        risk_checks(e.db, {"F_base": card}, d + 1)
+        risk_checks(e.db, {"F_base": dict(card, risk=dict(r, pair=110), awaiting=0)}, d + 2)
+    messages = [row[2] for row in e.db.pending(d + 3) if "压力" in row[2]]
+    assert len(messages) == 2
+    assert all(x in messages[0] for x in ("假设", "500%", "-152.", "待成交意向", "1000.00"))
+    assert all(x in messages[1] for x in ("已恢复", "已成交持仓", "+110.00"))
