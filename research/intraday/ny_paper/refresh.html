@@ -1,0 +1,33 @@
+<script>
+(() => {
+ const info=document.createElement("div");
+ info.className="small";
+ info.style.cssText="margin-top:12px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px";
+ info.innerHTML='<span id="sync">只读看板 · 每 20 秒更新一次</span><span><a href="/api/status" style="color:#076959">状态接口</a>　<a href="/api/report" style="color:#076959">完整报告 JSON</a>　<button id="reload" type="button">立即刷新</button></span>';
+ document.querySelector("main").prepend(info);
+ let busy=false;
+ async function update(){
+    if (busy) return;
+    busy=true;
+    try{
+       const r=await fetch("/api/report",{cache:"no-store",credentials:"same-origin",signal:AbortSignal.timeout(15000)});
+       if(!r.ok)throw Error("unavailable");
+       const j=await r.json();
+       const atEnd=Number($("day").value)===D.days.length-1,previous=$("day").value;
+       const expanded=Array.from(document.querySelectorAll("details"),x=>x.open);
+       Object.assign(D,j);
+       $("day").innerHTML=D.days.map((d,i)=>'<option value="'+i+'">'+d.day+'</option>').reverse().join("");
+       if(!atEnd)$("day").value=previous;
+       $("asof").textContent="数据更新于 "+utc(D.generated,true)+" UTC";
+       draw();stats();
+       document.querySelectorAll("details").forEach((el,i)=>el.open=Boolean(expanded[i]));
+       $("sync").textContent=D.heartbeat?"只读看板 · 每 20 秒更新一次":D.days.at(-1).closed?"本次模拟已结束 · 显示已结算账本":"采集心跳已过期 · 显示最后记录";
+    }catch{
+       $("sync").textContent="暂时无法刷新 · 页面保留上次数据";
+    }finally{busy=false}
+ }
+ $("reload").onclick=update;
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden)update()});
+ setInterval(()=>{if(!document.hidden)update()},20000);
+})();
+</script>
