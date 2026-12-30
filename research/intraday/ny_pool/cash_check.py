@@ -16,7 +16,9 @@ from later import scheduled
 RATE = 0.0008
 
 
-def trace(b, oid, h, before, risk, observations=None, track=False):
+def trace(
+    b, oid, h, before, risk, observations=None, track=False, *, take=None, share=0.001
+):
     """risk from decision minute 0. Optional independent trades replace candles."""
     i = b.index[oid]
     assert i >= 0
@@ -37,17 +39,19 @@ def trace(b, oid, h, before, risk, observations=None, track=False):
         return x[1], x[2]
 
     def cap(m):
-        return math.floor(0.001 * quote(m)[1] / step + 1.0e-10)
+        return math.floor(share * quote(m)[1] / step + 1.0e-10)
 
     plan = math.floor(before * 0.6 / ref / step + 1.0e-10)
     order = min(plan, cap(0))
     if order * step * ref < minimum:
         return None, [], []
-    lots = min(order, cap(1))
+    if take is None:
+        lots, entry = min(order, cap(1)), quote(1)[0]
+    else:
+        lots, entry = take(oid, 0, order, step)
     if lots <= 0:
         return None, [], []
     size = lots * step
-    entry = quote(1)[0]
     target = h * 60 + 1
     m = target
     remaining = lots
@@ -65,9 +69,12 @@ def trace(b, oid, h, before, risk, observations=None, track=False):
                 break
             if m >= len(risk) or (observations is not None and m >= target + 59):
                 raise ValueError("unclosed independent trace", oid, h, m)
-            n = min(remaining, cap(m - 1), cap(m))
+            if take is not None and m == target:
+                n, px = take(oid, h, min(remaining, cap(m - 1)), step)
+            else:
+                n, px = min(remaining, cap(m - 1), cap(m)), quote(m)[0]
             if n > 0:
-                exits.append((m, n, quote(m)[0]))
+                exits.append((m, n, px))
                 remaining -= n
             m += 1
         end = exits[-1][0]

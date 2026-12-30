@@ -155,8 +155,57 @@ def fetch(workers):
     )
 
 
+def extend(workers):
+    """Only store the extra minutes needed by the longer signed-volume exits."""
+    global DIR
+    with (
+        np.load(SRC / "direction_market.npz") as actual,
+        np.load(SRC / "tape_market.npz") as ref,
+    ):
+        ids = ref["oid"]
+        assert np.array_equal(ids, actual["oid"])
+        start = np.diff(ref["hour_ptr"]) * 60
+        end = np.diff(actual["hour_ptr"]) * 60
+    x = read("expanded", SRC)
+    assert np.array_equal(x.oid, ids)
+    loc = np.flatnonzero(end > start)
+    DIR = DIR.parent / "more_marks"
+    DIR.mkdir(exist_ok=True, parents=True)
+    records = []
+    data = []
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        jobs = [
+            pool.submit(one, a, int(end[i]))
+            for a, i in zip(x.iloc[loc].itertuples(), loc)
+        ]
+        with np.load(SRC / "minute_mark.npz") as old:
+            prior = np.cumsum(old["changes"], axis=0)
+            ptr = old["offsets"]
+        for job, i in zip(jobs, loc):
+            z, source = job.result()
+            shift = len(z) - end[i]
+            assert np.array_equal(z[: shift + start[i]], prior[ptr[i] : ptr[i + 1]])
+            data.append(z[shift + start[i] :])
+            records.extend(source)
+    offsets = np.r_[0, np.cumsum(list(map(len, data)))]
+    save(
+        pd.DataFrame(records).drop_duplicates().sort_values(["date", "symbol"]),
+        SRC / "extra_archives.csv.gz",
+    )
+    np.savez_compressed(
+        SRC / "extra_marks.npz",
+        oid=ids[loc],
+        offsets=offsets,
+        changes=np.diff(np.vstack(data), axis=0, prepend=0),
+    )
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--workers", type=int, default=5)
+    p.add_argument("--extend", action="store_true")
     opts = p.parse_args()
-    fetch(opts.workers)
+    if opts.extend:
+        extend(opts.workers)
+    else:
+        fetch(opts.workers)
