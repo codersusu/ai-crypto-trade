@@ -9,6 +9,7 @@ import pandas as pd
 from account import BASE, IDX, Book, compiled
 from agg import PP
 from base import SRC, N, read
+from bbo import limits
 from choose import decide, measures
 from controls import decisions
 from same_side import Slice
@@ -50,6 +51,40 @@ class Execution(unittest.TestCase):
         self.assertEqual(v[IDX["events"]], 2)
         b.inputs[0, 0] = 1.0
         self.assertEqual(b.path([0], 4)[0, IDX["funding"]], -12)
+
+    def test_native_book_quantity_and_retry(self):
+        b = market()
+        case = replace(BASE, share=0.01, price=4)
+        b.quotes[0, 2] = 550
+        b.quotes[1] = [99, 4.5, 0]
+        b.quotes[30, 2] = 150
+        b.quotes[31] = [100, 9, 1400]
+        b.quotes[32] = [101, 0, 500]
+        b.quotes[33] = [102, 5, 0]
+        v = b.path([0], 8, case)[0]
+        self.assertEqual(v[IDX["order"]], 5)
+        self.assertEqual(v[IDX["qty"]], 4)
+        self.assertEqual(v[IDX["gross"]], 10)
+        self.assertEqual(v[IDX["wait"]], 2)
+        b.quotes[1, 1] = 0
+        self.assertEqual(b.path([0], 8, case)[0, IDX["net"]], 0)
+
+    def test_bid_ask_staleness_and_ioc(self):
+        v = np.tile([1, 99, 13, 101, 12, 100, 100], (2, 3, 4, 1)).astype(float)
+        sign = np.array([[1, -1, 1], [-1, 1, -1]])
+        v[0, 0, 1, 3] = 102
+        v[0, 1, 1, 1] = 100
+        v[0, 1, 1, 2] = 5
+        v[0, 2, 1, 5] = 1001
+        v[1, 2, 1, 1] = 98
+        p, q, stale, worse = limits(v, sign, 500, True)
+        np.testing.assert_array_equal(p, [[0, 99, 0], [99, 101, 0]])
+        np.testing.assert_array_equal(q, [[0, 5, 0], [13, 12, 0]])
+        self.assertEqual(stale.sum(), 1)
+        self.assertEqual(worse.sum(), 2)
+        p, q, stale, worse = limits(v, sign, 500, False)
+        self.assertEqual((stale | worse).sum(), 0)
+        self.assertEqual(p[0, 0], 101)
 
     def test_partial(self):
         b = market()

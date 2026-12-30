@@ -1,0 +1,4 @@
+oid,date,url,sha256,bytes,rows,bad,back,seen,fresh,late_fresh,identical
+22218,2023-05-16,https://data.binance.vision/data/futures/um/daily/bookTicker/INJUSDT/INJUSDT-bookTicker-2023-05-16.zip,d923bac8896a8a27d1b4f507cba9cebe9a7f0c6092372ccc61b2d36e1a3bd488,7919800,564911,0,0,712,413,0,True
+22218,2023-05-16,https://data.binance.vision/data/futures/um/monthly/bookTicker/INJUSDT/INJUSDT-bookTicker-2023-05.zip,dedd4cc9972630e689a53824cea13ab2cce2006e74ceb9fb014a69e76c9b0464,308074865,22701507,0,0,712,413,0,True
+22218,2023-05-16,https://data.binance.vision/data/futures/um/daily/bookTicker/INJUSDT/INJUSDT-bookTicker-2023-05-17.zip,286818cacc48104989d13337f223684e624b7c24ea88e5f1c267478c45330404,16697669,1218546,0,0,0,0,0,False

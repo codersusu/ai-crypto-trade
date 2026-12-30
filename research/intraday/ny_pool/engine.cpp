@@ -74,7 +74,7 @@ enum Parameter {
   FIXED,
   NP
 };
-enum Quote { VWAP = 0, BAD = 1, LEGACY = 2, OPEN = 3 };
+enum Quote { VWAP = 0, BAD = 1, LEGACY = 2, OPEN = 3, BBO = 4 };
 enum Status {
   OK = 0,
   BLOCKED = 1,
@@ -113,7 +113,8 @@ run_pool(i64 n, i64 market_n, int hidx, double capital, int fields, int nin,
     return -1;
   const int lag = static_cast<int>(cfg[LAG]),
             style = static_cast<int>(cfg[STYLE]);
-  if ((lag != 1 && lag != 6) || style < 0 || style > 3)
+  if ((lag != 1 && lag != 6) || style < 0 || style > BBO ||
+      (style == BBO && (tape || lag != 1)))
     return -2;
   const double fee = cfg[FEE] * BP, slip = cfg[SLIP] * BP, cost = fee + slip,
                participation = cfg[SHARE];
@@ -161,7 +162,11 @@ run_pool(i64 n, i64 market_n, int hidx, double capital, int fields, int nin,
       s[STATUS] = CAPACITY;
       continue;
     }
-    i64 accepted = min(order, lots(b[2] * participation, step));
+    // In a native-book scenario the three fields are executable top price,
+    // displayed quantity and market volume. Only *previous* minute volume
+    // caps the order. The current minute total must not determine a BBO fill.
+    i64 accepted =
+        min(order, lots(style == BBO ? b[1] : b[2] * participation, step));
     double entry = price(b, u, style);
     if (tape) {
       accepted = static_cast<i64>(tape[0]);
@@ -247,7 +252,9 @@ run_pool(i64 n, i64 market_n, int hidx, double capital, int fields, int nin,
           return static_cast<int>(row) + 1;
         const double *c = quote + 3 * (offset + j);
         double volume = (style == LEGACY) ? c[2] : min(c[2], c[-1]);
-        i64 part = min(left, lots(participation * volume, step));
+        double capacity = style == BBO ? min(c[1], participation * c[-1])
+                                       : participation * volume;
+        i64 part = min(left, lots(capacity, step));
         double p = price(c, -u, style);
         if (tape && tm == target) {
           part = static_cast<i64>(tape[2]);
