@@ -1,8 +1,24 @@
 """Exercise the Railway controller without sending credentials or creating resources."""
 
+import json
+import subprocess
+
 import pytest
 
-from ops.railway import BRANCH, DB, GQL, MOUNT, PROJECT, REPO, WEB, WORKER, Failure, Railway, provision
+from ops.railway import (
+    BRANCH,
+    DB,
+    GQL,
+    MOUNT,
+    PROJECT,
+    REPO,
+    WEB,
+    WORKER,
+    Failure,
+    Railway,
+    RailwayCLI,
+    provision,
+)
 
 ZONE = "region-fixture"
 
@@ -47,12 +63,15 @@ class Cloud:
                 **self.project,
                 isPublic=self.public,
                 workspaceId="w",
+                workspace=getattr(self, "workspace", None),
                 prDeploys=False,
                 environments=edges([dict(id="e")]),
                 services=edges([dict(id=k, name=k) for k in self.services]),
             )
         if cmd == "regions":
-            return [dict(region=ZONE)]
+            return [dict(name=ZONE, region="City")]
+        if cmd == "placement":
+            return {"config": {"services": getattr(self, "placement", {})}}
         if cmd == "service":
             k = p["input"]["name"]
             self.services[k] = dict(region=ZONE, source=None, latestDeployment=None)
@@ -67,6 +86,8 @@ class Cloud:
             self.services[p["id"]].update(source=p["input"], latestDeployment=dict(status="SUCCESS"))
             return dict(id=p["id"])
         if cmd == "triggers":
+            if getattr(self, "manual", False):
+                return edges([])
             return edges([dict(branch=self.branch, repository=REPO)])
         if cmd == "volumes":
             return {"volumeInstances": edges(self.volumes)}
@@ -180,3 +201,66 @@ def test_unsafe_projects_stop_without_changes(event):
     with pytest.raises(Failure):
         provision(cloud, "w", "p", ZONE, verify=not cloud.execute)
     assert not cloud.actions
+
+
+def test_cli_secrets_stay_off_argv_and_errors(monkeypatch):
+    monkeypatch.setenv("RAILWAY_API_TOKEN", "stale-token")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "sensitive")
+    secret = "secret-placeholder-for-db"
+    calls = []
+
+    def fake(args, **kw):
+        assert args[0:2] == ["railway", "api"] and args[-3:] == ["--variables", "@-", "--compact"]
+        assert secret not in repr(args) and secret not in repr(kw["env"])
+        assert "TELEGRAM_BOT_TOKEN" not in kw["env"] and "RAILWAY_API_TOKEN" not in kw["env"]
+        calls.append(json.loads(kw["input"]))
+        if len(calls) == 1:
+            return subprocess.CompletedProcess(
+                args, 0, json.dumps({"data": {"me": {"workspaces": []}}}), ""
+            )
+        return subprocess.CompletedProcess(
+            args,
+            1,
+            json.dumps({"errors": [{"message": secret, "extensions": {"code": secret}}]}),
+            secret,
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    with pytest.raises(Failure, match="Read-only"):
+        RailwayCLI().call("set", input={})
+    assert not calls
+    assert RailwayCLI().call("account") == {"workspaces": []}
+    with pytest.raises(Failure) as err:
+        RailwayCLI(True).call("set", input={"variables": {"password": secret}})
+    assert secret not in str(err.value)
+    assert calls == [{}, {"input": {"variables": {"password": secret}}}]
+
+
+def test_public_source_railway_hobby_placement_and_branch(capsys):
+    cloud = deployed()
+    cloud.execute = False
+    cloud.workspace = dict(plan="HOBBY", preferredRegion=ZONE)
+    cloud.access = False
+    cloud.manual = True
+    cloud.backups = []
+    cloud.placement = {}
+    for name, cfg in cloud.services.items():
+        cfg.update(serviceName=name, region=None, numReplicas=None)
+        if name != DB:
+            cfg["latestDeployment"]["meta"] = dict(branch=BRANCH, commitHash="1" * 40)
+        cloud.placement[name] = dict(deploy=dict(multiRegionConfig={ZONE: dict(numReplicas=1)}))
+    acts = list(cloud.actions)
+    provision(cloud, "w", "p", ZONE, verify=True)
+    out = capsys.readouterr().out
+    assert "Hobby" in out and "no automatic GitHub trigger" in out
+    cloud.services[WEB]["latestDeployment"]["meta"]["branch"] = "main"
+    with pytest.raises(Failure, match="running branch"):
+        provision(cloud, "w", "p", ZONE, verify=True)
+    cloud.services[WEB]["latestDeployment"]["meta"].clear()
+    with pytest.raises(Failure, match="deployed branch"):
+        provision(cloud, "w", "p", ZONE, verify=True)
+    cloud.services[WEB]["latestDeployment"]["meta"].update(branch=BRANCH, commitHash="2" * 40)
+    cloud.placement[WORKER]["deploy"]["multiRegionConfig"]["elsewhere"] = dict(numReplicas=1)
+    with pytest.raises(Failure, match="exactly one region"):
+        provision(cloud, "w", "p", ZONE, verify=True)
+    assert cloud.actions == acts

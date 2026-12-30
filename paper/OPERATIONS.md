@@ -55,21 +55,27 @@ C 与 E 观察订单流，F 观察 BTC 残差动量。三个池分开，同一�
 
 | 服务 | 设置 |
 |---|---|
-| postgres | PostgreSQL 17，专用持久卷挂在 /var/lib/postgresql/data，PGDATA 位于其 pgdata 子目录。内网唯一，不开公网端口。启用日备份和周备份 |
+| postgres | PostgreSQL 17，专用持久卷挂在 /var/lib/postgresql/data，PGDATA 位于其 pgdata 子目录。仅内网，不开公网端口。支持原生备份的套餐启用日备份和周备份 |
 | worker | PAPER_ROLE=worker、DATABASE_URL、DB_READER_PASSWORD、PAPER_RUN、DASHBOARD_ORIGIN。仅它持有写库连接，首次启动创建表与只读用户 |
 | dashboard | PAPER_ROLE=web、DASHBOARD_DATABASE_URL、DASHBOARD_PASSWORD、PAPER_RUN、DASHBOARD_ORIGIN。只读用户名 paper_dashboard，仅读看板投影。密码至少 20 字符。HttpsOnly 环境使用 Secure、HttpOnly、SameSite=Strict 会话，12 小时到期 |
 
-首次部署使用 [Railway Tokens](https://railway.com/account/tokens) 创建授权工作区的 API Token，在受信任的部署终端注入 `RAILWAY_API_TOKEN`。它只用于部署。确认 Railway GitHub 应用可以读取指定仓库。运行以下命令前，`RAILWAY_WORKSPACE_ID` 指向目标工作区，`RAILWAY_REGION` 使用其支持的区域标识。已有专用项目可以指定 `--project`。脚本默认只查权限，带 `--apply` 才会创建计费资源。
+部署可以用已登录的 Railway CLI 管理。带 `--cli` 时调用官方 `railway api`，私密变量通过标准输入传递。也可在 [Railway Tokens](https://railway.com/account/tokens) 创建工作区 Token，在受信任的部署终端注入 `RAILWAY_API_TOKEN` 后去掉 `--cli`。两种凭据都不应注入三个运行服务。仅在首次创建前需要选择工作区、区域并确认 GitHub 应用能读指定仓库。`RAILWAY_WORKSPACE_ID` 指向工作区，`RAILWAY_REGION` 填可用区域标识。已有专用项目建议指定 `--project`。脚本默认只查权限，带 `--apply` 才创建计费资源。
 
 ```bash
 python -m pip install httpx
-python ops/railway.py
-python ops/railway.py --apply --region "$RAILWAY_REGION"
-# 三个服务部署成功后，只读复查资源、分支、入口和备份计划
-python ops/railway.py --verify
+# 使用已登录 CLI 的示例，已有项目只需要最后一行
+python ops/railway.py --cli
+python ops/railway.py --cli --apply --region "$RAILWAY_REGION"
+python ops/railway.py --cli --verify --project "$RAILWAY_PROJECT_ID"
 ```
 
 [部署工具](../ops/railway.py) 连接 `paper-trading` 分支，限定每个服务的监听路径。它会生成数据库、只读角色与看板的独立随机口令。看板密码只在 Railway 的 dashboard 服务变量中查阅。不要在聊天、命令行参数、Git 或日志中写入密码。可在 Railway 更改密码并重新部署 Web 使旧会话失效。点退出后看板会遮住账户，需要服务端确认清除登录 Cookie。出现“退出未确认”时，登录仍可能有效，请恢复网络后重试，直到回到登录页。若未完成 GitHub 授权，需由仓库所有者在 Railway 中选择该仓库。脚本完成后仍须逐项查验部署状态、容器地区、卷、备份、分支和公网权限，实际费用看 Railway 账单。
+
+首次生产部署在 2026-12-30 10:57 UTC 通过了三项服务状态和 HTTPS 登录检查。使用工作区默认 `ams` 单区，Web 和 Worker 首次运行的代码来自 `paper-trading` 分支的 `33cd2be`。正式环境独立空仓起跑，不导入 Cloud 验收交易。无需将访问地址、密码或账本写入本仓库。
+
+**自动发布。** 拉取公开分支与启用 GitHub 自动部署是两项独立检查。若服务没有分支触发器，核验脚本会检查当前部署元数据并明确提示。授权 [Railway GitHub App](https://github.com/settings/installations) 访问此仓库后，在两个应用的 Source 下确认自动部署指向 `paper-trading`。若选择手动发布，明确选择相同分支并在部署结束后复查实际提交和健康状态。凡是能修改该分支运行代码的人都可能影响线上服务，请限制写入权限。
+
+**持久化。** 当前 Hobby 套餐支持持久卷，平台的自动备份需要 Pro。部署工具不会升级套餐。持久卷能跨应用重启保留数据，无法保护误删或卷损坏。未完成独立逻辑备份与恢复检验之前，不应将当前卷当作灾备。不要为导出而给数据库开公网端口。
 
 **通知。** 用 Telegram 的官方 @BotFather 新建专用机器人，向机器人发送 /start。在 worker 私密变量注入 TELEGRAM_BOT_TOKEN 与 TELEGRAM_CHAT_ID，确认收到带运行编号的通道测试。通知写入事务发件箱，按唯一事件入队，失败退避重试，恢复时另发一次。Bot API 回执不能证明手机已读，发送成功后遇到网络超时也可能重复送达，可按消息编号辨别。队列遇到限流会一同等待，防止恢复通知抢先送达。配置晚于告警时最多补发两日内的消息。运行记录单列已过期通知数。可另设 HEALTHCHECKS_URL 指向独立 Healthchecks 心跳端点，约每分钟在有效业务进度且最近 45 秒有主进程心跳时上报。建议五分钟未上报即从外部告警。整套 Railway 项目失联时内部 Worker 无法自行通知。
 

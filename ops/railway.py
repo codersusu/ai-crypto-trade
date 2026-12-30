@@ -5,8 +5,10 @@ from the Docker build. Never log the variable map, query variables or raw replie
 """
 
 import argparse
+import json
 import os
 import secrets
+import subprocess
 
 import httpx
 
@@ -24,11 +26,11 @@ GQL = {
     "source": """query($repo:String!) { gitHubRepoAccessAvailable(fullRepoName:$repo){hasAccess isPublic} }""",
     "projects": """query($id:String!){projects(workspaceId:$id){edges{node{id name}}}}""",
     "create": """mutation($input:ProjectCreateInput!){projectCreate(input:$input){id name}}""",
-    "info": """query($id:String!) {project(id:$id){id name primaryEnvironmentId description isPublic workspaceId prDeploys
+    "info": """query($id:String!) {project(id:$id){id name primaryEnvironmentId description isPublic workspaceId prDeploys workspace{plan preferredRegion}
               services{edges{node{id name}}} environments{edges{node{id name}}}}}""",
     "service": """mutation($input:ServiceCreateInput!){serviceCreate(input:$input){id name}}""",
     "instance": """query($env:String!, $sid:String!) {serviceInstance(environmentId:$env, serviceId:$sid){
-                 serviceName region sleepApplication numReplicas cronSchedule source {repo image} latestDeployment {id status}
+                 serviceName region sleepApplication numReplicas cronSchedule source {repo image} latestDeployment {id status meta}
                  healthcheckPath watchPatterns }}""",
     "update": """mutation($env:String!, $sid:String!, $input:ServiceInstanceUpdateInput!){
                serviceInstanceUpdate(environmentId:$env,serviceId:$sid,input:$input)}""",
@@ -51,6 +53,7 @@ GQL = {
     "triggers": """query($pid:String!, $env:String!, $sid:String!){
                    deploymentTriggers(projectId:$pid,environmentId:$env, serviceId:$sid){
                      edges{node{branch repository}}}}""",
+    "placement": """query($id:String!) { environment(id:$id){config(decryptVariables:false)} }""",
     "regions": """query($pid:String!){regions(projectId:$pid){name region}}""",
 }
 
@@ -88,6 +91,67 @@ class Railway:
         if v is False or v is None:
             raise Failure("Unexpected empty reply at " + operation)
         return v
+
+
+class RailwayCLI:
+    """Use a signed-in Railway CLI without reading its OAuth credentials."""
+
+    def __init__(self, execute=False):
+        self.execute = execute
+
+    def call(self, operation, **variables):
+        query = GQL[operation]
+        if not self.execute and query.lstrip().startswith("mutation"):
+            raise Failure("Read-only preflight")
+        # No tokens in argv. Service secrets travel only through a private pipe.
+        allowed = {
+            "PATH",
+            "HOME",
+            "XDG_CONFIG_HOME",
+            "XDG_CACHE_HOME",
+            "SSL_CERT_FILE",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY",
+            "LANG",
+            "NO_COLOR",
+            "RAILWAY_CALLER",
+            "RAILWAY_AGENT_SESSION",
+        }
+        env = {k: v for k, v in os.environ.items() if k in allowed}
+        try:
+            proc = subprocess.run(
+                ["railway", "api", query, "--variables", "@-", "--compact"],
+                input=json.dumps(variables),
+                capture_output=True,
+                text=True,
+                timeout=70,
+                env=env,
+                check=False,
+            )
+            reply = json.loads(proc.stdout)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            raise Failure("Railway CLI failed at " + operation + " (check railway login)") from None
+        if proc.returncode or reply.get("errors") or not reply.get("data"):
+            err = next(iter(reply.get("errors") or []), {})
+            code = str(err.get("extensions", {}).get("code", ""))
+            safe = (
+                code
+                if code
+                in {
+                    "UNAUTHENTICATED",
+                    "FORBIDDEN",
+                    "NOT_FOUND",
+                    "BAD_USER_INPUT",
+                    "INTERNAL_SERVER_ERROR",
+                }
+                else "API"
+            )
+            raise Failure(f"Railway CLI failed at {operation} ({safe})")
+        value = next(iter(reply["data"].values()))
+        if value is False or value is None:
+            raise Failure("Unexpected empty reply at " + operation)
+        return value
 
 
 def nodes(connection):
@@ -201,11 +265,50 @@ def ensure_existing(name, old):
         "DB_READER_PASSWORD" if name == WORKER else "DASHBOARD_PASSWORD"
     ):
         raise Failure("Verify existing run and credentials")
-    forbidden = {"RAILWAY_API_TOKEN", "RAILWAY_TOKEN", "BINANCE_API_KEY", "BINANCE_API_SECRET"}
+    forbidden = {
+        "RAILWAY_API_TOKEN",
+        "RAILWAY_TOKEN",
+        "BINANCE_API_TOKEN",
+        "BINANCE_API_KEY",
+        "BINANCE_API_SECRET",
+    }
     if name == WEB:
         forbidden |= {"DATABASE_URL", "DB_READER_PASSWORD", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"}
     if any(old.get(k) for k in forbidden):
         raise Failure("Unexpected privileged configuration on " + name)
+
+
+def check_repo(q):
+    access = q("source", repo=REPO)
+    if not access["hasAccess"] and not access["isPublic"]:
+        raise Failure("Connect the Railway GitHub app to " + REPO)
+
+
+def placement(instance, sid, services):
+    """Newer Railway deployments store replica counts by region."""
+    regions = services.get(sid, {}).get("deploy", {}).get("multiRegionConfig")
+    if regions is None:
+        if not instance.get("region") or instance.get("numReplicas") != 1:
+            raise Failure("Expected one always-on replica per service")
+        return instance["region"]
+    if len(regions) != 1 or next(iter(regions.values())).get("numReplicas") != 1:
+        raise Failure("Expected exactly one region and replica")
+    return next(iter(regions))
+
+
+def verify_branch(instance, triggers):
+    meta = (instance.get("latestDeployment") or {}).get("meta") or {}
+    if not isinstance(meta, dict):
+        raise Failure("Unexpected deployment metadata")
+    if meta.get("branch") and meta["branch"] != BRANCH:
+        raise Failure("Unexpected running branch")
+    if triggers:
+        if any(t["branch"] != BRANCH or t["repository"] != REPO for t in triggers):
+            raise Failure("Verify deployment branch")
+        return
+    if meta.get("branch") != BRANCH or not meta.get("commitHash"):
+        raise Failure("Cannot establish deployed branch")
+    print("Warning: verified running commit, no automatic GitHub trigger on", instance["serviceName"])
 
 
 def provision(api, workspace_id, pid, region, verify=False):
@@ -224,12 +327,10 @@ def provision(api, workspace_id, pid, region, verify=False):
         if len(matches) > 1:
             raise Failure("More than one matching project, specify --project")
         pid = matches[0]["id"] if matches else None
-    access = q("source", repo=REPO)
-    if not access["hasAccess"] and not access["isPublic"]:
-        raise Failure("Connect the Railway GitHub app to " + REPO)
     if not pid:
         if verify:
             raise Failure("Paper project is not deployed")
+        check_repo(q)
         if not api.execute:
             print("Ready for a new private project", PROJECT)
             return
@@ -260,20 +361,23 @@ def provision(api, workspace_id, pid, region, verify=False):
     zones = set()
     current_runs = set()
     dashboard = None
+    workspace = p.get("workspace") or {}
+    hobby = workspace.get("plan") == "HOBBY"
+    if hobby:
+        print("Hobby plan: Railway automatic volume backups are unavailable. No plan changes.")
+    services = q("placement", id=env)["config"]["services"] if ids else {}
     for name, sid in ids.items():
         domains = perimeter(q, pid, env, sid, name)
         if name == WEB and domains:
             dashboard = domains[0]["domain"]
         instance = q("instance", env=env, sid=sid)
         src = instance.get("source") or {}
+        zone = None
         if src.get("repo") or src.get("image"):
             connected.add(name)
-            zones.add(instance["region"])
-            if (
-                instance.get("cronSchedule")
-                or instance.get("sleepApplication")
-                or instance.get("numReplicas") != 1
-            ):
+            zone = placement(instance, sid, services)
+            zones.add(zone)
+            if instance.get("cronSchedule") or instance.get("sleepApplication"):
                 raise Failure("Expected one always-on replica per service")
             if name == DB and src.get("image") != "postgres:17-alpine":
                 raise Failure("Different database image")
@@ -281,8 +385,7 @@ def provision(api, workspace_id, pid, region, verify=False):
                 raise Failure("Different application source")
             if name != DB:
                 triggers = nodes(q("triggers", pid=pid, env=env, sid=sid))
-                if not triggers or any(t["branch"] != BRANCH for t in triggers):
-                    raise Failure("Verify deployment branch")
+                verify_branch(instance, triggers)
                 if verify and instance["healthcheckPath"] != "/healthz":
                     raise Failure("Verify health probe")
             if api.execute or verify:
@@ -292,7 +395,7 @@ def provision(api, workspace_id, pid, region, verify=False):
                     current_runs.add(old["PAPER_RUN"])
             if verify and (instance.get("latestDeployment") or {}).get("status") != "SUCCESS":
                 raise Failure("Deployment not healthy for " + name)
-        print(name, instance["region"], (instance.get("latestDeployment") or {}).get("status", "NEW"))
+        print(name, zone, (instance.get("latestDeployment") or {}).get("status", "NEW"))
     if len(current_runs) > 1:
         raise Failure("Web and worker run IDs differ")
     if len(zones) > 1 or (region and zones and region not in zones):
@@ -303,7 +406,7 @@ def provision(api, workspace_id, pid, region, verify=False):
         ]
         if len(storage) != 1 or storage[0]["mountPath"] != MOUNT or storage[0]["region"] not in zones:
             raise Failure("Unexpected existing database volume")
-        if verify:
+        if verify and not hobby:
             kinds = {b["kind"] for b in q("backups", id=storage[0]["id"])}
             if not {"DAILY", "WEEKLY"} <= kinds:
                 raise Failure("Check daily and weekly backups")
@@ -313,7 +416,10 @@ def provision(api, workspace_id, pid, region, verify=False):
         print("Service configuration and deployment status verified. Dashboard https://" + dashboard)
     if not api.execute:
         return
-    if not region or region not in {a["region"] for a in q("regions", pid=pid)}:
+    if ids and not {WORKER, WEB} <= connected:
+        check_repo(q)
+    allowed_zones = {row["name"] for row in q("regions", pid=pid)}
+    if not region or region not in allowed_zones | zones | {workspace.get("preferredRegion")}:
         raise Failure("Choose a supported region using --region")
     for name in (DB, WORKER, WEB):
         if name not in ids:
@@ -381,9 +487,10 @@ def provision(api, workspace_id, pid, region, verify=False):
             q("deploy", **params(name))
             print("Updated", name)
     vid = volumes[0]["id"]
-    kinds = {b["kind"] for b in q("backups", id=vid)}
-    if "DAILY" not in kinds or "WEEKLY" not in kinds:
-        q("protect", id=vid, kinds=sorted(kinds | {"DAILY", "WEEKLY"}))
+    if not hobby:
+        kinds = {b["kind"] for b in q("backups", id=vid)}
+        if "DAILY" not in kinds or "WEEKLY" not in kinds:
+            q("protect", id=vid, kinds=sorted(kinds | {"DAILY", "WEEKLY"}))
     print("Check deployment health and backups in Railway. Dashboard:", origin)
 
 
@@ -392,6 +499,9 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true", help="Provision billed Railway resources")
     mode.add_argument("--verify", action="store_true", help="Read-only deployment and backup checks")
+    parser.add_argument(
+        "--cli", action="store_true", help="Use railway login instead of a deployment token"
+    )
     parser.add_argument("--workspace", default=os.getenv("RAILWAY_WORKSPACE_ID"))
     parser.add_argument("--project", default=os.getenv("RAILWAY_PROJECT_ID"))
     parser.add_argument("--region", default=os.getenv("RAILWAY_REGION"))
@@ -399,7 +509,11 @@ def main():
     if args.apply and not args.region:
         parser.error("--apply requires --region")
     try:
-        api = Railway(os.getenv("RAILWAY_API_TOKEN", "").strip(), args.apply)
+        api = (
+            RailwayCLI(args.apply)
+            if args.cli
+            else Railway(os.getenv("RAILWAY_API_TOKEN", "").strip(), args.apply)
+        )
         provision(api, args.workspace, args.project, args.region, args.verify)
     except Failure as err:
         raise SystemExit(str(err)) from None
