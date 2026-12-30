@@ -277,5 +277,61 @@ class Model(unittest.TestCase):
         )
 
 
+class ScoreIntervals(unittest.TestCase):
+    def test_rounding_enclosure(self):
+        from score_bounds import step_interval
+
+        rng = np.random.default_rng(9987)
+        for _ in range(500):
+            a, cost, g = rng.uniform(0.01, 100, 3)
+            b = a + g
+            delta = rng.uniform(-0.90, 1.1) * cost
+            left, right = step_interval(a, b, cost, delta)
+            grid = np.linspace(a, b, 500)
+            cases = grid + np.floor(grid / cost + 1e-10) * delta
+            self.assertLessEqual(left, cases.min())
+            self.assertGreaterEqual(right, cases.max())
+
+    def test_exhaustive_enclosure(self):
+        from itertools import combinations
+        from math import floor
+        from score_bounds import reachable
+
+        rows = [
+            SimpleNamespace(
+                reference=price,
+                step=1.0,
+                net=delta,
+                lots=1,
+                minimum=5,
+                parts=1,
+                wait_out=0,
+                entry_px=price,
+                volume=100000,
+                exit_volume=100000,
+                M2_bp=score,
+            )
+            for price, delta, score in [
+                (8, 2, 7),
+                (15, 1, -1),
+                (7, -2, 2),
+                (4, 1, -2),
+                (25, -4, 4),
+                (30, 1, -7),
+            ]
+        ]
+        accounts = []
+        for pair in combinations(range(1, 5), 2):
+            bal = 1000.0
+            for j in (0, *pair):
+                r = rows[j]
+                bal += floor(0.6 * bal / r.reference + 1e-10) * r.net
+            accounts.append(bal)
+        x = reachable((1000.0, 1000.0), rows, 3, 5.0)
+        self.assertLessEqual(x[0], min(accounts))
+        self.assertGreaterEqual(x[1], max(accounts))
+        self.assertIsNone(reachable((1000.0, 1000.0), rows, 6, 5.0))
+
+
 if __name__ == "__main__":
     unittest.main()
