@@ -122,6 +122,17 @@ def capture_one(api, s, root, t, ticket, size, opening, first, pool):
 def book_path(api, s, root, t0, ticket, size, opening, shadow=False):
     """A slow historical API must never postpone the next live reduction."""
     if size <= 0:
+        # The two research accounts may still need a signed tape on exit
+        # when the opening IOC was unfilled or missed. No synthetic BOOK order.
+        if not s.get(f"{root}/tape/{t0}") and now() < t0:
+            wait_at(t0 - 18000)
+            try:
+                clock = api.sync()
+                ws = Feed(ticket["symbol"], t0, clock)
+                ws.__enter__()
+                save_tape(s, root, t0, ws)
+            except Exception as e:
+                print("TAPE", root, type(e).__name__, flush=True)
         return
     t = t0
     with ThreadPoolExecutor(max_workers=1) as pool:

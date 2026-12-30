@@ -188,7 +188,7 @@ class Public:
         )
         return pairs, m
 
-    def bars(self, symbol, start, end, period=M, marks=False):
+    def bars(self, symbol, start, end, period=M, marks=False, timeout=12, tries=3):
         require(
             (end - start) % period == 0
             and start % period == 0
@@ -205,6 +205,8 @@ class Public:
             startTime=start,
             endTime=end - 1,
             limit=size,
+            timeout=timeout,
+            tries=tries,
         )
         last = start - period
         for a in rows:

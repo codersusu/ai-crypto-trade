@@ -10,11 +10,9 @@ from statistics import median
 from foundation import (
     F,
     M,
-    D,
     MAJORS,
     ROOT,
     decision,
-    midnight,
     now,
     require,
     sha,
@@ -153,7 +151,7 @@ def select(rows, hist):
         past = [
             abs(v[k])
             for d, v in hist
-            if v.get(k) is not None and midnight(d) + D > r.get("onboard", 0)
+            if v.get(k) is not None and decision(d) > r.get("onboard", 0)
         ]
         usable = past[-F["min_history"] :]
         mature = len(usable) == F["min_history"] and median(usable) > 0
@@ -201,8 +199,13 @@ def risk(api, s, day, k):
         require(old["symbol"] == k, "different risk candidate")
         return old
     end = decision(day)
-    bars, m = api.bars(k, end - F["range_minutes"] * M, end)
+    bars, m = api.bars(k, end - F["range_minutes"] * M, end, timeout=4, tries=2)
     require(len(bars) == F["range_minutes"], "short range window")
+    opening = s.get(f"opening/{day}")["items"][k]["rows"]
+    require(
+        all(a[:11] == b[:11] for a, b in zip(bars[-len(opening) :], opening)),
+        "range contradicts signal bars",
+    )
     hi = max(float(q[2]) for q in bars)
     lo = min(float(q[3]) for q in bars)
     return s.put(
@@ -242,7 +245,7 @@ def decide(api, s, day, ranking, hist, opening):
         shadow=None,
     )
     ratio = None
-    if pick["alt"]:
+    if pick["alt"] and (not pick["primary"] or now() < scheduled - 35000):
         try:
             ratio = risk(api, s, day, pick["alt"]["symbol"])["ratio"]
         except Exception as ex:
