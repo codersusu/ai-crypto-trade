@@ -2,10 +2,12 @@
 No future prices, exit information or fitted coefficients enter the ranking.
 """
 
+import argparse
+
 import numpy as np
 import pandas as pd
 
-from base import HERE, OUT, SRC, TRADE_DAYS, N, opens, save
+from base import HERE, OUT, SRC, TRADE_DAYS, N, opens, read, save
 
 RULES = "BTC ETH B2 B6 B12 B36 C6 C12 C36 U36 R36 ALT KEEP WIDE FLOW CARRY VOTE MIX EVENT QUIET".split()
 
@@ -105,7 +107,7 @@ def months(x, p):
     return pd.concat(rows, ignore_index=True)
 
 
-def main():
+def main(export=False):
     x = opens()
     feat = measures(x)
     p = decide(x, feat)
@@ -115,7 +117,10 @@ def main():
         OUT / "decisions.csv.gz",
     )
     m = months(x, p)
-    save(m, SRC / "sample.csv")
+    if export:
+        save(m, SRC / "sample.csv")
+    else:
+        pd.testing.assert_frame_equal(m, read("sample", SRC), check_exact=True)
     print(
         (p >= 0).sum().to_dict(),
         "qualified",
@@ -124,6 +129,14 @@ def main():
         len(m),
         m.oid.nunique(),
     )
+    if not export:
+        a = read("baseline", SRC)
+        a = a[(a.period == "all") & (a.hours == 8)]
+        z = x.loc[p.loc[p.B2 >= 0, "B2"]]
+        for field in ("date", "symbol"):
+            assert np.array_equal(a[field], z[field])
+        print("B2 matched pinned trades", len(z))
+        return
     old = (
         pd.read_csv(
             HERE.parent / "ny_audit" / "tables" / "calendar.csv.gz",
@@ -156,4 +169,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    args = argparse.ArgumentParser()
+    args.add_argument("--export", action="store_true")
+    main(args.parse_args().export)

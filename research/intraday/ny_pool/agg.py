@@ -14,8 +14,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import numpy as np
 import pandas as pd
-import pyarrow as pa
-import pyarrow.csv as csv
 
 from base import SRC, TEMP, opens, read, save
 
@@ -43,6 +41,9 @@ def url(a):
 
 
 def parse(data, start):
+    import pyarrow as pa
+    import pyarrow.csv as csv
+
     cols = ["id", "price", "qty", "first", "last", "ms", "buyer_maker"]
     schema = dict(
         id=pa.int64(),

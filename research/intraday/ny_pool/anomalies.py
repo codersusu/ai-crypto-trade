@@ -8,10 +8,11 @@ import pandas as pd
 from account import Book
 from base import HOURS, OUT, PERIODS, SRC, opens, read, save
 from breakdown import result
-from holes import file
 
 
 def jobs(a):
+    from holes import file
+
     observed, meta = file(
         a, "trades", a.t + np.r_[np.arange(-35, 7), 240:247, 420:427, 480:487]
     )
