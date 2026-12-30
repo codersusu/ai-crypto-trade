@@ -142,6 +142,8 @@ def monthly(b):
 
 def daily_path(b, ids, h, case, data, lag, *, core=None):
     # Both sizing and pre-order capacity use completed bars. No re-ranking.
+    if len(ids) == 0:
+        return np.empty((0, len(IDX))), np.empty((0, 4))
     history = []
     extra = []
     before = START_CASH

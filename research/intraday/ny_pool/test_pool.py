@@ -12,7 +12,7 @@ from base import SRC, N, read
 from bbo import limits
 from choose import decide, measures
 from controls import decisions
-from same_side import Slice
+from same_side import Slice, daily_path
 
 
 def market(side=1):
@@ -34,6 +34,16 @@ def market(side=1):
 
 
 class Execution(unittest.TestCase):
+    def test_all_candidates_removed(self):
+        # Dropping the best three assets in a two-asset pool leaves cash.
+        b = market()
+        ids = np.array([], dtype=int)
+        v, stats = daily_path(b, ids, 8, BASE, {}, 500)
+        self.assertEqual(stats.shape, (0, 4))
+        b.symbols = np.array(["demo"])
+        obs = b.summary(ids, v, "all")
+        self.assertEqual((obs["ending"], obs["trades"], obs["dd"]), (1000, 0, 0))
+
     def test_roundtrip(self):
         for direction in [-1, 1]:
             b = market(direction)
