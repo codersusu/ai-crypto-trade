@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>NY8 · 纽约开盘模拟</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#122b40;--sub:#526a79;--hair:#dbe4e9;--teal:#017763;--gold:#ab560e;--red:#b83044;--blue:#265baa}
+body{margin:0;background:#f3f6f7;color:var(--ink);font:15px/1.65 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div,footer{max-width:1160px;margin:auto;padding:0 28px}
+header{background:#102c40;color:#eff8fc;border-top:4px solid #43c4a0}
+header>div{padding-top:23px;padding-bottom:24px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(23px,3vw,34px);line-height:1.45;letter-spacing:.02em}
+h2{font-size:20px;letter-spacing:.01em}
+h3{font-size:15px}
+small,.small{font-size:13px;color:var(--sub)}
+header small{color:#bbcedb}
+.flex,.actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.actions{justify-content:flex-start;gap:8px}
+.brand{font-size:12px;letter-spacing:.14em;color:#77e1c4;font-weight:650;margin-bottom:8px}
+header label{color:#cedce4;font-size:14px}
+select,button{font:inherit;font-size:14px;cursor:pointer;background:white;border-radius:6px;border:1px solid #ccd9e0;padding:7px 11px;color:var(--ink)}
+select:focus,button:focus{outline:2px solid #2e9ddf}
+header select{margin-left:8px;background:#1a435a;border-color:#427288;color:#fff}
+section,details{margin-top:20px;border:1px solid var(--hair);border-radius:11px;background:white;padding:21px 24px}
+summary{cursor:pointer;font-weight:650}
+.hero{margin:22px 0 0}.hero p{margin-top:4px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:16px}
+.card{background:white;border:1px solid var(--hair);border-top:3px solid var(--line);border-radius:9px;padding:17px 20px}
+.card h3{color:var(--line)}
+.value{font-size:clamp(22px,2.7vw,32px);font-weight:630;line-height:1.4;margin:5px 0}
+.pos{color:var(--teal)}.neg{color:var(--red)}.caution{color:var(--gold)}
+.scroller{overflow-x:auto;margin:12px 0 8px;max-width:100%}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}
+th,td{text-align:right;border-bottom:1px solid #e6edf0;padding:9px 13px}
+th{font-size:13px;background:#f1f5f7;color:var(--sub);font-weight:570}
+td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:white;z-index:1}
+th:first-child{background:#f1f5f7}
+tr:last-child td{border-bottom:0}
+td:first-child{font-weight:610}
+.pill{display:inline-block;font-size:13px;letter-spacing:.02em;font-weight:580;background:#e6f4f0;border:1px solid #dfeeea;border-radius:5px;padding:3px 8px;color:#045f54}
+.hint{margin:12px 0;padding:10px 14px;border-left:3px solid #dc8e3b;background:#fffaef;color:#814611;border-radius:3px}
+.unit{font-size:14px;font-weight:430;color:var(--sub)}
+.leg{border-top:1px solid var(--hair);margin-top:17px;padding-top:16px}
+.leg p,section>p,details p{margin-top:9px}
+.flex+small{display:block;margin-top:5px}
+.meter{height:6px;background:#eaf0f3;border-radius:3px;overflow:hidden;margin:12px 0 15px}
+.meter div{height:100%;background:#087e70}
+svg{display:block;max-width:100%;width:100%;height:auto;overflow:visible}
+#price{position:relative;margin:12px 0}
+#pointer{position:absolute;top:3px;background:#102c40;opacity:.97;color:white;font-size:12px;padding:8px 11px;border-radius:5px;pointer-events:none;z-index:3;min-width:150px}
+#price svg{touch-action:pan-y}
+footer{padding-top:24px;padding-bottom:48px;overflow-wrap:anywhere}
+code{font:13px ui-monospace,monospace}
+@media(max-width:720px){body{font-size:14px}main,header>div,footer{padding-left:14px;padding-right:14px}
+.cards{grid-template-columns:1fr;gap:8px}.card{padding:10px 14px;display:grid;grid-template-columns:auto auto;align-items:center;gap:0 8px}.card .value{text-align:right;margin:0;font-size:22px}.card>small{grid-column:span 2}
+section,details{margin-top:14px;padding:15px 13px}
+th,td{font-size:13px;padding:8px 10px}
+h2{font-size:18px}.actions{gap:5px}select,button{font-size:13px}
+}
+@media print{body{background:white}header{color:#102c40;background:white}header small{color:#526a79}section,.card{break-inside:avoid}.actions,select{display:none}.scroller{overflow:visible}td,th{font-size:10px;padding:5px}}
+</style>
+<header><div class="flex">
+<div><div class="brand">NY8　/　FORWARD PAPER　·　01</div>
+<h1>纽约开盘模拟</h1><small>主币优先 · 空仓日补单 · 持有八小时</small></div>
+<div><label>纽约交易日<select id="day"></select></label><div><small id="asof"></small></div></div>
+</div></header>
+<main>
+<div id="session"></div>
+<section><div class="flex"><h2>成交量和成本更接近哪套假设</h2>
+<div class="actions"><select id="group" aria-label="币种类别"><option value="all">全部币种</option><option value="major">主币</option><option value="fallback">补单</option></select>
+<select id="side" aria-label="委托阶段"><option value="all">开仓与退出</option><option value="entry">仅开仓</option><option value="exit">仅退出</option></select></div></div>
+<div id="stats"></div></section>
+<div id="details"></div>
+</main><footer class="small">
+<p>公开行情驱动的离线快照。没有访问交易账户，没有真实委托。可见盘口可能在实际下单前撤走，交易所风控、排队和隐藏流动性也会改变结果。</p>
+<p>5 bp 为每边假设吃单佣金。分钟和同向逐笔各另加 3 bp。资金费另按实际结算列示。1 bp 等于 0.01%。</p>
+<p id="foot"></p></footer>
+<script id="data" type="application/json">/*SNAPSHOT*/</script>
+<script>
+"use strict";
+const D=JSON.parse(document.getElementById("data").textContent), $=id=>document.getElementById(id);
+const names={BOOK:"盘口",MINUTE:"分钟 0.1%",FLOW:"同向逐笔 1%"}, colors={BOOK:"#017763",MINUTE:"#265baa",FLOW:"#ab560e"}, models=Object.keys(names);
+const val=(v,n=2)=>Number.isFinite(v)?v.toLocaleString("zh-CN",{minimumFractionDigits:n,maximumFractionDigits:n}):"—";
+const pct=(v,n=1)=>Number.isFinite(v)?val(v*100,n)+"%":"—";
+const px=v=>Number.isFinite(v)?v.toLocaleString("zh-CN",{maximumFractionDigits:9}):"—";
+const yn=x=>x===true?"一致":x===false?"有差异":"无配对";
+const signed=(v,n=3)=>Number.isFinite(v)?'<span class="'+(v<0?"neg":v>0?"pos":"")+'">'+(v>0?"+":"")+val(v,n)+'</span>':"—";
+const utc=(t,full=false)=>Number.isFinite(t)?new Date(t).toISOString().slice(full?0:11,full?19:23).replace("T"," "):"—";
+const ny=t=>Number.isFinite(t)?new Intl.DateTimeFormat("zh-CN",{hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:"America/New_York"}).format(t):"—";
+const escapeHTML=s=>String(s??"").replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[x]));
+const tag=x=>'<span class="pill">'+x+'</span>';
+const table=(heads,rows)=>'<div class="scroller"><table><thead><tr>'+heads.map(x=>'<th>'+x+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+const reason={pending:"等待开盘信号",major:"主币优先",fallback:"空仓日补单",range_filter:"高低比触及上限",missing_range:"缺少波动区间",no_signal:"无达标信号",incomplete_major:"主币数据不完整",incomplete_pool:"候选池数据不完整",venue_block:"合约不可交易",late_signal:"信号超时",missed_window:"错过入场窗口"};
+const status={missing:"行情不可核",minimum:"未过委托下限",partial:"部分成交",filled:"全部成交",unfilled:"未成交"};
+const label=m=>'<span style="color:'+colors[m]+'">'+names[m]+'</span>';
+function stats(){
+ const a=D.stats[$("group").value+"-"+$("side").value],v=a.volume_error,c=a.cost_error_bp;
+ const result=x=>x.closer?'样本内 '+names[x.closer]+' 误差较小':x.days<D.review?"样本不足":x.different===0?"假设无差异":"两者相同";
+ const row=(s,x,fn)=>[s,x.days,x.different,fn(x.mae.MINUTE),fn(x.mae.FLOW),result(x)];
+ $("stats").innerHTML='<p class="small">累计已结算样本 · 主币 '+a.major+' 天 · 补单 '+a.fallback+' 天 · 共 '+a.orders+' 次数量可核委托</p>'+
+ '<div class="meter"><div style="width:'+Math.min(100,100*v.days/D.review)+'%"></div></div>'+
+ table(["绝对误差","可比天数","假设不同天数","分钟 0.1%","同向逐笔 1%","首次归纳"],
+ [row("成交比例",v,y=>Number.isFinite(y)?val(y*100,2)+" 个百分点":"—"),row("综合成本",c,y=>Number.isFinite(y)?val(y,2)+" bp":"—")])+
+ '<p class="small">按同一笔盘口委托重算两种假设。先平均同一交易日内的退出尝试，再平均开仓与退出，最后按日等权。数量纳入可核的零成交，成本仅取三方均有成交价的委托。每项至少积累 '+D.review+' 个有效配对日再归纳。影子样本、演练和未结算日均排除。</p>';
+}
+function legView(z,d){
+ const b=z.orders.BOOK, p=z.matched;
+ let a='<div class="leg"><div class="flex"><h3>'+(z.opening?"开仓":z.first?"计划退出":"退出重试")+'　'+ny(z.t)+' 纽约时间</h3><span class="small">'+utc(z.t).slice(0,8)+' UTC</span></div>';
+ if(!b)return a+'<p class="small">盘口账户没有待执行数量，只有对照账户继续处理余量。</p></div>';
+ const trio={BOOK:b,...(p?.refs||{})};
+ const rows=Object.entries(trio).map(([m,x])=>{
+   const miss=x.status==="missing";
+   return [label(m),status[x.status]||"待核",miss?"—":px(x.qty),miss||!x.intent?"—":pct(x.lots/x.intent,2),px(x.price),miss?"—":val(x.paid,4),val(p?.cost_bp?.[m]??x.quote_cost_bp,3)];
+ });
+ a+='<p>计划'+(b.side===1?"买入 ":"卖出 ")+px(b.intent*d.ticket.info.step)+' 个　·　委托中价 '+px(b.midpoint)+'　·　限价 '+px(b.limit)+'</p>';
+ a+=table(["同量比较","状态","成交数量","成交比例","成交均价","费用及额外摩擦","综合成本 bp"],rows);
+ if(!p) a+='<p class="hint">对照模型在该分钟结束并复查后才会出现。</p>';
+ if(b.problem)a+='<p class="hint">'+escapeHTML(b.problem)+'，未纳入配对。</p>';
+ if(b.top)a+='<p class="small">仅取第一档的诊断成交比例 '+pct(b.top.lots/b.intent,2)+'。委托与模拟到达时的报价年龄分别为 '+b.order_age+' 和 '+b.arrival_age+' 毫秒，委托采样晚 '+b.submit_lag+' 毫秒，时钟估计误差上限 '+val(z.clock?.uncertainty,1)+' 毫秒。</p>';
+ if(b.lots)a+='<p class="small">盘口成本分解，单位为 bp　等待 '+signed(b.wait_bp)+'　半点差 '+signed(b.spread_bp)+'　跨档 '+signed(b.impact_bp)+'　佣金 '+signed(b.commission_bp)+'　合计 '+signed(b.quote_cost_bp)+'</p>';
+ if(z.trades!=null)a+='<p class="small">聚合成交 '+z.trades+' 条　·　实时流与事后逐笔'+yn(z.web_check)+'　·　聚合成交与分钟线'+yn(z.bar_check)+'</p>';
+ if(z.control_error)a+='<p class="hint">'+escapeHTML(z.control_error)+'</p>';
+ return a+'</div>';
+}
+function chart(d){
+ const el=$("price");
+ if(!el)return;
+ const W=Math.max(300,Math.round(el.clientWidth)),H=W>530?234:198,l=72,r=W-15,b=H-24,t=12, all=models.flatMap(m=>d.history[m].map(q=>q[1]-d.capital[m]));
+ if(!all.length){el.innerHTML='<small>等待有效标记价</small>';return}
+ const first=d.timing.entry, last=Math.max(first+60000,...models.map(m=>d.history[m].at(-1)?.[0]||0));
+ const max=Math.max(0.002,...all),min=Math.min(-0.002,...all),pad=(max-min)*.09;
+ const top=max+pad,bot=min-pad, x=v=>l+(r-l)*(v-first)/(last-first), y=v=>t+(b-t)*(top-v)/(top-bot);
+ let svg='<svg aria-label="按分钟末标记价重估的当日盈亏" role="img" viewBox="0 0 '+W+' '+H+'">';
+ for(let i=0;i<=4;i++){
+   let yy=t+(b-t)*i/4;
+   svg+='<path d="M'+l+' '+yy+'H'+r+'" stroke="#e5ecf0"/><text x="'+(l-9)+'" y="'+(yy+4)+'" text-anchor="end" fill="#526a79" font-size="12">'+val(top-(top-bot)*i/4,2)+'</text>';
+ }
+ const n=Math.max(1,Math.min(W>530?6:3,Math.floor((last-first)/60000)));
+ for(let i=0;i<=n;i++){
+  const ts=first+(last-first)*i/n;
+  svg+='<text x="'+x(ts)+'" y="'+(H-3)+'" fill="#526a79" text-anchor="'+(i===0?"start":i===n?"end":"middle")+'" font-size="12">'+ny(ts)+'</text>';
+ }
+ svg+='<path d="M'+l+' '+y(0)+'H'+r+'" stroke="#8ca3b0" stroke-dasharray="3,3"/>';
+ for(const m of [...models].reverse()){
+   const z=d.history[m];
+   let path="M"+l+" "+y(0), prev=first;
+   for(const [ts,v] of z){
+     path+=(ts-prev>125000?" M":" L")+x(ts)+" "+y(v-d.capital[m]);
+     prev=ts;
+   }
+   if(z.length)svg+='<path d="'+path+'" stroke="'+colors[m]+'" fill="none" stroke-width="'+(m==="BOOK"?2.4:1.75)+'" stroke-linejoin="round"/>';
+ }
+ el.innerHTML=svg+'<path id="cursor" visibility="hidden" stroke="#79909d" d="M0 '+t+'V'+b+'"/></svg><div id="pointer" hidden></div>';
+ el.onpointermove=e=>{
+   const dx=Math.max(l,Math.min(r,e.clientX-el.getBoundingClientRect().left)), ts=first+(dx-l)*(last-first)/(r-l);
+   $("cursor").setAttribute("d","M"+dx+" "+t+"V"+b);$("cursor").setAttribute("visibility","visible");
+   $("pointer").hidden=false;$("pointer").style.left=Math.min(W-161,Math.max(0,dx+8))+"px";
+   $("pointer").innerHTML=ny(ts)+" 纽约时间"+models.map(m=>{
+       const a=d.history[m].filter(z=>z[0]<=ts+1).at(-1);
+       return "<br>"+names[m]+"　"+(a&&ts-a[0]>125000?"缺测":val(a?a[1]-d.capital[m]:0,3));
+   }).join("");
+ };
+ el.onpointerleave=()=>{$("pointer").hidden=true;$("cursor").setAttribute("visibility","hidden")};
+}
+function draw(){
+ const d=D.days[Number($("day").value)], k=d.ticket, s=d.accounts, pending=d.group==="pending";
+ const state=d.closed?"已结算":!D.heartbeat?"心跳待核":pending?"等待窗口":D.stage==="holding"?"持仓观察":D.stage==="reducing"?"退出中":D.stage==="funding_pending"?"待核资金费":"采集中";
+ let a='<div class="hero"><div class="flex"><h2>'+(k?escapeHTML(k.symbol)+' · '+(k.side>0?'做多':'做空')+'　':'')+(reason[d.group]||"待核")+'</h2>'+tag(state)+'</div>';
+ a+='<p class="small">'+d.universe+' 个合约　·　纽约时间 '+ny(d.timing.signal)+' 决策　'+ny(d.timing.entry)+' 开仓　'+ny(d.timing.exit)+' 开始退出';
+ if(k)a+='　·　开盘涨跌 '+signed(100*k.change,3)+'%'+(d.group==="fallback"?'　·　24 小时高低比 '+val(d.ratio,3):'');
+ a+='</p></div>';
+ if(d.stale)a+='<p class="hint">标记价已过期，以下余额只代表最后一次有效观察。</p>';
+ if(d.pending?.length)a+='<p class="hint">尚有 '+d.pending.length+' 笔资金结算待核，当前权益为暂估。</p>';
+ if(d.final?.blocked.length)a+='<p class="hint">触发复核，暂停新增风险。</p>';
+ if(!d.audit.current_code)a+='<p class="hint">本日启动版本与当前代码有差异，需查阅版本记录。</p>';
+ a+='<div class="cards">'+models.map(m=>{
+    const v=s?.[m], equity=s?v.balance:d.capital[m], diff=equity!=null?equity-d.capital[m]:null;
+    const noInfo=k&&(!d.legs.length||(!d.legs[0].matched&&m!=="BOOK"&&!d.legs[0].orders[m]));
+    const text=noInfo?"等待成交核验":v?.missing.length?"含缺测，余额仅供对账":!d.closed&&v?.left?"尚余 "+px(v.qty)+" 个":v?.opened?"已退出":pending?"未产生信号":"无持仓";
+    return '<div class="card" style="--line:'+colors[m]+'"><h3>'+names[m]+'</h3><div class="value">'+val(equity,3)+' <span class="unit">USDT</span></div><small>日内 '+signed(diff)+'　·　'+text+'</small></div>';
+ }).join("")+'</div>';
+ if(d.history&&models.some(m=>d.history[m].length)){
+  a+='<section><div class="flex"><h2>当日盈亏 <span class="unit">USDT</span></h2><small>纽约时间 · 每分钟最后观测</small></div><div id="price"></div><small>已扣入账费用和已公布资金费。持仓按标记价重估，尚未扣除未来退出成本。数据缺口处曲线断开。</small></section>';
+ }
+ if(k&&d.legs.length)a+='<section><h2>同一笔委托的三种结果</h2><p class="small">以下三行都使用盘口账户的委托数量。成本从提交时中价起算，含等待、方向价差和费用，资金费另列。正值表示付出成本。</p>'+d.legs.map(z=>legView(z,d)).join("")+'</section>';
+ if(pending)a+='<section><h2>尚未生成信号</h2><p>等 09:59 的分钟线确认收盘后再比较 BTC 与 ETH。两者都没有达到 0.6% 时，才会检查补单候选。没有发生的委托不会追补。</p></section>';
+ $("session").innerHTML=a;
+ let b="";
+ if(k&&s){
+  b+='<section><h2>独立账户对账</h2><p class="small">各账户按自己的期初权益计算委托量。下表均用 USDT 记账，手续费和额外摩擦为扣款金额，资金费为带方向现金流。</p>';
+  b+=table(["账户","期初","入场数量","已实现毛利","手续费","额外摩擦","资金费","未实现","权益"],
+  models.map(m=>{const x=s[m];return[label(m),val(x.capital,3),px(x.entry_qty),signed(x.gross),val(x.commission,4),val(x.extra,4),signed(x.funding,5),x.left?signed(x.marked?.pnl):"—",val(x.balance,3)]}));
+  if(d.funds.length)b+=table(["资金结算 UTC","已公布费率","结算标记价"],d.funds.map(f=>[utc(f.time,true),pct(f.rate,6),px(f.mark)]));
+  else b+='<p class="small">当前无已入账的资金结算记录。</p>';
+  if(d.final?.risk)b+=table(["风险核查","实时观察数","最长间隔","最低权益 / 敞口","日内回撤","含整分钟高低的回撤"],
+  models.map(m=>{const v=d.final.risk[m];return[label(m),v.count,v.count?val(v.widest_ms/1000,3)+" 秒":"—",pct(v.min_margin,2),pct(v.drawdown,2),pct(v.official.drawdown,2)]}));
+  b+='<p class="small">净权益与敞口比低于 15% 标警，触及 5% 暂停新增风险。风险估计另留退出费用，无法精确复刻交易所强平。</p></section>';
+ }
+ if(d.signal.length){
+  const list=d.signal.slice(0,2).concat(d.signal.slice(2).sort((a,b)=>Math.abs(b.change)-Math.abs(a.change)));
+  b+='<details><summary>当日信号与候选名单　'+list.length+' 个合约</summary><p class="small">BTC、ETH 优先。其他合约需具备至少 20 次有效在池观测，并通过入选后的波动过滤。单纯达到幅度阈值不保证被选中。</p>'+
+      table(["合约","开盘涨跌","历史有效次数","类别 / 历史条件","达到 0.6%","入选"],
+      list.map((v,i)=>[escapeHTML(v.symbol),pct(v.change,3),v.prior,i<2?"主币":v.mature?"满足":"不足",v.hit?"是":"否",v.symbol===k?.symbol?"是":""]))+'</details>';
+ }
+ if(d.shadow)b+='<details><summary>独立影子观察 · '+escapeHTML(d.shadow.symbol)+'</summary><p>固定 600 USDT 目标，仅记录入场。所有结果都排除在三个账户和配对样本之外。</p>'+d.shadow.legs.map(z=>legView(z,{ticket:{info:{step:z.matched.intent_qty/z.orders.BOOK.intent}}})).join("")+'</details>';
+ if(D.days.length>1)b+='<details><summary>全部运行日</summary>'+table(["纽约交易日","信号","合约","盘口权益","分钟权益","逐笔权益"],
+ D.days.slice().reverse().map(v=>[v.day,reason[v.group],escapeHTML(v.ticket?.symbol||"—"),...models.map(m=>val(v.final?.closing[m],3))]))+'</details>';
+ b+='<details><summary>数据与版本检查</summary><p>本快照由已记录的输入离线复核生成。'+(d.audit.current_code?"本日执行代码与启动时一致。":"执行版本变更。")+'已复算 '+(d.audit.legs||0)+' 个执行分钟，校验 '+(d.audit.prints||0)+' 条聚合成交。</p>';
+ if(d.audit.notices?.length)b+='<p class="hint">发现 '+d.audit.notices.length+' 项数据差异或缺口，详见逐笔明细及 JSON 核查记录。</p>';
+ if(D.missing.length)b+='<p class="hint">没有运行记录的工作日　'+D.missing.join("、")+'</p>';
+ $("details").innerHTML=b+'<p class="small">开盘信号只取已确认收盘的公开数据。聚合成交按交易所时间戳归属，临近分钟边界可能与分钟线不同。已记录的盘口只能反映当时可见的流动性。</p></details>';
+ chart(d);
+}
+$("day").innerHTML=D.days.map((d,i)=>'<option value="'+i+'">'+d.day+'</option>').reverse().join("");
+$("asof").textContent='快照生成于 '+utc(D.generated,true)+' UTC';
+$("foot").innerHTML=escapeHTML(D.experiment)+'　·　配置摘要 <code>'+D.spec.slice(0,16)+'</code>';
+$("day").onchange=draw;$("group").onchange=stats;$("side").onchange=stats;
+window.addEventListener("resize",()=>chart(D.days[Number($("day").value)]));
+draw();stats();
+</script>
+</html>
