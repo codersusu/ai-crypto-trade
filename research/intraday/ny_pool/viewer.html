@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>纽约开盘后的加密货币交易 · 扩池复核</title>
+<style>
+:root{--ink:#132f38;--fade:#4d646b;--green:#006b5b;--gold:#ab6011;--red:#a13828;--line:#d6e0de;--dark:#102f39;--paper:#f4f6f2;--white:#fff;--faint:#e8f4ef}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:15px/1.65 system-ui,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--paper);font-variant-numeric:tabular-nums}
+main,header>div,footer{max-width:1184px;margin:auto;padding-inline:30px}
+header{background:var(--dark);color:white;padding-block:20px 34px;border-top:4px solid #7fd8b7}
+.brand,.flex,.line,.tabs,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.brand,.flex,.line{justify-content:space-between}
+.brand{font:600 12px/1.5 ui-monospace,monospace;letter-spacing:1.6px;color:#a6e2d5}
+.brand span:last-child{letter-spacing:.5px;color:#d4e6e5}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(25px,3.8vw,42px);line-height:1.3;letter-spacing:-.8px;margin:22px 0 11px}
+h2{font-size:21px;line-height:1.5}
+h3{font-size:16px}
+header p{max-width:980px;color:#dce9e7;font-size:16px;line-height:1.8}
+header strong{color:#abf2d3}
+main{padding-top:22px}
+section,.box{background:var(--white);border:1px solid var(--line);border-radius:11px;padding:22px 24px;margin-bottom:18px}
+select,button,input{font:inherit;color:inherit;accent-color:var(--green)}
+select,button{background:white;border:1px solid #acbfbd;border-radius:6px;padding:8px 11px;min-height:40px;cursor:pointer}
+button{font-weight:600}
+button:hover,select:hover{border-color:var(--green);background:#f1faf6}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #cd8122;outline-offset:3px}
+button.primary{background:var(--green);color:white;border-color:var(--green)}
+button.primary:hover{background:#024f42}
+button:disabled,select:disabled{opacity:.57;cursor:default}
+.small,small,label,.legend,.units{color:var(--fade);font-size:13px;font-weight:450}
+.num{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace;font-variant-numeric:tabular-nums}
+.label{display:block;color:var(--green);letter-spacing:1px;font-weight:650;font-size:12px;margin-bottom:3px}
+label strong{font-size:13px;color:var(--fade);font-weight:550;display:block;margin:0 0 4px}
+select{font-weight:600;color:var(--ink);font-size:14px;max-width:100%;width:100%}
+.filters{display:grid;grid-template-columns:1.25fr 0.6fr 1.18fr .62fr;gap:13px;margin:16px 0 12px}
+.tips{min-height:33px;background:#f2f6f5;padding:10px 13px;border-left:3px solid var(--green);font-size:14px}
+.tips.warn{background:#fff5e3;border-color:var(--gold)}
+.kpi{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0 19px;gap:15px}
+.kpi div{border-right:1px solid var(--line);padding-left:6px}
+.kpi div:last-child{border:0}
+.kpi strong{display:block;font:650 clamp(25px,3vw,34px)/1.32 ui-monospace,monospace;letter-spacing:-1.5px}
+.pos{color:var(--green)} .neg{color:var(--red)}
+.legend{margin-top:5px;font-size:13px;gap:18px}
+.legend i{width:22px;height:3px;display:inline-block;vertical-align:middle;background:var(--green);margin-right:5px}
+.legend i.bench{background:#8896af}
+.chartbox{border-top:1px solid var(--line);padding-top:16px}
+.chart{width:100%;position:relative;touch-action:pan-y}
+svg{display:block;width:100%;overflow:visible}
+#at{font:13px/1.6 ui-monospace,monospace;background:#eff5f3;padding:6px 10px;border-radius:5px;display:inline-block}
+#day{width:100%;display:block;cursor:pointer;margin:1px 0 10px}
+.line{padding-top:4px}
+.line button,.flex button,.tabs button{padding:7px 12px;font-size:13px;min-height:35px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:stretch}
+.grid>.box{min-width:0}
+.scroll{overflow:auto;max-width:100%;margin:12px 0}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}
+th,td{text-align:right;border-bottom:1px solid #e3ebe9;padding:9px 10px;font-weight:480}
+th{background:#f1f5f4;color:#405f62;font-size:13px;font-weight:580}
+td:first-child,th:first-child{text-align:left}
+tr.active{background:#e4f3ee}
+tr.active td{font-weight:650}
+tbody tr:hover{background:#f5f8ee}
+tbody tr.active:hover{background:#dbefe8}
+tbody tr:last-child td{border-bottom:0}
+.des{font-size:14px;color:var(--fade);margin:7px 0 0}
+#barlist{margin:12px 0 14px}
+.bar{display:grid;grid-template-columns:minmax(90px,1fr) 1.4fr 66px;gap:10px;align-items:center;font-size:14px;padding:5px 0}
+.bar i{position:relative;height:9px;background:#edf3f0;border-radius:2px}
+.bar i:before{content:"";position:absolute;left:var(--z);top:-3px;bottom:-3px;width:1px;background:#657f84}
+.bar b{height:100%;position:absolute;top:0;border-radius:2px;background:#18846f;left:var(--l);width:var(--w)}
+.bar b.down{background:#c66c4e}
+.bar span:last-child{text-align:right}
+#costs{padding:8px 0 12px}
+#costs .line{margin:0;border-bottom:1px solid #e4ebe9;padding:7px 0;font-size:14px}
+#costs .line:last-child{font-weight:bold;border:0}
+.insight{margin-top:12px;padding:12px 14px;font-size:14px;background:#fff6e6;border-radius:5px}
+#list td:first-child{min-width:85px;font:600 14px ui-monospace,monospace}
+#list td:nth-child(2),#list th:nth-child(2){text-align:left;white-space:normal;min-width:195px}
+#list small{margin-left:7px}
+details>summary{cursor:pointer;font-size:15px;font-weight:650;margin-bottom:8px;color:var(--green)}
+details p{font-size:14px;margin:6px 0;max-width:960px}
+footer{color:var(--fade);font-size:13px;padding-top:6px;padding-bottom:38px}
+@media(max-width:860px){.filters{grid-template-columns:1.4fr .7fr}.grid{grid-template-columns:1fr;gap:0}.kpi{grid-template-columns:1fr 1fr}.kpi div:nth-child(2){border-right:0}section,.box{padding:18px}main,header>div,footer{padding-inline:19px}}
+@media(max-width:510px){.filters{grid-template-columns:minmax(0,1.8fr) minmax(0,.92fr);gap:10px}.filters select{padding:7px 4px;font-size:13px}.filters label{min-width:0}.kpi{gap:12px 7px}.kpi div{padding:0 3px}.kpi strong{font-size:23px}main,header>div,footer{padding-inline:12px}.small,small{font-size:12px}th,td{font-size:13px;padding:7px 8px}section,.box{padding:15px 12px;margin-bottom:12px}h2{font-size:18px}.tabs{gap:7px}header{padding-bottom:22px}.line button,.tabs button{padding-inline:10px}#at{font-size:12px}.bar{font-size:13px}.legend{gap:9px}header p{font-size:14px}.brand{gap:5px}}
+@media print{body{background:white}header{background:white;color:var(--ink)}header p,header strong,.brand,.brand span:last-child{color:var(--ink)}button,#day{display:none}.scroll{overflow:visible}.grid{display:block}tr,.box,.chartbox{break-inside:avoid}td,th{font-size:11px;padding:4px}section,.box{border:0;padding:8px}.kpi{grid-template-columns:repeat(4,1fr)}}
+</style>
+</head>
+<body>
+<header><div>
+<div class="brand"><span>AI TRADE LAB &nbsp; / &nbsp; INTRADAY 04</span><span>2021.01.01 — 2026.11.30　·　历史回测</span></div>
+<h1>扩大到 36 个币，收益还靠 ETH 吗？</h1>
+<p>主检要求历史足够再按涨跌幅选币，持有八小时的净年化为 <strong>24.9%</strong>，去掉 ETH 后仍约 <strong>25.5%</strong>。另一个七小时情景达到 <strong>51.8%</strong>，其中包含看过结果后追加的限制。考虑多次尝试后，收益区间仍包括亏损。</p>
+</div></header>
+<main>
+<section>
+<div class="flex"><div><span class="label">01　同一笔初始资金</span><h2>1,000 USDT 账户回放</h2></div>
+<div class="tabs"><button class="primary" id="reset">查看八小时主检</button><button id="strong">查看 51.8% 情景</button><button id="mix">查看主币加补单</button></div></div>
+<div class="filters">
+<label><strong>选币范围</strong><select id="rule"><option value="B36">B36 · 直接选涨跌最大</option><option value="U36" selected>U36 · 先要求历史充足</option><option value="U36_range">U36_range · 再跳过极端日</option><option value="U_KEEP_range">U_KEEP_range · 主币加补单</option></select></label>
+<label><strong>计划持有</strong><select id="hours"><option value="4">4 小时</option><option value="7">7 小时</option><option value="8" selected>8 小时</option></select></label>
+<label><strong>成交假设</strong><select id="mode"><option value="minute">分钟均价 · 0.1%</option><option value="tape">同向成交 · 窄上限</option><option value="wide">同向成交 · 宽上限</option><option value="direction">同向成交 · 余量也同向</option></select></label>
+<label><strong>额外延迟</strong><select id="lag"><option value="500">0.5 秒</option><option value="5000">5 秒</option><option value="0">不适用</option></select></label>
+</div>
+<p class="tips" id="tips"></p>
+<div class="kpi" id="kpi" aria-live="polite"></div>
+<div class="chartbox">
+<div class="flex"><h3>全期日终权益 <span class="units">/ USDT</span></h3><span id="at"></span></div>
+<div class="legend"><span><i></i><span id="name"></span></span><span><i class="bench"></i><span id="bench"></span></span></div>
+<div class="chart" id="plot"><svg id="svg" role="img" aria-label="每日平仓后权益曲线"></svg></div>
+<input type="range" min="0" max="2159" value="2159" id="day" aria-label="选择查看日期">
+<p id="water" class="des"></p>
+<div class="line"><small>拖动滑块或在图上移动查看。曲线用每日平仓后权益，盘中回撤另计浮亏。</small><button id="csv">导出当前曲线 CSV ↓</button></div>
+</div></section>
+<section>
+<span class="label">02　起止日期与成本</span><h2>换个起点，还剩多少收益？</h2>
+<p class="des">每行都从 1,000 USDT 重新下单。常规单边 8 bp 包括手续费 5 bp 与点差、滑点假设 3 bp。压力列改为单边 16 bp。资金费另按方向结算。</p>
+<div class="scroll"><table><thead><tr><th>观察期</th><th>净年化</th><th>盘中回撤</th><th>成本翻倍年化</th><th>单项 95% 区间</th><th>同时 95% 区间</th></tr></thead><tbody id="periods"></tbody></table></div>
+<p class="small" id="ci"></p>
+</section>
+<div class="grid">
+<div class="box">
+<span class="label">03　收益来源</span><h2>拿掉少数赢家再交易</h2>
+<p class="des">按原账户对数收益排出贡献最大的交易日、月份或币种。删掉后留现金，其余日期按新余额重算。图示全期净年化。</p>
+<div id="barlist"></div><p class="small" id="roles"></p>
+</div>
+<div class="box">
+<span class="label">04　成本与容量</span><h2>每笔盈亏都落到账户</h2>
+<div id="costs"></div><p class="small" id="capacity"></p>
+<div id="dec" class="insight"></div>
+</div></div>
+<section>
+<span class="label">05　真实报价样本</span><h2>按盘口报单，会错过多少交易？</h2>
+<p id="bookIntro" class="des"></p>
+<div id="bookTable" class="scroll"><table><thead><tr><th>成交模型</th><th>成交 / 信号</th><th>净损益 USDT</th><th>盘中回撤</th></tr></thead><tbody id="book"></tbody></table></div>
+<p class="small" id="bookNote">第一档只取买一或卖一，报价超过一秒作废。延迟版本按观察到的限价发单，250 毫秒后报价变差就不成交。盘口价格已包含半点差，仍扣 5 bp 佣金及 3 bp 额外缓冲。快照不能保证真实成交。</p>
+</section>
+<section>
+<div class="flex"><div><span class="label">06　组合与风险预算</span><h2>降费或减半仓位，效果如何？</h2></div>
+<div class="tabs">
+<label><strong>执行口径</strong><select id="feeMode"><option value="minute">分钟 0.1%</option><option value="direction">同向 1% · 0.5 秒</option></select></label>
+<label><strong>小时</strong><select id="feeH"><option>4</option><option>7</option><option selected>8</option></select></label>
+<label><strong>观察期</strong><select id="feePeriod"><option value="all">全期</option><option value="early">2021–24</option><option value="late">2025 起</option><option value="since23">2023 起</option></select></label>
+</div></div>
+<p class="des">每格为重新下单后的净年化。表头的两个数字为单边佣金和额外摩擦，单位 bp。减仓用 30% 目标，其余用 60%。最右两列在同样 5+3 成本下比较最大盘中回撤。</p>
+<div class="scroll"><table><thead><tr><th>选币规则</th><th>4+3</th><th>4.5+3</th><th>5+3</th><th>5+7</th><th>10+6</th><th>减仓 5+3</th><th>60% 回撤</th><th>30% 回撤</th></tr></thead><tbody id="sensitivity"></tbody></table></div>
+<p class="small">U_ADD 只在 BTC、ETH 都未触发时取 U36。U_KEEP 保留主币交易，再加 U_ADD。后缀 _range 对新增交易排除过去一天价格高低比达到两倍的日期。未假定个人享有折扣。</p>
+</section>
+<section><div class="flex"><div><span class="label">07　小本金重启风险</span><h2>每月初拿 1,000 USDT 开始</h2></div>
+<div class="tabs">
+<label><strong>执行口径</strong><select id="entryMode"><option value="minute">分钟 0.1%</option><option value="direction">同向 1% · 0.5 秒</option></select></label>
+<label><strong>小时</strong><select id="entryH"><option>4</option><option>7</option><option selected>8</option></select></label>
+<label><strong>持续天数</strong><select id="entryDays"><option>365</option><option>730</option></select></label>
+<label><strong>单边成本</strong><select id="entryFee"><option value="base">8 bp</option><option value="c16">16 bp</option></select></label></div></div>
+<p class="des">每个起点重新计算仓位、下单量和成本，只计天数完整的窗口。起点相隔一个月，大量交易重复出现，累计次数不能当作未来概率。最大回撤为所有窗口中最严重的一次。</p>
+<div class="scroll"><table><thead><tr><th>选币规则</th><th>盈利 / 总数</th><th>年化 ≥ 50%</th><th>中位年化</th><th>最差年化</th><th>最差年化起点</th><th>最大回撤</th></tr></thead><tbody id="starts"></tbody></table></div>
+<p class="small">B36 八小时同向 1% 的两个一年期起点，在两档成本下都因同一笔 Q 空头归零。2026 年 10 月 26 日，3,210 个 Q 占当时小账户权益的 53.8%，占长期账户的 1.9%。表中盘中回撤保留穿零幅度，权益按零停止。更晚的退出价无法挽回强平损失。</p>
+</section>
+<section><div class="flex"><div><span class="label">08　其他定量规则</span><h2>固定信号横向比较</h2></div><div class="tabs">
+<label><strong>持有期</strong><select id="tableH"><option>4</option><option>7</option><option selected>8</option></select></label>
+<label><strong>时间范围</strong><select id="tableP"><option value="all">全期</option><option value="early">2021–24</option><option value="late">2025 起</option><option value="since23">2023 起</option></select></label>
+</div></div>
+<p class="des">统一按主检分钟均价、0.1% 上限、单边 8 bp。这里可单独切换时长和日期。所有结果均来自固定规则。星号代表看过本轮部分结果后追加的分析。</p>
+<div class="scroll"><table><thead><tr><th>代号</th><th>规则简述</th><th>净年化</th><th>盘中回撤</th><th>成交笔数</th></tr></thead><tbody id="list"></tbody></table></div>
+<details open><summary>口径和边界</summary>
+<p>纽约时间周一至周五 10:00 比较开盘半小时涨跌幅，含美股休市日。绝对涨跌幅至少 0.6%，涨做多、跌做空。10:01 开始下单。资金目标 60%，按整手和成交量约束缩减，入场余量取消、退出余量逐分钟再试。五币组合每币最多分配 12% 目标。</p>
+<p>“历史充足”要求此前 40 个同类工作日内有至少 20 个入池且开盘完整的观测，最近 20 个绝对涨跌幅中位数大于零。极端日限制在选中后检查此前 24 小时最高价与最低价之比，达到 2 倍就跳过，不替换。</p>
+<p>盘中回撤按五分钟标记价高低估计，分钟内先后未知。回撤不等于爆仓概率。意外退市、行情跳空、成交不足和未来费率变化都可能使损失更大。旧 LUNA 终止时按最后可得标记价加罚估值，缺少真实成交保证。</p>
+<p>主币加补单是优先观察方案。较严格的分钟限量与同向 1% 的成交假设差异很大，历史报价只覆盖部分时段。点击页首“查看主币加补单”，可对照成交风险和不同起点。</p>
+<p>本轮没有独立盲测，前后段和 12 月短窗口都属于历史数据。所有数字用于复核，无真实委托、无预测模型。</p>
+</details></section>
+</main>
+<footer>AI Trade Lab　 /　研究分支 intraday-research　 /　ny_pool　 ·　离线报告，所有计算结果随文件提供</footer>
+<script>
+"use strict";
+const D=@@DATA@@;
+
+const el=id=>document.getElementById(id);
+const put=(id,v)=>{el(id).textContent=v};
+const html=(id,v)=>{el(id).innerHTML=v};
+const number=(n,k=2)=>n.toLocaleString("en-US",{minimumFractionDigits:k,maximumFractionDigits:k});
+const money=n=>(n>0?"+":"")+number(n);
+const pct=(x,k=1)=>(x>0?"+":"")+(100*x).toFixed(k)+"%";
+const mag=x=>(100*x).toFixed(1)+"%";
+const signed=x=>'<span class="'+(x<0?"neg":"pos")+'">'+pct(x)+'</span>';
+const band=(x,y)=>pct(x)+' ～ '+pct(y);
+const date=i=>new Date(Date.UTC(2021,0,1)+i*86400000).toISOString().slice(0,10);
+const row=(values,cls="")=>'<tr class="'+cls+'">'+values.map(x=>'<td>'+x+'</td>').join('')+'</tr>';
+const kpi=(title,val,note,cls="")=>'<div><small>'+title+'</small><strong class="'+cls+'">'+val+'</strong><small>'+note+'</small></div>';
+const line=(name,v)=>'<div class="line"><span>'+name+'</span><span class="num">'+v+'</span></div>';
+const title={all:"全期",early:"2021–24",late:"2025 起",since23:"2023 起"};
+const names={minute:"分钟均价",tape:"同向首笔 · 窄上限",wide:"同向首笔 · 宽上限",direction:"同向成交及余量"};
+const desc={
+ BTC:"只选 BTC",ETH:"只选 ETH",B2:"BTC 与 ETH 中幅度最大",B6:"六币中幅度最大",B12:"十二币中幅度最大",B36:"三十六币中幅度最大",
+ C6:"六币中相对自身常态最大",C12:"十二币中相对自身常态最大",C36:"三十六币中相对自身常态最大",U36:"历史充足后按原始幅度选",R36:"C36 还须达到常态三倍",
+ ALT:"B2 无信号时补做相对幅度最大的其他币，至少三倍常态",KEEP:"保留 B2，空白日加 ALT",WIDE:"B2 中至少 24 币同方向",FLOW:"B2 中主动净成交同方向且成交额不低于常态",CARRY:"B2 中按上次结算方向可收资金费或费率为零",VOTE:"B2 通过上述三项中的两项",MIX:"KEEP 通过上述三项中的两项",EVENT:"B2 限于开盘前已公布美国 CPI 或就业报告的日期",QUIET:"B2 排除上述公布日",
+ U_ADD:"B2 无信号时才开 U36",U_KEEP:"B2 空仓时加 U_ADD",U_ADD_range:"U_ADD 跳过极端日",U_KEEP_range:"B2 空仓时加 U_ADD_range",U_BUSY:"B2 有信号时才开 U36",U36_range:"U36 再跳过极端日",
+ LIQ5:"山寨币中选流动性前五，各 12%",MOVE5:"山寨币中选绝对涨跌幅前五，各 12%"
+};
+const tips={
+ minute:"10:01 开始，前一分钟与成交分钟总量各限 0.1%，按成交分钟均价模拟分笔交易。",
+ tape:"上分钟总量限 0.1%，开仓与首次退出各跟随同向主动成交的 1%。退出余量按常规分钟均价及 0.1% 上限。",
+ wide:"上分钟总量限 1%，开仓与首次退出各跟随同向主动成交的 1%。退出余量按分钟均价及 1% 上限。",
+ direction:"上分钟总量限 1%，开仓与首次退出各跟随同向主动成交的 1%。退出余量用前后两分钟同向成交量各 1% 和当分钟同向均价。"
+};
+let now,ref,selection,geometry;
+function chart(){
+ const w=Math.max(el('plot').clientWidth,260),h=w>600?300:239;
+ const x0=w>440?65:48,y0=15,x1=w-12,y1=h-30;
+ const yMax=Math.max(...now.path,...ref)/100;
+ const unit=Math.pow(10,Math.floor(Math.log10(yMax/4)));
+ const step=[1,1.5,2,2.5,3,4,5,6,7.5,8,10].find(i=>unit*i>=yMax/4)*unit;
+ const x=i=>x0+(x1-x0)*i/(now.path.length-1);
+ const y=v=>y1-(y1-y0)*v/(400*step);
+ geometry={x0,x1,x,y};
+ el("svg").setAttribute("viewBox",'0 0 '+w+' '+h);
+ const text=(x,y,t,anchor)=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" font-family="ui-monospace,monospace" font-size="11" fill="#556c74">'+t+'</text>';
+ let out='<defs><linearGradient id="wash" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#1b977c" stop-opacity=".18"/><stop offset="100%" stop-color="#1b977c" stop-opacity=".01"/></linearGradient></defs>';
+ for(let k=0;k<=4;k++){
+   let yy=y(100*k*step);
+   out+='<path d="M'+x0+' '+yy+'H'+x1+'" stroke="#dce6e3"/>'+text(x0-8,yy+4,number(k*step,0),"end");
+ }
+ for(let k=2021;k<=2026;k+=(w<442?2:1)){
+   const a=x((Date.UTC(k,0,1)-Date.UTC(2021,0,1))/86400000);
+   out+=text(a,y1+20,k,"start");
+ }
+ const path=z=>z.map((v,i)=>(i?'L':'M')+x(i).toFixed(2)+' '+y(v).toFixed(2)).join('');
+ const p=path(now.path);
+ out+='<path d="'+p+' L'+x1+' '+y1+' H'+x0+'Z" fill="url(#wash)"/>';
+ out+='<path d="'+path(ref)+'" stroke="#8896af" fill="none" stroke-width="1.5"/>';
+ out+='<path d="'+p+'" stroke="#006b5b" fill="none" stroke-width="1.8" stroke-linejoin="round"/>';
+ out+='<g id="cursor"></g>';
+ html("svg",out);
+ cursor();
+}
+function cursor(){
+ let i=Number(el("day").value),{x,y,x0}=geometry;
+ const a=x(i);
+ html("cursor",'<path d="M'+a+' 8 V'+y(0)+'" stroke="#365959" stroke-dasharray="3 4"/>'+
+ [ref[i],now.path[i]].map((v,j)=>'<circle cx="'+Math.max(x0,a)+'" cy="'+y(v)+'" r="4" stroke="white" stroke-width="1.4" fill="'+(j?'#006b5b':'#8896af')+'"/>').join(""));
+ const t=date(i)+'　'+number(now.path[i]/100)+'　B2 '+number(ref[i]/100);
+ put("at",t);el('day').setAttribute('aria-valuetext',t);
+}
+const tests=["B2","B36","U36","U36_range","U_ADD","U_ADD_range","U_KEEP","U_KEEP_range"];
+function costMatrix(){
+ const a=el('feeMode').value,h=el('feeH').value,p=el('feePeriod').value;
+ html("sensitivity",tests.map(k=>{
+  const q=D.sensitivity[[a,k,h,p].join("-")];
+  const values=["4+3","4.5+3","5+3","5+7","10+6","30pct"].map(t=>signed(q[t][0]));
+  return row([k,...values,mag(q["5+3"][1]),mag(q["30pct"][1])],k===el("rule").value?"active":"");
+ }).join(""));
+}
+function starts(){
+ const a=el("entryMode").value,h=el("entryH").value,days=el("entryDays").value,fee=el("entryFee").value;
+ html("starts",tests.map(k=>{
+  const [n,pos,hit,median,low,date,dd]=D.restarts[[a,k,h,days,fee].join("-")];
+  return row([k,pos+" / "+n,hit+" / "+n,signed(median),signed(low),date,mag(dd)],k===el("rule").value?"active":"");
+ }).join(""));
+}
+function matrix(){
+ const key=el('tableH').value+'-'+el('tableP').value;
+ let body="";
+ for(const [name,data] of D.matrix){
+   const q=data[key], mark=/^(U_|U36_|LIQ|MOVE)/.test(name)?' *':'';
+   body+=row([name+mark,desc[name],q?signed(q[0]):"—",q?mag(q[1]):"—",q?number(q[2],0):"—"],name===el("rule").value?"active":"");
+ }
+ html("list",body);
+}
+function build(){
+ const h=Number(el('hours').value),rule=el("rule").value,m=el('mode').value;
+ const combo=rule==="U_KEEP_range";
+ el("lag").disabled=m==="minute"||combo;
+ if(combo && m!=="minute")el("lag").value="500";
+ el("lag").options[2].disabled=m!=="minute";
+ if(m==="minute")el("lag").value="0";
+ else if(el("lag").value==="0")el("lag").value="500";
+ const lag=Number(el('lag').value);
+ selection=[m,rule,h,lag].join("-");
+ now=D.viewer[selection];
+ ref=D.paired[lag===500?m+"-"+h:h];
+ put("bench","B2 · BTC、ETH 同时长"+(lag===500?"同口径成交":"分钟基准"));
+ put("water","日终权益最长连续 "+now.days+" 天低于此前高点。最差滚动 365 天收益为 "+pct(now.worst_year)+"，截至 "+now.worst_end+"。");
+ const focus=now.window.all;
+ let late=combo||rule==="U36_range"||m!=="minute";
+ el("tips").classList.toggle("warn",late);
+ put("tips",(late?"追加检验　":"预先登记　")+desc[rule]+"。"+tips[m]+(rule==="U36_range"?" 选中后若此前 24 小时最高价达到最低价的两倍则留现金。":combo?" 保留主币，仅在空仓日补做非极端异动。主币逐笔对照只测 0.5 秒。":""));
+ put("name",rule+" · "+h+" 小时 · "+names[m]);
+ html("kpi",
+  kpi("全期净年化",pct(focus.cagr,2),"单边 16 bp 时 "+pct(focus.stress),focus.cagr>=0?"pos":"neg")+
+  kpi("期末权益 · USDT",number(focus.ending),number(focus.trades,0)+" 笔 · "+focus.assets+" 个币")+
+  kpi("盘中最大回撤",mag(focus.dd),"按日终余额 "+mag(focus.close_dd),"neg")+
+  kpi("扣费后胜率",mag(focus.win),"平均开仓占权益 "+mag(focus.mean_size)));
+ chart();
+ html("periods",Object.entries(title).map(([k,v])=>{
+  const q=now.window[k];
+  return row([v,signed(q.cagr),mag(q.dd),signed(q.stress),band(q.annual_lo,q.annual_hi),band(q.annual_sim_lo,q.annual_sim_hi)],k==="all"?"active":"");
+ }).join(""));
+ put("ci","按 90 个自然日成块，同步重抽 10,000 次。每个窗口合并检验 369 项绝对和相对收益。全期相对同持有期 B2 "+(lag===500?"同口径账户":"分钟账户")+"的年化财富比增幅同时区间为 "+band(focus.vslo,focus.vshi)+"。这些区间反映历史抽样误差，无法消除事后选择的偏差。");
+ const d=now.drop;
+ const entries=[["原账户",focus.cagr],["去掉 ETH",d.ETH],["去掉第一币",d.top_coin],["去掉前三币",d.top3_coins],["去掉最佳月",d.month],["去掉最好一天",d.best1],["去掉最好五天",d.best5],["去掉最好十天",d.best10]];
+ const values=entries.map(e=>e[1]),a=Math.min(...values,0),b=Math.max(...values,0),w=b-a||1;
+ html("barlist",entries.map(([key,v])=>'<div class="bar"><span>'+key+'</span><i style="--z:'+(-100*a/w)+'%"><b class="'+(v<0?"down":"")+'" style="--l:'+(100*(Math.min(0,v)-a)/w)+'%;--w:'+(100*Math.abs(v)/w)+'%"></b></i><span>'+pct(v)+'</span></div>').join(""));
+ put("roles","只保留原来的多头交易，年化 "+pct(d.short)+"。只保留空头交易，年化 "+pct(d.long)+"。每次均从相同本金开始，两者不能相加。");
+ const penalty=1000+focus.gross+focus.funding-focus.friction-focus.commission-focus.ending;
+ html("costs",line("交易毛损益",money(focus.gross))+line("已扣佣金",money(-focus.commission))+line("点差与滑点假设",money(-focus.friction))+line("净资金费",money(focus.funding))+(penalty>0.005?line("意外终止罚损",money(-penalty)):"")+line("累计净损益 · USDT",money(focus.ending-1000)));
+ put("capacity","共 "+focus.signals+" 个信号，"+(focus.signals-focus.trades)+" 次未入场。"+focus.delays+" 笔超过计划退出分钟，最长延后 "+focus.max_wait+" 分钟。最亏一笔 "+money(focus.worst)+" USDT。");
+ put("dec","另用 1,000 USDT 重启 2026 年 12 月 1–27 日，共 19 个工作日。"+now.dec.trades+" 笔交易净损益 "+money(now.dec.net)+" USDT，盘中回撤 "+mag(now.dec.dd)+"。短窗口不年化。");
+ put("bookIntro","首日 INJ 的八小时退出报价中断，敞口另列。这里从 2023 年 5 月 17 日至 2024 年 3 月 30 日。按当前 "+rule+" 规则和 "+h+" 小时时长重算，首分钟取样延迟 "+((lag||500)/1000)+" 秒。每行均从 1,000 USDT 开始，未年化。");
+ html("book",Object.entries({minute:"分钟均价 · 0.1%",minute_1:"分钟均价 · 1%",direction:"同向成交及余量 · 1%",top:"第一档即时可见",ioc250:"限价延迟 250 毫秒"}).map(([key,label])=>{
+  const v=now.book[key];
+  return row([label,v[1]+" / "+v[2],money(v[0]),mag(v[3])],key==="ioc250"?"active":"");
+ }).join(""));
+ el("tableH").value=String(h);el("feeH").value=String(h);
+ el("feeMode").value=m==="direction"?"direction":"minute";
+ el("entryMode").value=el("feeMode").value;el("entryH").value=String(h);
+ matrix();costMatrix();starts();
+}
+el("plot").addEventListener("pointermove",e=>{
+ const {x0,x1}=geometry;
+ const x=e.clientX-el("plot").getBoundingClientRect().left;
+ el("day").value=Math.round((x-x0)/(x1-x0)*(now.path.length-1));cursor();
+});
+el("day").oninput=cursor;
+function preset(rule,h,mode){
+ el("rule").value=rule;el("hours").value=h;el("mode").value=mode;
+ el("lag").value="500";el("day").value=2159;el("tableP").value="all";el("feePeriod").value="all";build();
+}
+el("reset").onclick=()=>preset("U36","8","minute");
+el("strong").onclick=()=>preset("U36_range","7","direction");
+el("mix").onclick=()=>preset("U_KEEP_range","8","direction");
+for(const id of ["rule","hours","mode","lag"])el(id).onchange=build;
+for(const id of ["tableH","tableP"])el(id).onchange=matrix;
+for(const id of ["entryH","entryDays","entryMode","entryFee"])el(id).onchange=starts;
+for(const id of ["feeH","feeMode","feePeriod"])el(id).onchange=costMatrix;
+el("csv").onclick=()=>{
+ const body=["date,"+selection+"_USDT,B2_"+(el("lag").value==="500"?el("mode").value:"minute")+"_USDT",...now.path.map((v,i)=>[date(i),(v/100).toFixed(2),(ref[i]/100).toFixed(2)].join(","))].join("\r\n");
+ const url=URL.createObjectURL(new Blob([body],{type:"text/csv;charset=utf-8;"}));
+ let link=document.createElement("a");link.href=url;link.download="NY-"+selection+".csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+};
+build();
+window.addEventListener("resize",chart);
+</script>
+</body></html>
