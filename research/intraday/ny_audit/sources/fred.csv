@@ -1,0 +1,3 @@
+series,first,last,nonempty,empty,url,sha256
+NASDAQ100,2020-01-01,2026-12-28,1756,65,https://fred.stlouisfed.org/graph/fredgraph.csv?id=NASDAQ100,13d6e3097768835323defce76da6f0d1f9f7c14c1bf36410d4d223276871dc4f
+VIXCLS,2020-01-01,2026-12-28,1790,33,https://fred.stlouisfed.org/graph/fredgraph.csv?id=VIXCLS,a4c138def21a397227c16faee3fe189fbb5bc73308dee7895464154677b640c6
