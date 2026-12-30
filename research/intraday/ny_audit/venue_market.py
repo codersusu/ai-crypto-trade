@@ -35,8 +35,9 @@ def missing_windows(venue):
 def secondary():
     for v in preliminary().query("signal").itertuples():
         s = "BTC" if v.asset == "ETH" else "ETH"
-        for a, b in [(1, 2), (210, 211), (240, 241)]:
-            yield ("gate", s, False, v.date, a, b)
+        for a in (1, 6, 210, 215, 240, 245):
+            yield ("gate", s, False, v.date, a, a + 1)
+        yield ("gate", v.asset, True, v.date, 241, 246)
 
 
 def staged(venue, s):
