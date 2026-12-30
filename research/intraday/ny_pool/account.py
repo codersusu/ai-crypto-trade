@@ -11,7 +11,6 @@ import numpy as np
 import pandas as pd
 
 from base import (
-    CAL,
     HERE,
     HOURS,
     MAJORS,
@@ -339,7 +338,7 @@ class Book:
             cagr=(final / capital) ** (365.0 / (hi - lo)) - 1,
             dd=dd.max(initial=0.0),
             close_dd=closed.max(initial=0.0),
-            dd_day=str(CAL[dn[np.argmax(dd)]].date()) if n else "",
+            dd_day=self.x.date.to_numpy()[ids[np.argmax(dd)]] if n else "",
             win=np.mean(pnl > 0) if n else np.nan,
             avg_bp=get("net_bp").mean() if n else np.nan,
             median_bp=np.median(get("net_bp")) if n else np.nan,
