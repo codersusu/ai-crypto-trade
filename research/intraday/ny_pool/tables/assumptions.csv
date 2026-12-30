@@ -1,0 +1,16 @@
+case,fee,friction,delay,share,price,funding,shrink,alt_min,severe,budget,fixed
+base,5.0,3.0,1,0.001,0,True,False,25.0,False,0.6,False
+zero,0.0,0.0,1,0.001,0,True,False,25.0,False,0.6,False
+fees,5.0,0.0,1,0.001,0,True,False,25.0,False,0.6,False
+c12,5.0,7.0,1,0.001,0,True,False,25.0,False,0.6,False
+c16,10.0,6.0,1,0.001,0,True,False,25.0,False,0.6,False
+lag6,5.0,3.0,6,0.001,0,True,False,25.0,False,0.6,False
+joint,10.0,6.0,6,0.001,0,True,False,25.0,False,0.6,False
+worse,5.0,3.0,1,0.001,1,True,False,25.0,False,0.6,False
+nofund,5.0,3.0,1,0.001,0,False,False,25.0,False,0.6,False
+legacy,5.0,3.0,1,0.01,2,True,False,25.0,False,0.6,False
+min100,5.0,3.0,1,0.001,0,True,False,100.0,False,0.6,False
+scaled,5.0,3.0,1,0.001,0,True,True,25.0,False,0.6,False
+severe,5.0,3.0,1,0.001,0,True,False,25.0,True,0.6,False
+first,5.0,3.0,1,0.001,3,True,False,25.0,False,0.6,False
+fixed,5.0,3.0,1,0.001,0,True,False,25.0,False,0.6,True
