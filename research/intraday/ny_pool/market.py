@@ -9,16 +9,21 @@ from base import HOURS, OUT, SRC, opens, save
 from choose import independent
 
 
-def build():
+def build(a=None, name="market"):
     from extract import IR, bars, tape
 
-    x = opens()
-    ids = independent(x)
-    a = x.loc[ids]
+    if a is None:
+        x = opens()
+        ids = independent(x)
+        a = x.loc[ids]
+    else:
+        ids = a.oid.to_numpy()
     r = a.row.to_numpy()
     t = a.t.to_numpy()
     step = a.step.to_numpy()
-    assert a.allowed.all() and np.isfinite(step).all()
+    assert np.isfinite(step).all()
+    if name == "market":
+        assert a.allowed.all()
     m, _ = tape()
     med = np.load(IR / "cache/direct.npy", mmap_mode="r")
     mr = bars.panel("mark")
@@ -80,7 +85,7 @@ def build():
             sizes = np.full(len(ix), 7)
         else:
             sizes = need(ix, s[:, :, 2])
-            sizes[forced] = 7
+            sizes[terminal <= h * 60] = 7
         extra = np.flatnonzero(sizes > 60)
         if len(extra):
             longer, ok = quotes(extra, h, 1380 - 60 * h)
@@ -111,6 +116,14 @@ def build():
     hr %= 24
     wh = hr[:, None] * 12 + np.arange(12)
     risk = mr[rows[:, None], wh][:, :, [bars.ML, bars.MH]].reshape(-1, 2)
+    missing = np.flatnonzero(~np.isfinite(risk).all(1))
+    if len(missing):
+        assert name != "market"
+        flow = bars.panel("flow")
+        for idx in missing:
+            rr, mm = rows[idx // 12], wh[idx // 12, idx % 12]
+            risk[idx] = flow[rr, mm, [bars.LOW, bars.HIGH]]
+        print("mark windows proxied by observed extremes", len(missing))
     assert np.isfinite(risk).all() and (risk > 0).all()
     assert (risk[:, 0] <= risk[:, 1]).all()
     units = np.rint(risk * 1e8).astype("<i8")
@@ -144,7 +157,9 @@ def build():
         int(event.sum()),
         int((conflict != 0).sum()),
     )
-    np.savez_compressed(SRC / "market.npz", **data)
+    np.savez_compressed(SRC / (name + ".npz"), **data)
+    if name != "market":
+        return
     audit = []
     for h in (0, *HOURS):
         for lag1 in lag:
