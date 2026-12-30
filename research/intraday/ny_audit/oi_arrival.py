@@ -137,6 +137,56 @@ def forecast(frame, x, y, venue):
     return record
 
 
+def limits(m, data, term):
+    """A clipped linear score's exact range for one unknown field."""
+    k = m.names.index(term)
+    assert m.sd[k] > 0 and m.coef[k] < 0
+    score = m.predict(data[m.names].assign(**{term: m.mean[k]}))
+    radius = m.cutoff * abs(m.coef[k])
+    threshold = m.mean[k] - score * m.sd[k] / m.coef[k]
+    return {
+        f"{term}_zero": np.where(abs(score) < radius, threshold, np.nan),
+        f"{term}_low": score - radius,
+        f"{term}_high": score + radius,
+    }
+
+
+def check_okx(receipt):
+    from december import model
+    from venue_market import Venue
+    from transfer import summarize
+
+    m = Venue("okx")
+    a, b, *_ = model()
+    x = pd.read_csv(T / "dec_okx_features.csv.gz", float_precision="round_trip")
+    d = pd.read_csv(T / "dec_okx_scores.csv", float_precision="round_trip")
+    assert x.date.equals(d.date)
+    s = d[["date", "asset", "side", "oi", "M2_bp", "F_bp", "given"]].copy()
+    for model_fit, key in [(a, "oi_change"), (b, "at_oi"), (b, "four_oi")]:
+        for col, val in limits(model_fit, x, key).items():
+            s[col] = val
+    r = receipt[receipt.venue == "okx"].iloc[0]
+    assert r.date == "2026-12-01"
+    t = x.date.eq(r.date)
+    for stage in ("at", "four", "both"):
+        z = x.copy()
+        if stage in ("at", "both"):
+            z.loc[t, ["oi_change", "at_oi"]] = r.at_oi_received
+        if stage in ("four", "both"):
+            z.loc[t, "four_oi"] = r.four_oi_received
+        s["M2_" + stage] = a.predict(z[M2])
+        s["F_" + stage] = b.predict(z[F])
+    csv(s, "okx_oi_bounds.csv")
+    output = []
+    for how in ["own", "listed"]:
+        w = d.assign(
+            accept=(d.given if how == "listed" else (s.M2_both > 0)), F=s.F_both > 0
+        )
+        for rule in ("M2_8", "M2_dual", "M2_F"):
+            output.append(summarize(m, w, rule, how, note="oi_dec01"))
+    csv(output, "okx_oi_receipt.csv")
+
+
 def main():
     z = raw()
     samples = [
@@ -168,6 +218,7 @@ def main():
             forecast(z, x[x.date == s.date].copy(), y[y.date == s.date], s.venue)
         )
     csv(comparison, "oi_comparison.csv")
+    check_okx(pd.DataFrame(comparison))
 
 
 if __name__ == "__main__":
