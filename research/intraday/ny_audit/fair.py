@@ -295,11 +295,10 @@ def analyze():
             if (
                 asset == "picked"
                 and direction == "both"
-                and h == 4
                 and rule in ["orb", "momentum"]
-                and period in ["late", "test", "all"]
+                and period in ["late", "test", "all", "test_early", "early"]
             ):
-                pnl.append(y.assign(period=period, rule=rule))
+                pnl.append(y.assign(period=period, rule=rule, hold=h))
         print("clock", period, flush=True)
     csv(ladder, "ladder.csv")
     csv(pairs, "matched.csv.gz")
