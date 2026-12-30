@@ -313,6 +313,9 @@ def prepare(api, store, days):
     start = midnight(days[0]) - (F["lag_days"] + F["listed_days"] - 1) * D
     end = midnight(days[-1]) - (F["lag_days"] - 1) * D
     require(end <= now() and (end - start) // D <= 145, "invalid rank period")
+    name = f"universe/{days[-1]}"
+    if record := store.get(name):
+        return persist_ranks(store, days, record, resolve_ranks(days, record))
     pairs, m = api.info()
     catalog = store.get("bootstrap/catalog")
     if catalog:
@@ -347,6 +350,16 @@ def prepare(api, store, days):
         products.update(parallel(symbols[i : i + 60], daydata))
         print("daily markets", len(products), "weight", api.used, flush=True)
     evidence = {"catalog": pairs, "source": m, "markets": products, "funds": {}}
+    chosen = resolve_ranks(days, evidence, api)
+    return persist_ranks(store, days, evidence, chosen)
+
+
+def resolve_ranks(days, evidence, api=None):
+    """Pure replay if an immutable market snapshot is already present."""
+    pairs = evidence["catalog"]
+    products = evidence["markets"]
+    symbols = sorted(products)
+    end = midnight(days[-1]) - (F["lag_days"] - 1) * D
     # Only the highest ranked candidates can enter the selected 36.
     raw = {}
     for day in days:
@@ -361,6 +374,7 @@ def prepare(api, store, days):
         )
 
     def settlements(k):
+        require(api is not None, "missing settlement evidence")
         a, b = api.funds(
             k, midnight(days[0]) - (F["lag_days"] + F["funding_days"] - 1) * D, end
         )
@@ -393,6 +407,10 @@ def prepare(api, store, days):
         if len(chosen) == len(days):
             break
     require(len(chosen) == len(days), "incomplete funding admission")
+    return chosen
+
+
+def persist_ranks(store, days, evidence, chosen):
     name = f"universe/{days[-1]}"
     # Keep one immutable recording of inputs to these ranks.
     if store.get(name) is None:

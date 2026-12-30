@@ -22,6 +22,7 @@ from foundation import (
     weekdays,
 )
 from public_feed import parallel, prepare
+from streams import confirms, wait_at
 
 SEED_DIGEST = "5934b594e74f61d7fde4359ec7ff949c244ded89eb67133495cb35444c78cd5b"
 SEED_LAST = date(2026, 12, 25)
@@ -60,11 +61,27 @@ def capture(api, s, day, ranking, warm=False):
         return done
     end = decision(day)
     require(end <= now(), "decision time ahead")
+    closed = (s.get(f"closes/{day}") or {}).get("closed", {})
+    if not warm:
+        wait_at(end + 10000)
 
     def fetch(q):
         k = q["symbol"]
         try:
             rows, meta = api.bars(k, end - F["bars"] * M, end)
+            if not warm:
+                final = closed.get(k)
+                if not final or not rows or not confirms(final, rows[-1]):
+                    wait_at(end + 19000)
+                    check, second = api.bars(k, end - F["bars"] * M, end)
+                    require(
+                        check
+                        and (confirms(final, check[-1]) if final else check == rows),
+                        "unconfirmed opening bar",
+                    )
+                    rows = check
+                    meta = dict(**second, first=meta)
+                meta["verified_by"] = "closed_stream" if final else "stable_REST"
             z = inspect_opening(rows, end)
             return k, dict(**z, onboard=q["info"]["onboard"], evidence=meta, rows=rows)
         except Exception as e:
