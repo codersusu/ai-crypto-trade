@@ -333,5 +333,81 @@ class ScoreIntervals(unittest.TestCase):
         self.assertIsNone(reachable((1000.0, 1000.0), rows, 6, 5.0))
 
 
+class Exchange(unittest.TestCase):
+    def test_roundtrip(self):
+        import csv
+        import io
+        from ledger_compare import account, compare, DAILY, FLOW
+
+        for flows, fields in [(True, FLOW), (False, DAILY)]:
+            data = list(account(flows=flows))
+            buf = io.StringIO()
+            writer = csv.DictWriter(buf, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(data)
+            buf.seek(0)
+            diff, info = compare(data, csv.DictReader(buf), fields)
+            self.assertFalse(diff)
+            self.assertEqual(info["unreported_nonempty_cells"], 0)
+            self.assertGreater(info["compared_cells"], 2000)
+            if not flows:
+                self.assertEqual(len(data), 385)
+                self.assertEqual(sum(r["selected"] == "1" for r in data), 168)
+
+    def test_detect_mismatch(self):
+        import io
+        import csv
+        from ledger_compare import compare, DAILY
+
+        clean = dict.fromkeys(DAILY, "")
+        clean.update(
+            date="2023-01-03",
+            asset="ETH",
+            side="-1",
+            selected="1",
+            gross="4.3",
+            funding="-0.22",
+            net="2.71",
+            commission="0.50",
+            entry_ms="1672758060000",
+        )
+        other = io.StringIO(
+            "date,asset,side,funding,commission,entry_ms\n"
+            "2023-01-03,ETH,-1,0.22,5,1672758060001\n"
+            "2023-01-04,ETH,-1,,,\n"
+        )
+        d, summary = compare([clean], csv.DictReader(other), DAILY)
+        self.assertEqual(
+            {v[2] for v in d}, {"row", "funding", "commission", "entry_ms"}
+        )
+        self.assertEqual(summary["unreported_nonempty_cells"], 3)
+        for bad in [
+            "date,side\n2023-01-03,-1\n2023-01-03,1\n",
+            "date,side\n2023-01-03,nan\n",
+            "date,side,side\n2023-01-03,1,-1\n",
+            "date,select\n2023-01-03,1\n",
+        ]:
+            with self.assertRaises(ValueError):
+                compare([clean], csv.DictReader(io.StringIO(bad)), DAILY)
+
+    def test_disclosed_okx_subset(self):
+        import csv
+        from decimal import Decimal
+        from ledger_compare import account, compare, DAILY
+        from common import SRC
+
+        for method in ["dual", "F"]:
+            data = list(account("okx", "dec", "M2_" + method, trades_only=True))
+            with (SRC / f"listed_okx_{method}.csv").open() as f:
+                diff, info = compare(data, csv.DictReader(f), DAILY, Decimal("0.005"))
+            self.assertEqual(info["shared_keys"], 4)
+            self.assertEqual(info["compared_cells"], 10)
+            fields = [(d[0], d[2]) for d in diff]
+            expected = [("2026-12-10", "row")]
+            if method == "F":
+                expected.insert(0, ("2026-12-04", "net"))
+            self.assertEqual(fields, expected)
+
+
 if __name__ == "__main__":
     unittest.main()
