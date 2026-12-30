@@ -1,0 +1,3 @@
+name,url,rows,headers,sha256,bytes
+bitget_ETH_contract,https://api.bitget.com/api/v2/mix/market/contracts?symbol=ETHUSDT&productType=USDT-FUTURES,1,,07d6aae98c82b1020d5af1bc3c189f2e7d19f1cd67e02730248e4ce59afeacac,829
+bitget_ETH_rates,https://api.bitget.com/api/v2/mix/market/history-fund-rate?symbol=ETHUSDT&productType=USDT-FUTURES&pageSize=100,100,,3ba74833da32bf1db88fabab18ee23c244a99cbb0286453a8e69a336cac3aefe,7674

@@ -56,7 +56,7 @@ def csv(frame, name, folder=T):
 _local = threading.local()
 
 
-def get(url, attempts=5, timeout=45):
+def get(url, attempts=5, timeout=45, headers=None):
     if not url.startswith("https://"):
         raise ValueError(url)
     if not hasattr(_local, "http"):
@@ -64,7 +64,7 @@ def get(url, attempts=5, timeout=45):
         _local.http.headers["User-Agent"] = "Open research historical-data reader"
     for i in range(attempts):
         try:
-            r = _local.http.get(url, timeout=timeout)
+            r = _local.http.get(url, timeout=timeout, headers=headers)
             if r.status_code == 429:
                 time.sleep(min(180, max(3, int(r.headers.get("Retry-After", "8")))))
             r.raise_for_status()
