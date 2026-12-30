@@ -1,0 +1,8 @@
+oid,kind,url,sha256,bytes,rows,matching,symbol,date
+991,trades,https://data.binance.vision/data/futures/um/daily/trades/TRXUSDT/TRXUSDT-trades-2021-02-09.zip,9d51069e9789e7acfc1ab56843d5ceb97ff156f57b01f66852e1ee6432f2c2cc,10038606,930015,78016,TRX,2021-02-09
+1374,trades,https://data.binance.vision/data/futures/um/daily/trades/DOGEUSDT/DOGEUSDT-trades-2021-02-24.zip,69d961a1f8233bcdbd4ed341515bd3d20eb399293bbf4c1acc4d2d823de7a331,17778644,1352264,100093,DOGE,2021-02-24
+1402,trades,https://data.binance.vision/data/futures/um/daily/trades/FTMUSDT/FTMUSDT-trades-2021-02-24.zip,1df05516c04f313b1d1ad737a338c42a502b6e605cdf409c6fa4cfdfb719db0a,12342820,913530,45705,FTM,2021-02-24
+3545,trades,https://data.binance.vision/data/futures/um/daily/trades/SXPUSDT/SXPUSDT-trades-2021-05-19.zip,7bcc7f8be3739835a71f3c5424ea23096ed15a359b3a4b9a3a273a81a56cfdd5,19325716,1614873,82325,SXP@,2021-05-19
+15734,trades,https://data.binance.vision/data/futures/um/daily/trades/ETCUSDT/ETCUSDT-trades-2022-09-06.zip,07eefe69656a09bd89173e624b8d6530178fb5468d2692d7a8d184338d6ec9bb,50377961,4602754,240062,ETC,2022-09-06
+15739,trades,https://data.binance.vision/data/futures/um/daily/trades/OPUSDT/OPUSDT-trades-2022-09-06.zip,2f59cd070f80fc77dc33caf1c953b936869f7f1df64e74512f13ee5755b5c926,12069796,1028599,60839,OP,2022-09-06
+20792,trades,https://data.binance.vision/data/futures/um/daily/trades/ETCUSDT/ETCUSDT-trades-2023-03-21.zip,3332489f34426d9438670d11b8fb607d207a7fedfa82eb1473910b30f2fa1cb2,8456165,765250,81810,ETC,2023-03-21
