@@ -269,9 +269,15 @@ def analyze(m, x):
                     )
                 )
                 if primary and span in (mainperiod(rule), "dec"):
-                    books.append(data.assign(**tag))
-                    flows.append(events.assign(**tag))
-                    comparisons.append(price.assign(**tag))
+                    # Keep the rate (bp) distinct from each fill's charge (USDT).
+                    detail = tag.copy()
+                    detail["fee_bp"] = detail.pop("fee")
+                    assert not set(detail) & (set(events) | set(data) | set(price))
+                    assert abs(events.fee.sum() - data.commission.sum()) < 1e-6
+                    assert abs(price.fee.sum() - data.commission.sum()) < 1e-6
+                    books.append(data.assign(**detail))
+                    flows.append(events.assign(**detail))
+                    comparisons.append(price.assign(**detail))
         print(rule, len(m.request_cache), flush=True)
     csv(pd.DataFrame(records), "ticks_performance.csv")
     csv(pd.concat(books), "ticks_trades.csv.gz")
