@@ -34,9 +34,20 @@
 
 公开接口说明见 [合约目录](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/market-data#exchange-information)、[局部深度](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/public#partial-book-depth-streams)、[聚合成交](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/market-data#compressed-aggregate-trades-list) 和 [历史资金费](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/market-data#get-funding-rate-history)。
 
+## 上线前的复核
+
+选币对照覆盖 1,561 个历史工作日，644 天选中主币、884 天补单、33 天留现金，与历史研究逐日一致。用旧版已保存的成交切片和费率，经过新对照定价、逐分钟退出和账本代码重新计算。
+
+| 历史核验区间 | MINUTE 期末 USDT | FLOW 期末 USDT | 核验范围 |
+|---|---:|---:|---|
+| 2021-01-01 至 2026-11-30 | 4,372.797021 | 10,324.602978 | 两边各 1,509 笔信号日的期末余额，与原表最大差值不到 0.000001。延迟退出分别 815 和 638 天 |
+| 2026-12-01 至 12-27，另从 1,000 起步 | 1,149.528929 | 1,174.919799 | 19 天，分钟模型核总余额，逐笔模型另核逐日余额 |
+
+此项检查证明相同历史输入下的计算一致。早段主币用普通成交，补单用聚合成交，12 月与新观察用聚合成交。聚合的时间边界可能影响前 500 毫秒的剔除。旧资料缺少逐日完整合约规格，复核沿用当时研究的步长和最低额口径。前瞻委托另用实时公开合约规则。没有据此恢复旧盘口或向正式模拟添加一天历史收益。
+
 ## 运行和复核
 
-在本目录、Linux、Python 3.12 和可用系统时区库下运行。只需要 requirements.txt 中的两个运行时包。单元测试和复核均不联网。audit_seed.py 另需同分支的 ny_pool 研究资料。
+在本目录、Linux、Python 3.12 和可用系统时区库下运行。只需要 requirements.txt 中的两个运行时包。单元测试和复核均不联网。audit_seed.py 和 audit_controls.py 另需同分支的 ny_pool 研究资料。成交核验脚本才需 NumPy，不在常驻进程中加载。
 
 ```sh
 python3 -m venv .venv
@@ -45,6 +56,9 @@ python -m pip install -r requirements.txt
 sha256sum -c frozen.sha256
 python -m unittest -q
 python audit_seed.py
+# 可选，离线重算历史成交和账户
+python -m pip install numpy==2.3.5
+python audit_controls.py
 python service.py probe --seconds 60 --symbols BTCUSDT ETHUSDT
 ```
 
