@@ -8,7 +8,7 @@ import json
 import math
 from offline import ROOT, rows, check, close, stamp, MINUTE
 
-FEES = {"binance": 5.0, "okx": 5.0, "gate": 7.5, "bitget": 6.0}
+FEES = {"binance": 5.0, "okx": 5.0, "gate": 7.5, "bitget": 6.0, "bybit": 5.5}
 SRC = ROOT / "sources"
 EPOCH = 1580515200000
 
@@ -28,6 +28,8 @@ def rates(venue, asset):
 def unit(venue, asset):
     if venue == "binance":
         return 0.001, None
+    if venue == "bybit":
+        return (0.001 if asset == "BTC" else 0.01), 5
     d = json.loads((SRC / f"{venue}_{asset}_contract.json").read_text())
     if venue == "okx":
         return float(d["lotSz"]) * float(d["ctVal"]), 0
@@ -40,7 +42,7 @@ def group(r):
     return (
         r.get("data", "-"),
         r.get("period", "dec"),
-        r.get("selection", "-"),
+        r.get("selection", r.get("signal_source", "-")),
         r["rule"],
         r.get("case", "base"),
     )
@@ -150,7 +152,7 @@ def ticket(r, ev, venue, proof):
             check(entry < tm <= end and side == u and inventory > 0, d, a)
             close(qty, inventory, d, a, tol=1e-11)
             close(e["rate"], z["rate"], d, a, tol=1e-14)
-            if venue == "binance":
+            if venue in ("binance", "bybit"):
                 close(px, z["price"], d, a)
             amount = -side * qty * px * float(e["rate"])
             received += max(0, amount)
@@ -223,7 +225,9 @@ def ticket(r, ev, venue, proof):
 
 def book(name, proof):
     venue = name.removeprefix("dec_") if name.startswith("dec_") else "binance"
-    tape = venue != "binance" or name == "ticks"
+    if name == "bybit":
+        venue = name
+    tape = name.startswith("dec_") or name == "ticks"
     accounts = defaultdict(list)
     activity = defaultdict(list)
     total = 0
@@ -318,7 +322,15 @@ def audit():
     n = len(p)
     total = sum(
         book(name, p)
-        for name in ("raw", "model", "ticks", "dec_okx", "dec_bitget", "dec_gate")
+        for name in (
+            "raw",
+            "model",
+            "ticks",
+            "dec_okx",
+            "dec_bitget",
+            "dec_gate",
+            "bybit",
+        )
     )
     check(not p, "unmatched proof", len(p))
     print("Cashflows", total, "verified, including", n, "same-side VWAP checks")
