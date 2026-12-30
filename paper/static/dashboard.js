@@ -439,6 +439,7 @@ async function request(path){
  return r.json();
 }
 async function refresh(){
+ if($("leaving").open)return;
  const id=++fetchNo;
  $("update").classList.add("busy");
  try{
@@ -466,13 +467,24 @@ $("nav").innerHTML=Object.entries(pages).map(([id,title])=>`<a href="#${id}">${i
 $("update").innerHTML=icon("refresh");
 $("mobile-logout").innerHTML=icon("logout");
 $("logout").innerHTML=icon("logout",16)+" 退出登录";
+$("leaving").addEventListener("cancel",ev=>ev.preventDefault());
 document.addEventListener("click",async ev=>{
  const b=ev.target.closest("[data-action]");if(!b)return;
  const {action,value}=b.dataset;
  if(action==="logout"){
-   const resp=await fetch("/logout",{method:"POST"});
-   if(resp.ok)location.replace("/");
-   else $("warning").textContent="注销失败，请检查连接";
+   const dialog=$("leaving"),retry=$("retry-exit"),note=$("exit-note");
+   if(dialog.open&&retry.disabled)return;
+   if(!dialog.open)dialog.showModal();
+   ++fetchNo;
+   retry.disabled=true;
+   note.textContent="正在退出登录…";
+   try{
+     const resp=await fetch("/logout",{method:"POST",signal:AbortSignal.timeout(10000)});
+     if(resp.ok){location.replace("/");return;}
+   }catch{/* The session cookie can only be cleared by a server response. */}
+   note.textContent="退出未确认，登录可能仍然有效。请检查网络连接后重试。";
+   retry.disabled=false;
+   retry.focus();
    return;
  }
  if(action==="refresh"){refresh();return;}

@@ -12,6 +12,9 @@ button{border:0;cursor:pointer;background:transparent;padding:0;display:inline-f
 button:disabled{opacity:.55}
 :focus-visible{outline:3px solid #399e8a;outline-offset:3px}
 #content:focus{outline:none}
+#leaving{width:min(360px,92%);color:var(--text);border:1px solid var(--line);border-radius:16px;padding:26px;line-height:1.75}
+#leaving::backdrop{background:var(--paper)}
+#retry-exit{margin-top:18px}
 .skip{position:fixed;top:-90px;background:white;z-index:10;padding:15px}
 .skip:focus{top:0}
 small,.muted,footer{font-size:12px;color:var(--soft);font-weight:400}

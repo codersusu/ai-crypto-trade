@@ -69,7 +69,7 @@ python ops/railway.py --apply --region "$RAILWAY_REGION"
 python ops/railway.py --verify
 ```
 
-[部署工具](../ops/railway.py) 连接 `paper-trading` 分支，限定每个服务的监听路径。它会生成数据库、只读角色与看板的独立随机口令。看板密码只在 Railway 的 dashboard 服务变量中查阅。不要在聊天、命令行参数、Git 或日志中写入密码。可在 Railway 更改密码并重新部署 Web 使旧会话失效。若未完成 GitHub 授权，需由仓库所有者在 Railway 中选择该仓库。脚本完成后仍须逐项查验部署状态、容器地区、卷、备份、分支和公网权限，实际费用看 Railway 账单。
+[部署工具](../ops/railway.py) 连接 `paper-trading` 分支，限定每个服务的监听路径。它会生成数据库、只读角色与看板的独立随机口令。看板密码只在 Railway 的 dashboard 服务变量中查阅。不要在聊天、命令行参数、Git 或日志中写入密码。可在 Railway 更改密码并重新部署 Web 使旧会话失效。点退出后看板会遮住账户，需要服务端确认清除登录 Cookie。出现“退出未确认”时，登录仍可能有效，请恢复网络后重试，直到回到登录页。若未完成 GitHub 授权，需由仓库所有者在 Railway 中选择该仓库。脚本完成后仍须逐项查验部署状态、容器地区、卷、备份、分支和公网权限，实际费用看 Railway 账单。
 
 **通知。** 用 Telegram 的官方 @BotFather 新建专用机器人，向机器人发送 /start。在 worker 私密变量注入 TELEGRAM_BOT_TOKEN 与 TELEGRAM_CHAT_ID，确认收到带运行编号的通道测试。通知写入事务发件箱，按唯一事件入队，失败退避重试，恢复时另发一次。Bot API 回执不能证明手机已读，发送成功后遇到网络超时也可能重复送达，可按消息编号辨别。队列遇到限流会一同等待，防止恢复通知抢先送达。配置晚于告警时最多补发两日内的消息。运行记录单列已过期通知数。可另设 HEALTHCHECKS_URL 指向独立 Healthchecks 心跳端点，约每分钟在有效业务进度下上报。建议五分钟未上报即从外部告警。整套 Railway 项目失联时内部 Worker 无法自行通知。
 
@@ -77,7 +77,7 @@ python ops/railway.py --verify
 
 ## 复核与验收
 
-Python 3.12，应用依赖在 requirements.txt。测试数据库必须是隔离测试集群，测试会创建 schema 和集群级只读角色。单元测试不需要网络。集成测试通过 TEST_DATABASE_URL 启用。验收时还用本地 PostgreSQL 17 演练双进程选主、逻辑备份与异库恢复，用浏览器核对登录、退出、图表与手机宽度。测试交易与真实前瞻账本隔离。部署控制器的测试使用仿真接口，覆盖重复执行、分支不符、卷和备份缺失、越权与误开公网，不能代替 Railway 的实际部署验证。
+Python 3.12，应用依赖在 requirements.txt。测试数据库必须是隔离测试集群，测试会创建 schema 和集群级只读角色。单元测试不需要网络。集成测试通过 TEST_DATABASE_URL 启用。验收时还用本地 PostgreSQL 17 演练双进程选主、逻辑备份与异库恢复，用浏览器核对登录、退出、图表与手机宽度。本地 HTTPS 代理还验证了生产模式的 Cookie、行情断线重连、会话失效、断网或 503 后重试退出。测试交易与真实前瞻账本隔离。部署控制器的测试使用仿真接口，覆盖重复执行、分支不符、卷和备份缺失、越权与误开公网，不能代替 Railway 的实际部署验证。
 
 ```bash
 python -m pip install --require-hashes -r paper/requirements.txt
