@@ -140,13 +140,18 @@ def monthly(b):
     save(pd.DataFrame(summary), OUT / "monthly_summary.csv")
 
 
-def daily_path(b, ids, h, case, data, lag):
+def daily_path(b, ids, h, case, data, lag, *, core=None):
     # Both sizing and pre-order capacity use completed bars. No re-ranking.
     history = []
     extra = []
     before = START_CASH
     hidx = HOURS.index(h) + 1
+    original = b
     for oid in ids:
+        # A combined rule uses the same cash account for the two disjoint
+        # sets of days. Never resize each component from a separate balance.
+        if core is not None:
+            b = core if core.index[oid] >= 0 else original
         i = b.index[oid]
         step = b.inputs[i, 2]
         ref = b.inputs[i, 1]
