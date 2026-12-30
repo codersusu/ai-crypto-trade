@@ -1,0 +1,9 @@
+date,source,empty,rows,kind,asset,period,url,sha256,bytes,gaps,biggest_gap_ms,revived,disappeared,ohlc_changed
+2024-10-28,klines_day,89,1440,m1,ETH,2024-10-28,https://data.binance.vision/data/futures/um/daily/klines/ETHUSDT/1m/ETHUSDT-1m-2024-10-28.zip,e757ab835fb3830fe37cf59c2904d742ec13118ed331e920b652dcb1e4201036,60622,,,,,
+2024-10-28,trades,15,3861069,,,,https://data.binance.vision/data/futures/um/daily/trades/ETHUSDT/ETHUSDT-trades-2024-10-28.zip,35eb2d6e76c6861a136e1644ccbb3e958359987c701d91de3f41ce15bb43ab51,35415436,318,870846,74,0,76
+2024-10-28,aggTrades,15,1242283,,,,https://data.binance.vision/data/futures/um/daily/aggTrades/ETHUSDT/ETHUSDT-aggTrades-2024-10-28.zip,9f95f244817952a0f97358f6d62876ad07567a37e73f78d8e8c4341aec8485ce,16579355,0,870846,74,0,155
+2024-10-28,klines_api,15,1440,,,,https://fapi.binance.com/fapi/v1/klines?symbol=ETHUSDT&interval=1m&startTime=1730073600000&endTime=1730159999999&limit=1500,b258bc5f8b297fcbc22b60844e8ab7c492dbfd597f6eb1e876483e1a5111a6cd,188699,,,74,0,75
+2025-01-14,klines_day,3,1440,m1,ETH,2025-01-14,https://data.binance.vision/data/futures/um/daily/klines/ETHUSDT/1m/ETHUSDT-1m-2025-01-14.zip,20cf231580779dac99c2e4d0041cc1b2496e9e8d8c8360cd4428508bb274a7ab,64279,,,,,
+2025-01-14,trades,0,4303464,,,,https://data.binance.vision/data/futures/um/daily/trades/ETHUSDT/ETHUSDT-trades-2025-01-14.zip,79963363314e531f55d7bb190b756cc4b970d88b882683cfb8962f9a606f01de,40038561,395,4965,3,0,7
+2025-01-14,aggTrades,0,1480792,,,,https://data.binance.vision/data/futures/um/daily/aggTrades/ETHUSDT/ETHUSDT-aggTrades-2025-01-14.zip,c2b7cccc000c9bc4da1bb26ddcb3b35235deea838042b4447506f9a65f6b4de7,19764731,0,4965,3,0,93
+2025-01-14,klines_api,0,1440,,,,https://fapi.binance.com/fapi/v1/klines?symbol=ETHUSDT&interval=1m&startTime=1736812800000&endTime=1736899199999&limit=1500,565fb3988da987495bfca4000b5e80cfa87063a297533d65482e3c4984abd180,189684,,,3,0,7
