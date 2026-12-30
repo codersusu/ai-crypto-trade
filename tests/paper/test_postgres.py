@@ -147,7 +147,20 @@ def test_complete_days_restore_and_delayed_funding(runner):
     assert e.state["next"] == d + 8 * HOUR and e.db.verify(e.state) == n
     e.api.missing = False
     assert tick(e, 8, 150)
-    assert e.db.verify(e.state) > n
+    posted = e.db.journal_size()
+    assert posted == e.db.verify(e.state) > n
+    worker.heartbeat(
+        e.db,
+        e,
+        asyncio.run(e.api.prices(e.api.rules)),
+        "running",
+        e.api.now(),
+        len(e.api.rules),
+        posted,
+        0,
+    )
+    status = e.db.view("status")
+    assert status["posted"] == posted and status["journal"] == n
     assert not tick(e, 8, 200)
     ref = seed()["alpha"]
     asyncio.run(cohort(e.db, e.api, e.api.rules, d, ref))

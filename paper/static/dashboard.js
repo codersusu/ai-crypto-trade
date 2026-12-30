@@ -201,7 +201,7 @@ function overview(){
    ${kv("C / E / F 池规模",["C","E","F"].map(k=>sig.pools[k]).join(" / "))}
    ${kv("C 多空强度 · 前期中位数",`${pct(sig.strength,3)} · ${pct(sig.prior,3)}`)}
    ${kv("C+ 与 CF 加仓开关",badge(cs(sig),sig.strong?"soft":""))}</div>`:empty("等待有效信号"),jump("alpha","看预测力"))}
- ${panel("运行摘要",`<div class="rows">${kv("账本重建",`${s.journal} 条事件`)}${kv("最近核对",time(s.checked))}
+ ${panel("运行摘要",`<div class="rows">${kv("累计流水",s.posted==null?"—":`${fmt(s.posted,0)} 笔`)}${kv("上次全量核对",`${fmt(s.journal,0)} 笔`)}
  ${kv("Telegram",deliveryStatus())}
  ${kv("未恢复告警",data.alerts.filter(x=>!x.closed).length+" 项")}</div>`,jump("logs","查看记录"))}</div>`;
 }
@@ -396,7 +396,8 @@ function logs(){
  return `<div class="split">${panel("数据与进程",`<div class="rows">
  ${kv("模拟进程","<span data-phase></span>")}${kv("最近心跳",time(data.health.heartbeat))}
  ${kv("公开标记价",time(s.observed))}${kv("秒级流覆盖",s.stream?s.stream.recent+" / "+s.stream.expected+(s.stream.recent<s.stream.expected?" · REST 补充":""):"—")}${kv("最近完整日线",time(s.complete,"date"))}
- ${kv("已处理整点",time(s.last))}${kv("账本重建",`${s.journal} 条事件`)}
+ ${kv("已处理整点",time(s.last))}${kv("累计流水",s.posted==null?"—":`${fmt(s.posted,0)} 笔`)}
+ ${kv("上次全量核对",`${fmt(s.journal,0)} 笔`)}
  ${kv("全量对账时间",time(s.checked))}${kv("费率二次核对",time(s.rate_checked))}
  ${kv("迟到结算",`${s.late_rates??0} 笔`)}${kv("试运行起点",time(s.start))}</div>`)}
  ${panel("通知与保护",`<div class="rows">${kv("Telegram",deliveryStatus())}

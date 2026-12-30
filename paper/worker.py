@@ -48,7 +48,7 @@ async def health(reader, writer):
         writer.close()
 
 
-def heartbeat(db, engine, marks, mode, now, counts, audit, pinged, stream=None):
+def heartbeat(db, engine, marks, mode, now, counts, posted, pinged, stream=None):
     s = engine.state
     z = engine.market
     valid = set(marks) >= (held(s) | requested(s) | {"BTCUSDT"})
@@ -75,7 +75,8 @@ def heartbeat(db, engine, marks, mode, now, counts, audit, pinged, stream=None):
         complete=z["asof"],
         eligible=z["recent"][-1]["eligible"],
         count=counts,
-        journal=audit,
+        journal=s["checked"],
+        posted=posted,
         checked=s["last_check"],
         rate_checked=s.get("rate_checked"),
         late_rates=s.get("late_rates", 0),
@@ -111,9 +112,9 @@ class Runner:
         try:
             s, market = db.setup(initial(start), start, password)
             frozen = seed()
-            self.audit = db.verify(s)
+            self.posted = db.verify(s)
             s["last_check"] = start
-            s["checked"] = self.audit
+            s["checked"] = self.posted
             with db.atomic():
                 db.save(s)
         except psycopg.Error:
@@ -185,7 +186,7 @@ class Runner:
                 self.mode,
                 now,
                 self.count,
-                self.engine.state["checked"] or self.audit,
+                self.posted,
                 self.pinged,
                 status,
             )
@@ -256,6 +257,7 @@ class Runner:
                         self.rules = rules
                         self.synced = time.time()
                     if await self.engine.step(rules, self.prices):
+                        self.posted = self.db.journal_size()
                         LOG.info("UTC hour %d committed", self.engine.state["last_ts"])
                 self.mode = "ready" if self.api.now() < s["start"] else "running"
                 self.issue("engine", False, "行情、结算与账本核验")

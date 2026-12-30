@@ -169,6 +169,12 @@ class Store:
             (self.run, name, event["ts"], event["kind"], event["symbol"], Jsonb(event)),
         )
 
+    def journal_size(self):
+        # Runs share an identity sequence. A sequence value is not a row count.
+        return self.conn.execute(
+            "SELECT count(*) FROM sim.journal WHERE run=%s", (self.run,)
+        ).fetchone()[0]
+
     def verify(self, state):
         """Detect changed events, missing rows, stale checkpoints and accidental replays."""
         ledgers = {name: book() for name in BOOKS}
