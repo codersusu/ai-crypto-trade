@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta name="referrer" content="no-referrer" />
+    <title>总览 · NY8 日内模拟</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%23087768'/%3E%3Cpath d='M9 29V17l7 6v6zm11 0-3-3v-9l7 6v6zm8 0-3-3V15l-4 3v-6l11-6v23z' fill='white'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="mast">
+      <div class="wrap bar">
+        <a class="brand" href="#overview" aria-label="NY8 总览">
+          <svg width="37" height="37" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="38" height="38" rx="11" fill="#087768" />
+            <path d="M9 29V17l7 6v6zm11 0-3-3v-9l7 6v6zm8 0-3-3V15l-4 3v-6l11-6v23z" fill="#fff" /></svg
+          ><b>NY8</b><span>日内模拟</span>
+        </a>
+        <nav id="nav" aria-label="看板页面"></nav>
+        <div class="live" id="live" aria-live="polite">正在连接</div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="row heading">
+        <div>
+          <h1 id="title">账户总览</h1>
+          <p id="subtitle"></p>
+        </div>
+        <div class="row controls" id="controls"></div>
+      </div>
+      <div id="notice" role="status"></div>
+      <div id="content"><section class="panel empty">正在读取模拟账本…</section></div>
+      <noscript>需要开启 JavaScript 才能读取账本。</noscript>
+    </main>
+    <footer class="wrap row">
+      <span>NY8 · 仅供模拟研究　|　交易日按纽约时间，金额单位 USDT</span>
+      <div class="row">
+        <a href="/api/report" target="_blank" rel="noopener">报告 JSON</a><a href="/legacy">旧版看板</a>
+      </div>
+    </footer>
+  </body>
+</html>

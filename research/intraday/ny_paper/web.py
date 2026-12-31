@@ -6,6 +6,7 @@ import argparse
 import base64
 import hmac
 import os
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -19,6 +20,25 @@ from starlette.routing import Route
 
 from foundation import Store, ROOT, encode, require, stamp
 from report import build
+
+# Expose only the assets needed by the dashboard. Never serve the application
+# directory, report snapshots, tests or ledger via a general-purpose file mount.
+ASSETS = {
+    "/": ("index.html", "text/html"),
+    "/app.js": ("app.js", "text/javascript"),
+    "/stats.js": ("stats.js", "text/javascript"),
+    "/style.css": ("style.css", "text/css"),
+}
+
+
+def policy(preview, nonce=None):
+    scripts = f"'nonce-{nonce}'" if nonce else "'self'"
+    return (
+        "default-src 'none'; base-uri 'none'; form-action 'none'; "
+        f"script-src {scripts}; style-src 'self' 'unsafe-inline'; "
+        "connect-src 'self'; img-src 'self' data:; font-src 'self';"
+        + ("" if preview else " frame-ancestors 'none';")
+    )
 
 
 def summary(data):
@@ -50,7 +70,7 @@ def summary(data):
     )
 
 
-def page(data):
+def page(data, nonce):
     source = (ROOT / "viewer.html").read_text()
     content = encode(data).decode().replace("<", r"\u003c")
     source = source.replace("/*SNAPSHOT*/", content)
@@ -59,7 +79,14 @@ def page(data):
     )
     source = source.replace("公开行情驱动的离线快照。", "公开行情驱动的只读页面。")
     source = source.replace("快照生成于 ", "数据更新于 ")
-    return source.replace("</html>", (ROOT / "refresh.html").read_text() + "\n</html>")
+    source = source.replace(
+        "</html>", (ROOT / "refresh.html").read_text() + "\n</html>"
+    )
+    # The offline template embeds its scripts. Only authorize the two original
+    # scripts in the authenticated legacy response. Leave the template intact.
+    return source.replace(
+        "script-src 'unsafe-inline'", f"script-src 'nonce-{nonce}'"
+    ).replace("<script>", f'<script nonce="{nonce}">')
 
 
 class Cache:
@@ -126,14 +153,24 @@ def create_app(state, *, password=None, preview_host=None):
                 }
             )
         try:
+            path = request.url.path
+            if path in ASSETS:
+                name, mime = ASSETS[path]
+                content = await run_in_threadpool(
+                    (ROOT / "dashboard" / name).read_bytes
+                )
+                headers["Content-Security-Policy"] = policy(preview_host)
+                return Response(content, media_type=mime, headers=headers)
             data = await run_in_threadpool(cache.load)
-            if request.url.path == "/api/status":
+            if path == "/api/status":
                 return JSONResponse(summary(data), headers=headers)
-            if request.url.path == "/api/report":
+            if path == "/api/report":
                 return Response(
                     encode(data), media_type="application/json", headers=headers
                 )
-            return HTMLResponse(page(data), headers=headers)
+            nonce = secrets.token_urlsafe(24)
+            headers["Content-Security-Policy"] = policy(preview_host, nonce)
+            return HTMLResponse(page(data, nonce), headers=headers)
         except Exception as ex:
             print("Read-only snapshot unavailable", type(ex).__name__, flush=True)
             return JSONResponse(
@@ -146,9 +183,10 @@ def create_app(state, *, password=None, preview_host=None):
         routes=[Route("/healthz", live, methods=["GET"])]
         + [
             Route(path, read, methods=["GET"])
-            for path in ("/", "/api/status", "/api/report")
+            for path in (*ASSETS, "/legacy", "/api/status", "/api/report")
         ]
     )
+    app.router.redirect_slashes = False
     if preview_host:
         app.add_middleware(
             TrustedHostMiddleware,

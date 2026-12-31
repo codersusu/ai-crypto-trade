@@ -2,7 +2,9 @@
 
 import asyncio
 import base64
+import json
 import os
+import re
 import secrets
 import unittest
 from pathlib import Path
@@ -77,18 +79,80 @@ class WebAccess(unittest.TestCase):
             with self.assertRaises(Invalid):
                 create_app(self.state, preview_host="example--preview.chatgpt.site")
 
-    def test_private_status_and_html(self):
-        for path in ("/", "/api/status", "/api/report"):
+    def test_private_routes_share_one_basic_challenge(self):
+        for path in (
+            "/",
+            "/style.css",
+            "/stats.js",
+            "/app.js",
+            "/legacy",
+            "/api/status",
+            "/api/report",
+        ):
             for wrong in (None, "ny8:wrong", "notny8:" + self.read):
                 code, headers, data = request(self.app, path, wrong)
                 self.assertEqual(code, 401)
                 self.assertIn(b"www-authenticate", headers)
                 self.assertNotIn(b"BOOK", data)
+
+    def test_dashboard_does_not_embed_or_load_the_ledger(self):
+        files = {
+            "/": ("index.html", b"text/html"),
+            "/style.css": ("style.css", b"text/css"),
+            "/app.js": ("app.js", b"text/javascript"),
+            "/stats.js": ("stats.js", b"text/javascript"),
+        }
+        with (
+            TemporaryDirectory() as tmp,
+            patch("web.ROOT", Path(tmp)),
+            patch("web.build") as build,
+        ):
+            assets = Path(tmp) / "dashboard"
+            assets.mkdir()
+            for path, (name, mime) in files.items():
+                fixture = ("fixture " + name).encode()
+                (assets / name).write_bytes(fixture)
+                code, headers, data = request(self.app, path, "ny8:" + self.read)
+                self.assertEqual(code, 200)
+                self.assertEqual(data, fixture)
+                self.assertTrue(headers[b"content-type"].startswith(mime))
+                self.assertIn(b"no-store", headers[b"cache-control"])
+                self.assertEqual(headers[b"x-content-type-options"], b"nosniff")
+                policy = headers[b"content-security-policy"]
+                self.assertIn(b"script-src 'self';", policy)
+                self.assertIn(b"style-src 'self' 'unsafe-inline';", policy)
+                self.assertIn(b"connect-src 'self';", policy)
+                self.assertIn(b"frame-ancestors 'none';", policy)
+            build.assert_not_called()
+
+    def test_production_dashboard_assets(self):
+        for path, marker in (
+            ("/", b'src="/app.js"'),
+            ("/app.js", b"/api/report"),
+            ("/stats.js", b"export function summarize"),
+            ("/style.css", b".metrics"),
+        ):
+            status, _, body = request(self.app, path, "ny8:" + self.read)
+            self.assertEqual(status, 200)
+            self.assertIn(marker, body)
+            self.assertNotIn(self.read.encode(), body)
+
+    def test_json_and_legacy_report(self):
+        for path in ("/api/status", "/api/report", "/legacy"):
             code, headers, data = request(self.app, path, "ny8:" + self.read)
             self.assertEqual(code, 200)
             self.assertIn(b"no-store", headers[b"cache-control"])
             self.assertNotIn(self.read.encode(), data)
             self.assertIn(b"BOOK", data)
+            if path != "/legacy":
+                report = json.loads(data)
+                self.assertIn("days" if path == "/api/report" else "paper_only", report)
+                continue
+            policy = headers[b"content-security-policy"]
+            nonce = re.search(rb"script-src 'nonce-([^']+)'", policy)[1]
+            self.assertEqual(data.count(b'<script nonce="' + nonce + b'">'), 2)
+            self.assertNotIn(b"script-src 'unsafe-inline'", data)
+            self.assertNotIn(nonce, request(self.app, path, "ny8:" + self.read)[2])
 
     def test_no_trading_or_download_of_private_files(self):
         for path in (
@@ -98,10 +162,17 @@ class WebAccess(unittest.TestCase):
             "/.env",
             "/status.json.gz",
             "/api/config",
+            "/dashboard/index.html",
+            "/dashboard/../web.py",
+            "/index.html",
+            "/style.css/",
+            "/app.js.map",
+            "/test_web.py",
         ):
-            self.assertEqual(request(self.app, path)[0], 404)
+            self.assertEqual(request(self.app, path, "ny8:" + self.read)[0], 404)
         for method in ("POST", "PATCH", "DELETE", "PUT"):
-            self.assertEqual(request(self.app, "/api/status", method=method)[0], 405)
+            for path in ("/", "/app.js", "/api/status", "/legacy"):
+                self.assertEqual(request(self.app, path, method=method)[0], 405)
         self.assertEqual(request(self.app, "/healthz")[2], b'{"ok":true}')
 
     def test_preview_hosts(self):
@@ -109,7 +180,7 @@ class WebAccess(unittest.TestCase):
         with patch.dict(os.environ, RAILWAY_PROJECT_ID=""):
             a = create_app(self.state, preview_host=name)
         self.assertEqual(request(a, host="example.org")[0], 400)
-        self.assertEqual(request(a, host=name)[0], 200)
+        self.assertEqual(request(a, "/legacy", host=name)[0], 200)
 
 
 if __name__ == "__main__":
