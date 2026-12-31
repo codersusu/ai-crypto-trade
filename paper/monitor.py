@@ -60,7 +60,9 @@ async def sample_depth(db, api, s):
         data = {}
         for name, rows in intents.items():
             data[name] = [
-                walk(o, quotes[o["symbol"]]) for o in rows if not o["reason"] and quotes.get(o["symbol"])
+                walk(o, quotes[o["symbol"]])
+                for o in rows
+                if not o["reason"] and quotes.get(o["symbol"])
             ]
         with db.atomic():
             db.add("depth", t, data, str(j), api.now())
@@ -117,7 +119,7 @@ def shortfall(order, fill, bar):
             for why, qty in x["missed"].items():
                 step(why, left - qty * px)
         if abs(left - abs(fill["qty"]) * px) > max(1e-7, 1e-10 * left):
-            raise Incomplete("Inconsistent F child attribution")
+            raise Incomplete("Inconsistent depth child attribution")
         return result
     if fill["reason"] == "no_price":
         step("no_price", 0)
@@ -143,7 +145,9 @@ def execution(db, day):
         actual = [(t, o) for t, _, a in fills for o in a.get(name, [])]
         seen = [(t, o) for t, _, a in depth for o in a.get(name, [])]
         prices = {
-            (t, o["symbol"]): o.get("vwap", o["price"]) for t, o in actual if o.get("vwap", o["price"])
+            (t, o["symbol"]): o.get("vwap", o["price"])
+            for t, o in actual
+            if o.get("vwap", o["price"])
         }
         slippage = sorted(o["slip"] for t, o in seen if o["slip"] is not None)
         vs = [
@@ -169,7 +173,9 @@ def execution(db, day):
             submitted=len(requests),
             filled=sum(1 for t, o in actual if o["qty"]),
             skipped=sum(1 for t, o in actual if not o["qty"]),
-            partial=sum(1 for t, o in actual if o["qty"] and abs(o["qty"] - o["committed"]) > 1e-10),
+            partial=sum(
+                1 for t, o in actual if o["qty"] and abs(o["qty"] - o["committed"]) > 1e-10
+            ),
             desired=desired,
             notional=filled,
             quote=quoted,
@@ -181,7 +187,7 @@ def execution(db, day):
             p95=slippage[ceil(0.95 * len(slippage)) - 1] if slippage else None,
             vs=median(vs) if vs else None,
         )
-        if name == F and any(o.get("model") == MODEL for _, o in planned):
+        if any(o.get("model") == MODEL for _, o in planned):
             children = [x for _, o in actual for x in o.get("children", [])]
             slip = fsum(x.get("slip_cash", 0.0) for x in children)
             base = fsum(x.get("mid", 0.0) * x["qty"] for x in children)
@@ -210,7 +216,9 @@ async def cohort(db, api, rules, day, reference):
             keys.update(*prior["groups"].values())
     alive = active(rules, day + 2 * HOUR)
     # A missing/delisted name stays in the denominator. It is not replaced.
-    keys = {k for k in keys if k in alive and info["listings"].get(k, alive[k]["id"]) == alive[k]["id"]}
+    keys = {
+        k for k in keys if k in alive and info["listings"].get(k, alive[k]["id"]) == alive[k]["id"]
+    }
 
     async def price(k):
         a = (await api.bars(k, day + 2 * HOUR, 1))[0]
@@ -305,7 +313,8 @@ def risk_checks(db, cards, now):
         db.issue("squeeze-" + name, r[worst] <= 0, detail, now, "orange")
         db.issue(
             "weight-" + name,
-            max((abs(i["value"]) for i in z["pos"].values()), default=0.0) > 0.20 * max(0.0, z["nav"]),
+            max((abs(i["value"]) for i in z["pos"].values()), default=0.0)
+            > 0.20 * max(0.0, z["nav"]),
             f"{label} · 单币敞口超过净值 20%",
             now,
             "orange",
@@ -328,8 +337,12 @@ def report(db, day, state, now):
     carry = carrying_costs(closed, day, intact)
     y = rows[-1][2] if rows and rows[-1][0] == day - DAY else {}
     exe = execution(db, day)
-    if state["work"].get("day") == day and state["work"].get("f_model") == MODEL:
-        exe[F].setdefault("model", MODEL)
+    if state["work"].get("day") == day:
+        if state["work"].get("depth_model") == MODEL:
+            for summary in exe.values():
+                summary.setdefault("model", MODEL)
+        elif state["work"].get("f_model") == MODEL:
+            exe[F].setdefault("model", MODEL)
     observed = diagnostics(db, day)
     for key in BOOKS:
         exe[key]["probe"] = observed[key]
@@ -369,7 +382,12 @@ def report(db, day, state, now):
         text.append(line)
     text.append(alpha_line())
     with db.atomic():
-        db.add("report", day, dict(execution=exe, carry=carry, complete=ok, summary=text), now=now)
+        db.add(
+            "report",
+            day,
+            dict(execution=exe, carry=carry, complete=ok, summary=text),
+            now=now,
+        )
         if day - state["start"] >= 30 * DAY:
             ready = all(x["ready"] for x in carry.values())
             db.issue(
@@ -386,7 +404,13 @@ def report(db, day, state, now):
                 ):
                     affected = [BOOKS[name][0] for name, v in carry.items() if v[kind]]
                     label = " · " + " / ".join(affected) if affected else ""
-                    db.issue("carry-" + kind, bool(affected), "30 日" + msg + label, now, "orange")
+                    db.issue(
+                        "carry-" + kind,
+                        bool(affected),
+                        "30 日" + msg + label,
+                        now,
+                        "orange",
+                    )
         db.notify(f"daily-{day}", "\n".join(text), now)
         poor = [
             BOOKS[name][0]
@@ -451,7 +475,11 @@ def exit_estimates(state, bars):
                 by_symbol[k] = {"windows": None, "status": "missing"}
                 continue
             step = rule["step"]
-            qty = min(0.0002 * w["adv"].get(k, 0.0) / price, rule["max"], 0.0001 * sample["size"])
+            qty = min(
+                0.0002 * w["adv"].get(k, 0.0) / price,
+                rule["max"],
+                0.0001 * sample["size"],
+            )
             permitted = floor(qty / step + 1e-8) * step
             windows = max(1, ceil(abs(u) / permitted - 1e-8)) if permitted else None
             by_symbol[k] = {
@@ -478,7 +506,12 @@ async def liquidity(db, api, s, day):
                 "exit-" + name,
                 bool(slow),
                 f"{BOOKS[name][0]} · "
-                + ("旧容量压力测试，" if name == F and s["work"].get("f_model") == MODEL else "")
+                + (
+                    "旧容量压力测试，"
+                    if s["work"].get("depth_model") == MODEL
+                    or (name == F and s["work"].get("f_model") == MODEL)
+                    else ""
+                )
                 + "预计减仓超过三个窗口或容量无法确认",
                 api.now(),
                 "orange",

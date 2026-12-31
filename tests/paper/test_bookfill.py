@@ -1,11 +1,19 @@
-"""Financial and timing invariants for the F-only execution boundary."""
+"""Financial and timing invariants for the primary execution boundary."""
 
 from copy import deepcopy
 
 import pytest
 
 from paper import BOOKS, DAY, HOUR, bookfill
-from paper.bookfill import DEPTH_AT, MODEL, START, F, allocation, replay_window
+from paper.bookfill import (
+    DEPTH_AT,
+    MODEL,
+    START,
+    F,
+    allocation,
+    replay_all,
+    replay_window,
+)
 from paper.engine import commit_window, finalize, initial, ledger_day, schedule
 from paper.ledger import book, replay, trade
 from paper.monitor import shortfall
@@ -84,31 +92,44 @@ def test_cutover_short_caps_leave_longs_and_cf_and_signal_alone():
     assert min(new["targets"][F].values()) >= -0.07
     assert sum(min(0, x) for x in new["targets"][F].values()) == pytest.approx(-0.25)
     old = plans({K: -0.14}, START - DAY)
-    assert old["pending"][F][0]["delta"] == -14 and not old["pending"][F][0].get("model")
+    assert old["pending"][F][0]["delta"] == -14
+    assert all(not old["pending"][name][0].get("model") for name in BOOKS)
+    assert replay_all(None, old, T) == {}
     assert replay_window(None, old, T) == {}
     s = plans({K: -0.14})
     assert s["pending"][F][0]["delta"] == -7 and s["pending"][F][0]["model"] == MODEL
     assert s["pending"]["CF_guard"][0]["delta"] == -14
+    assert all(s["pending"][name][0]["model"] == MODEL for name in BOOKS)
+    filled = replay_all(Observations(), s, T)
+    for name in BOOKS:
+        q = sum(r["qty"] for r in filled[name][K])
+        if name == F:
+            assert 0 < q <= 7
+        else:
+            assert q == pytest.approx(14)
 
 
 def test_independent_prices_fees_restoration_and_no_hourly_cap():
     s = plans({K: 0.1})
     obs = Observations()
     empty = deepcopy(s)
-    parts = replay_window(obs, s, T)
+    parts = replay_all(obs, s, T)
     assert s == empty
     prices = {K: dict(low=9.95, high=10.05, close=10)}
     events, fills, _ = finalize(s, T, {K: dict(size=12000, price=11)}, prices, parts)
     f = fills[F][0]
     assert (f["qty"], f["price"], f["fee"]) == pytest.approx((10, 10.01, 100.1 * 0.0005))
     assert f["vwap"] == 11
-    assert all(fills[n][0]["qty"] == pytest.approx(1.2) for n in BOOKS if n != F)
+    assert all(fills[n][0] == f for n in BOOKS)
+    assert len({id(fills[n][0]["children"]) for n in BOOKS}) == len(BOOKS)
     r = book()
     for name, e in events:
         if name == F:
             replay(r, e)
     assert r == s["books"][F]
-    z = ledger_day(s, {K: 10})[F]
+    daily = ledger_day(s, {K: 10})
+    assert all(daily[n] == daily[F] for n in BOOKS)
+    z = daily[F]
     assert z["slippage"] == pytest.approx(0.10)
     assert z["nav"] == pytest.approx(1000 - 0.10 - f["fee"])
     assert "slippage" not in ledger_day(s, {K: 10})[F]
@@ -122,7 +143,7 @@ def test_slot_loss_stale_and_limited_depth_reconcile_without_fallback():
     db.data["probe_inputs", 1][K]["active"]["exchange"] -= 4000
     db.data["probe_inputs", 2][K]["active"]["asks"] = [[10.005, 1.05], [10.025, 20]]
     db.data["probe_inputs", 3][K]["active"]["asks"] = [[10.002, 0.3]]
-    parts = replay_window(db, s, T)
+    parts = replay_all(db, s, T)
     _, rows, _ = finalize(
         s, T, {K: dict(size=1e12, price=10)}, {K: dict(low=9, high=11, close=10)}, parts
     )
@@ -163,7 +184,7 @@ def test_no_new_short_against_drifted_residual_and_exits_still_allowed():
     s = plans({K: -0.06})
     b = s["books"][F]
     trade(b, "B", -8, 10, 0, 0.1, 9, T - HOUR, "add")
-    s["work"]["f_cash"] = b["cash"]
+    s["work"]["depth_cash"][F] = b["cash"]
     parts = replay_window(db, s, T)
     assert sum(r["missed"]["short_limit"] for r in parts[K]) == 6
     o = dict(s["pending"][F][0], symbol="B", side="cut", before=-8, delta=8, diff=8)
@@ -181,7 +202,7 @@ def test_same_instant_does_not_recycle_unseen_fill_or_later_funding():
     old = ["J", "M", "N", "P"]
     for k in old:
         trade(b, k, -5.9, 10, 0, 0.1, 9, T - HOUR, "add")
-    s["work"]["f_cash"] = b["cash"]
+    s["work"]["depth_cash"][F] = b["cash"]
     db = Observations([K, "B", *old])
     filled = replay_window(db, s, T)
     s["pending"][F].reverse()
@@ -209,7 +230,7 @@ def test_distinguish_collateral_from_short_cap():
     s = plans({K: -0.03})
     b = s["books"][F]
     trade(b, "L", 99.7, 10, 0, 0.1, 9, T - HOUR, "add")
-    s["work"]["f_cash"] = b["cash"]
+    s["work"]["depth_cash"][F] = b["cash"]
     db = Observations([K, "L"])
     events = replay_window(db, s, T)[K]
     assert all("collateral" in x["missed"] and "short_limit" not in x["missed"] for x in events)
@@ -241,3 +262,66 @@ def test_step_change_leaves_odd_lot_and_does_not_block_settlement():
     rest = dict(o, delta=-0.6, diff=-0.6, before=b["qty"][K])
     bookfill.tag_order(rest)
     assert rest["reason"] == "lot" and rest["delta"] == 0 and not bookfill.split(rest)
+
+
+def test_read_once_shared_depth_separate_gross_caps_and_missing_marks():
+    s = plans({K: 0.1})
+    high, c, e = "E_long150", "C_base", "E_base"
+    for name, old, qty in [(high, "L", 105), (c, "L", 105), (e, "M", 1)]:
+        b = s["books"][name]
+        trade(b, old, qty, 10, 0, 0.1, 9, T - HOUR, "add")
+        s["work"]["depth_cash"][name] = b["cash"]
+        b["cash"] += 500  # Delayed funding must not finance fills.
+    obs = Observations([K, "L"])  # Only E lacks a mark for its inventory.
+    reads = []
+    recent = obs.recent
+
+    def track(kind, start, end):
+        reads.append(kind)
+        return recent(kind, start, end)
+
+    obs.recent = track
+    results = replay_all(obs, s, T)
+    assert reads == ["probe_inputs", "f_marks"]
+    assert sum(x["qty"] for x in results[high][K]) == 10
+    assert all(x["missed"] == {"collateral": x["size"]} for x in results[c][K])
+    assert all(x["missed"] == {"book_gap": x["size"]} for x in results[e][K])
+    assert results[F][K] == results[high][K]
+    s["pending"] = dict(reversed(s["pending"].items()))
+    assert results == replay_all(obs, s, T)
+
+
+def test_partial_depth_is_not_consumed_across_accounts():
+    s = plans({K: 0.1})
+    obs = Observations()
+    for j in range(4):
+        obs.data["probe_inputs", j][K]["active"]["asks"] = [[10.002, 0.8]]
+    rows = replay_all(obs, s, T)
+    for name in BOOKS:
+        assert sum(x["qty"] for x in rows[name][K]) == pytest.approx(3.2)
+        assert all(x["missed"] == {"book_depth": 1.7} for x in rows[name][K])
+
+
+def test_f_only_commit_uses_old_frozen_cash_when_present():
+    s = plans({K: 0.1})
+    old = s["work"]
+    old["f_cash"] = old.pop("depth_cash")[F]
+    for name in BOOKS:
+        if name != F:
+            s["pending"][name][0].pop("model")
+    parts = replay_all(Observations(), s, T)
+    assert set(parts) == {F}
+    assert sum(row["qty"] for row in parts[F][K]) == 10
+
+
+def test_six_short_targets_are_not_capped_at_f_total_for_other_books():
+    weights = {str(i): -0.05 for i in range(6)}
+    s = plans(weights)
+    obs = Observations(weights)
+    rows = replay_all(obs, s, T)
+    for name in BOOKS:
+        amount = sum(x["qty"] * 10 for by_symbol in rows[name].values() for x in by_symbol)
+        if name == F:
+            assert 240 <= amount <= 250
+        else:
+            assert amount == pytest.approx(300)

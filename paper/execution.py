@@ -1,4 +1,4 @@
-"""Public order-book capture for F settlement and independent execution diagnostics.
+"""Public order-book capture for primary settlement and independent execution diagnostics.
 
 For short, predefined observation windows, align the public incremental depth
 stream with a REST snapshot. Compare crossing the spread to waiting in the
@@ -16,7 +16,7 @@ from websockets.asyncio.client import connect as socket
 from websockets.exceptions import WebSocketException
 
 from . import BOOKS, HOUR
-from .bookfill import DELAY_MS, DEPTH_AT, FRESH_MS, MODEL, F, split
+from .bookfill import DELAY_MS, DEPTH_AT, FRESH_MS, MODEL, split
 from .ledger import Incomplete
 from .market import hourly, positive
 
@@ -338,10 +338,18 @@ async def probe(db, api, s, mark_reader=None):
         if not keys:
             continue
         capture = Capture(api, keys)
-        if mark_reader and any(
-            o.get("model") == MODEL and o["side"] == "add" for o, _ in orders.get(F, [])
-        ):
-            need = set(s["books"][F]["qty"]) | {o["symbol"] for o in s["pending"][F] if not o["reason"]}
+        # A previous slot may have opened a position not requested in this
+        # slot. Inspect the entire committed window of each active account.
+        adding = {
+            name
+            for name, rows in orders.items()
+            if any(o.get("model") == MODEL and o["side"] == "add" for o, _ in rows)
+        }
+        if mark_reader and adding:
+            need = set()
+            for name in adding:
+                need.update(s["books"][name]["qty"])
+                need.update(o["symbol"] for o in s["pending"][name] if not o["reason"])
             capture.mark_reader = lambda at: mark_reader(need, at)
         src = await capture.observe((t + offset) * 1000)
         data = {

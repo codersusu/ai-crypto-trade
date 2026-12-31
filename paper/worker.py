@@ -9,8 +9,7 @@ import time
 import httpx
 import psycopg
 
-from . import BOOKS, DAY, HOUR, VERSION
-from .bookfill import START as F_DEPTH_FROM
+from . import BOOKS, DAY, HOUR, VERSION, bookfill
 from .db import Store, connect
 from .engine import SETTLE_LAG, Engine, account_cards, held, initial, requested
 from .execution import SOCKET_ERRORS, probe
@@ -54,7 +53,8 @@ def heartbeat(db, engine, marks, mode, now, counts, posted, pinged, stream=None)
     z = engine.market
     valid = set(marks) >= (held(s) | requested(s) | {"BTCUSDT"})
     stamp = min(
-        (marks[k]["ts"] for k in (held(s) | requested(s) | {"BTCUSDT"}) if k in marks), default=0.0
+        (marks[k]["ts"] for k in (held(s) | requested(s) | {"BTCUSDT"}) if k in marks),
+        default=0.0,
     )
     fresh = valid and -5 <= now - stamp <= 30
     delay = max(0, int(now - (s["next"] or now)))
@@ -62,7 +62,9 @@ def heartbeat(db, engine, marks, mode, now, counts, posted, pinged, stream=None)
     status = dict(
         run=db.run,
         version=VERSION,
-        f_depth_from=F_DEPTH_FROM,
+        f_depth_from=bookfill.START,
+        depth_from=bookfill.START,
+        paired_since=s.get("shadow", {}).get("start"),
         created=s["created"],
         start=s["start"],
         next=s["next"],
@@ -124,7 +126,10 @@ class Runner:
         except Exception as exc:
             with db.atomic():
                 db.issue(
-                    "journal", True, "启动核验失败，已禁止启动。请检查预热文件、账本和检查点", start
+                    "journal",
+                    True,
+                    "启动核验失败，已禁止启动。请检查预热文件、账本和检查点",
+                    start,
                 )
             raise Incomplete("Startup verification failed") from exc
         self.engine = Engine(db, api, s, market or frozen["state"])
@@ -294,7 +299,12 @@ class Runner:
             if s["start"] and now >= s["start"] + 3 * HOUR + 600:
                 day = daily(now)
                 if now - day >= 3 * HOUR + 600:
-                    self.issue("report", s["last_ts"] < day + 3 * HOUR, "日报对账进度", "orange")
+                    self.issue(
+                        "report",
+                        s["last_ts"] < day + 3 * HOUR,
+                        "日报对账进度",
+                        "orange",
+                    )
                 report(self.db, day, s, now)
             if self.good and s["start"] and s["last_ts"] >= daily(now) + 3 * HOUR:
                 try:

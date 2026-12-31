@@ -11,7 +11,7 @@ import psycopg
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from . import BOOKS, DAY, VERSION
+from . import BOOKS, DAY, HOUR, VERSION
 from .ledger import Incomplete, book, replay
 
 LOCK_ID = 5842617302
@@ -93,7 +93,9 @@ def role(conn, password):
     name = sql.Identifier(READ_ROLE)
     if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (READ_ROLE,)).fetchone():
         conn.execute(
-            sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT").format(name)
+            sql.SQL("CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT").format(
+                name
+            )
         )
     # Client-side verifier: never send a plaintext role password as SQL text.
     verifier = conn.pgconn.encrypt_password(password.encode(), READ_ROLE.encode(), b"scram-sha-256")
@@ -115,6 +117,56 @@ def pack(data):
     )
 
 
+def _check_books(rebuilt, saved, branch):
+    if not isinstance(saved, dict) or saved.keys() != rebuilt.keys():
+        raise Incomplete(f"{branch} account set mismatch")
+    for name, b in rebuilt.items():
+        for field in (
+            "qty",
+            "cost",
+            "listing",
+            "cash",
+            "realized",
+            "funding",
+            "fees",
+            "terminal",
+            "trades",
+        ):
+            if not isinstance(saved[name], dict) or b[field] != saved[name].get(field):
+                raise Incomplete(f"Reconstruction failed {branch}/{name}/{field}")
+
+
+def _replay_shadow(books, rows, start, end):
+    """Every committed hour has one row, including hours without trades or funding."""
+    expected = start
+    seen = set()
+    for slot, tag, batch in rows:
+        if slot != expected or tag or not isinstance(batch, list):
+            raise Incomplete(f"Shadow checkpoint mismatch at {expected}")
+        # A late funding event in this batch can refer to the prior hour.
+        seen = {key for key in seen if key[0] == slot - HOUR}
+        earliest = max(start, slot - HOUR)
+        for name, event in batch:
+            ts, kind = event["ts"], event["kind"]
+            key = (ts, name, kind, event["symbol"])
+            if (
+                ts < earliest
+                or ts not in (slot - HOUR, slot)
+                or kind in ("cut", "add")
+                and ts != slot - HOUR
+                or kind == "terminal"
+                and ts != slot
+                or key in seen
+            ):
+                raise Incomplete(f"Invalid shadow event at {slot}")
+            earliest = ts
+            seen.add(key)
+            replay(books[name], event)
+        expected += HOUR
+    if expected != end + HOUR:
+        raise Incomplete("Shadow checkpoint incomplete")
+
+
 class Store:
     def __init__(self, conn, run=None):
         self.conn = conn
@@ -123,7 +175,9 @@ class Store:
 
     def elect(self):
         if not self.writer:
-            self.writer = self.conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK_ID,)).fetchone()[0]
+            self.writer = self.conn.execute(
+                "SELECT pg_try_advisory_lock(%s)", (LOCK_ID,)
+            ).fetchone()[0]
         return self.writer
 
     @contextmanager
@@ -177,36 +231,63 @@ class Store:
 
     def verify(self, state):
         """Detect changed events, missing rows, stale checkpoints and accidental replays."""
+        try:
+            return self._verify(state)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise Incomplete("Malformed ledger or checkpoint") from exc
+
+    def _verify(self, state):
         ledgers = {name: book() for name in BOOKS}
+        shadow = state.get("shadow")
+        if shadow is not None:
+            start = shadow["start"]
+            if start % DAY or not state["start"] <= start <= state["last_ts"]:
+                raise Incomplete("Invalid shadow start")
+            baseline = {name: book() for name in BOOKS}
+        elif self.first_slot("shadow_events") is not None:
+            raise Incomplete("Missing shadow checkpoint")
         last = 0
         count = 0
         with self.conn.transaction(), self.conn.cursor(name="restore") as cur:
             cur.execute(
-                "SELECT seq,account,event FROM sim.journal WHERE run=%s ORDER BY seq", (self.run,)
+                "SELECT seq,account,ts,kind,symbol,event FROM sim.journal WHERE run=%s ORDER BY seq",
+                (self.run,),
             )
-            for seq, name, event in cur:
+            for seq, name, ts, kind, symbol, event in cur:
+                if (ts, kind, symbol) != (event["ts"], event["kind"], event["symbol"]):
+                    raise Incomplete("Journal event identity mismatch")
                 replay(ledgers[name], event)
+                # Fork before the first paired hour's retirements and funding.
+                # Never copy a cached opening balance into the verification path.
+                if shadow is not None and ts < start:
+                    replay(baseline[name], event)
                 last = seq
                 count += 1
-        saved = self.conn.execute("SELECT last_seq FROM sim.runs WHERE run=%s", (self.run,)).fetchone()[
-            0
-        ]
+        saved = self.conn.execute(
+            "SELECT last_seq FROM sim.runs WHERE run=%s", (self.run,)
+        ).fetchone()[0]
         if saved != last:
             raise Incomplete("Checkpoint sequence mismatch")
-        for name, b in ledgers.items():
-            for k in (
-                "qty",
-                "cost",
-                "listing",
-                "cash",
-                "realized",
-                "funding",
-                "fees",
-                "terminal",
-                "trades",
-            ):
-                if b[k] != state["books"][name][k]:
-                    raise Incomplete(f"Reconstruction failed {name}/{k}")
+        _check_books(ledgers, state["books"], "primary")
+        if shadow is not None:
+            with self.conn.transaction(), self.conn.cursor(name="restore_shadow") as cur:
+                cur.execute(
+                    """SELECT slot,tag,payload FROM sim.timeline
+                       WHERE run=%s AND kind='shadow_events' ORDER BY slot,tag""",
+                    (self.run,),
+                )
+                end = state["last_ts"]
+                if "halted" in shadow:
+                    stop = shadow["halted"]
+                    if (
+                        not start < stop <= end
+                        or shadow["asof"] != stop - HOUR
+                        or not self.has("shadow_halt", stop)
+                    ):
+                        raise Incomplete("Invalid end of paired comparison")
+                    end = stop - HOUR
+                _replay_shadow(baseline, cur, start, end)
+            _check_books(baseline, shadow["books"], "shadow")
         return count
 
     def add(self, kind, slot, data, tag="", now=None):
@@ -262,7 +343,8 @@ class Store:
     def issue(self, key, active, text, now, level="red"):
         """Edge-triggered, durable alerts. Repeated polls never enqueue duplicates."""
         opened = self.conn.execute(
-            "SELECT opened FROM sim.alerts WHERE run=%s AND code=%s AND closed IS NULL", (self.run, key)
+            "SELECT opened FROM sim.alerts WHERE run=%s AND code=%s AND closed IS NULL",
+            (self.run, key),
         ).fetchone()
         if active and not opened:
             self.conn.execute(

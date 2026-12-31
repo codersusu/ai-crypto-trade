@@ -19,7 +19,9 @@ from paper.monitor import cohort, report, sample_depth
 from paper.notify import deliver
 from paper.web import app, attempts
 
-pytestmark = pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="no dedicated test database")
+pytestmark = pytest.mark.skipif(
+    not os.getenv("TEST_DATABASE_URL"), reason="no dedicated test database"
+)
 
 
 class Clock:
@@ -65,7 +67,9 @@ class Clock:
         return {k: self.px[k] for k in keys}
 
     async def ranges(self, keys, t):
-        return {k: dict(low=self.px[k] * 0.99, high=self.px[k] * 1.01, close=self.px[k]) for k in keys}
+        return {
+            k: dict(low=self.px[k] * 0.99, high=self.px[k] * 1.01, close=self.px[k]) for k in keys
+        }
 
     async def candles(self, keys, t):
         assert self.clock >= t + HOUR
@@ -231,11 +235,14 @@ def test_auth_stale_and_readonly(runner):
         assert client.post("/login", json={"password": "bad"}).status_code == 403
         assert client.post("/login", headers=headers, json={"password": "bad"}).status_code == 401
         auth = client.post(
-            "/login", headers=headers, json={"password": os.environ["DASHBOARD_PASSWORD"]}
+            "/login",
+            headers=headers,
+            json={"password": os.environ["DASHBOARD_PASSWORD"]},
         )
         assert auth.status_code == 204
         assert all(
-            v in auth.headers["set-cookie"].lower() for v in ("secure", "httponly", "samesite=strict")
+            v in auth.headers["set-cookie"].lower()
+            for v in ("secure", "httponly", "samesite=strict")
         )
         v = client.get("/api/overview")
         assert v.status_code == 200 and v.headers["cache-control"] == "no-store"
@@ -486,13 +493,17 @@ def test_checkpoint_failure_delivers_before_background_tasks(runner, monkeypatch
             asyncio.run(worker.run_worker(db, e.api))
     assert len(reqs) == 1 and "禁止启动" in reqs[0]
     assert worker.HEALTH["mode"] == "error"
-    assert db.conn.execute("SELECT count(*) FROM sim.journal WHERE run=%s", (db.run,)).fetchone()[0] == 0
+    assert (
+        db.conn.execute("SELECT count(*) FROM sim.journal WHERE run=%s", (db.run,)).fetchone()[0]
+        == 0
+    )
     with db.atomic():
         db.conn.execute("UPDATE sim.runs SET last_seq=0 WHERE run=%s", (db.run,))
     worker.Runner(db, e.api)
     worker.Runner(db, e.api)
     rows = db.conn.execute(
-        "SELECT body FROM sim.outbox WHERE run=%s AND dedup LIKE 'clear:journal:%%'", (db.run,)
+        "SELECT body FROM sim.outbox WHERE run=%s AND dedup LIKE 'clear:journal:%%'",
+        (db.run,),
     ).fetchall()
     assert len(rows) == 1 and "已恢复" in rows[0][0]
 
@@ -504,7 +515,7 @@ def test_checkpoint_failure_delivers_before_background_tasks(runner, monkeypatch
     assert len(reqs) == 2 and "已恢复" in reqs[1] and "启动与账本核验" in reqs[1]
 
 
-def test_f_book_settlement_survives_restart_and_one_missing_window(runner, monkeypatch):
+def test_paired_settlement_survives_restart_and_one_missing_window(runner, monkeypatch):
     from paper import bookfill
     from paper.bookfill import DEPTH_AT, MODEL, F
     from paper.execution import Capture, probe
@@ -562,7 +573,19 @@ def test_f_book_settlement_survives_restart_and_one_missing_window(runner, monke
     assert "hour_limit" not in f["missed"]
     assert f["notional"] + sum(f["missed"].values()) == pytest.approx(f["desired"])
     assert f["paid"] == pytest.approx(e.state["books"][F]["fees"])
-    assert all("model" not in rec for k, rec in result.items() if k != F)
+    assert all(rec["model"] == MODEL for rec in result.values())
+    assert all(rec["missed"]["book_gap"] > 0 for rec in result.values())
+    paired = db.view("comparison")
+    assert paired["start"] == d and paired["asof"] == d + 3 * HOUR
+    assert set(paired["cards"]) == set(BOOKS)
+    for k, card in paired["cards"].items():
+        assert card["primary"]["ratio"] == pytest.approx(result[k]["ratio"])
+        assert card["shadow"]["ratio"] > card["primary"]["ratio"]
+        assert card["base"] == BANK
+        assert card["primary"]["ret"] != card["shadow"]["ret"]
+        for side in ("primary", "shadow"):
+            assert card[side]["dd"] == card[side]["mdd"] < 0
+            assert card[side]["ret"] == pytest.approx(card[side]["nav"] / BANK - 1)
     assert db.conn.execute(
         "SELECT COUNT(*) FROM sim.alerts WHERE run=%s AND code='depth-gap-F-2' AND closed IS NULL",
         (db.run,),
@@ -575,3 +598,126 @@ def test_f_book_settlement_survives_restart_and_one_missing_window(runner, monke
         assert tick(restored, i)
     assert db.recent("daily")[0][2][F]["slippage"] > 0
     assert db.verify(restored.state) == db.journal_size()
+
+
+def test_branch_existing_inventory_missing_depth_then_independent_funding(runner, monkeypatch):
+    """Fork funded positions. Force disjoint inventories and a late shadow-only settlement."""
+    from paper import bookfill
+    from paper.engine import held
+
+    e, d = runner, runner.api.start
+    start = d + DAY
+    monkeypatch.setattr(bookfill, "START", start)
+    for i in range(24):
+        assert tick(e, i)
+    assert "shadow" not in e.state and e.db.view("comparison")["asof"] is None
+    existing = held(e.state)
+    assert existing and all(b["trades"] for b in e.state["books"].values())
+    old = e.state["books"]["C_base"]
+    symbol = next(k for k in sorted(e.api.px) if k not in existing and e.api.px[k] > 0.1)
+    # Pin a changed selection on the already observed signal day, not the next day's prices.
+    sig = e.market["recent"][-1]
+    sig["targets"] = {name: {symbol: 0.1} for name in BOOKS}
+    sig["listings"][symbol] = e.api.rules[symbol]["id"]
+    assert tick(e, 24)
+    z = e.state["shadow"]
+    assert z["books"] == e.state["books"] and z["books"] is not e.state["books"]
+    assert z["books"]["C_base"]["qty"] == old["qty"]
+    initial_pair = e.db.view("comparison")
+    assert initial_pair["start"] == initial_pair["asof"] == start
+    for name in BOOKS:
+        card = initial_pair["cards"][name]
+        assert card["base"] == pytest.approx(e.db.recent("daily")[0][2][name]["nav"])
+        assert card["primary"] == card["shadow"]
+        assert card["primary"]["ret"] == 0
+    assert e.db.verify(e.state) > 0
+    assert tick(e, 25) and tick(e, 26)
+    d1 = e.db.recent("decision")[-1][2]
+    assert d1["units"] == d1["shadow_units"]
+    assert all(o["model"] == bookfill.MODEL for batch in e.state["pending"].values() for o in batch)
+    assert all("model" not in o for batch in e.state["shadow"]["pending"].values() for o in batch)
+    saved, market = e.db.load()
+    e = Engine(e.db, e.api, saved, market)
+    # No depth evidence. The primary neither exits nor enters via the legacy fallback.
+    assert tick(e, 27) and not tick(e, 27)
+    assert held(e.state) == existing
+    assert held(e.state["shadow"]) == {symbol}
+    assert e.db.verify(e.state) == e.db.journal_size()
+    pair = e.db.view("comparison")["cards"]["C_base"]
+    assert pair["primary"]["ratio"] == 0 and pair["shadow"]["ratio"] > 0
+    stamp = start + 3 * HOUR
+    original = e.api.rates
+    late = dict(symbol=symbol, t=stamp, ms=stamp * 1000, rate=0.005, price=e.api.px[symbol])
+
+    async def revised(t, end, allowed):
+        result = await original(t, end, allowed)
+        if t == stamp and symbol in allowed:
+            result[symbol, t] = late
+        return result
+
+    monkeypatch.setattr(e.api, "rates", revised)
+    before = e.state["shadow"]["books"]["C_base"]
+    assert tick(e, 28)
+    expected = before["funding"] - before["qty"][symbol] * late["rate"] * late["price"]
+    assert e.state["shadow"]["books"]["C_base"]["funding"] == pytest.approx(expected)
+    assert (
+        e.db.view("comparison")["cards"]["C_base"]["primary"]["funding"]
+        == pair["primary"]["funding"]
+    )
+    for i in range(29, 49):
+        assert tick(e, i)
+    assert e.db.verify(e.state) == e.db.journal_size()
+    assert len(e.db.recent("shadow_events")) == len(e.db.recent("paired_hour")) == 25
+    assert len(e.db.recent("shadow_daily")) == 1
+    assert e.db.view("comparison")["start"] == start
+    assert e.db.recent("decision")[-1][2]["units"] != e.db.recent("decision")[-1][2]["shadow_units"]
+    saved, _ = e.db.load()
+    saved["shadow"]["books"]["C_base"]["cash"] += 1
+    with pytest.raises(Incomplete, match="shadow"):
+        e.db.verify(saved)
+
+
+def test_shadow_only_feed_outage_retains_last_pair_without_gating_primary(runner, monkeypatch):
+    from paper import bookfill
+    from paper.engine import ShadowGap, held
+
+    e, d = runner, runner.api.start
+    monkeypatch.setattr(bookfill, "START", d)
+    for h in range(4):
+        assert tick(e, h)
+    # No depth observations, so only the VWAP side owns inventory.
+    assert not held(e.state) and held(e.state["shadow"])
+    old = e.db.view("comparison")
+    original = e.api.ranges
+
+    async def unavailable(keys, at):
+        if keys:
+            raise Incomplete("Unavailable shadow-only data")
+        return {}
+
+    monkeypatch.setattr(e.api, "ranges", unavailable)
+    with pytest.raises(ShadowGap):
+        tick(e, 4)
+    assert e.state["last_ts"] == d + 3 * HOUR and e.db.view("comparison") == old
+    # Recovery before the cutoff keeps both books live.
+    monkeypatch.setattr(e.api, "ranges", original)
+    assert tick(e, 4, 60)
+    old = e.db.view("comparison")
+    monkeypatch.setattr(e.api, "ranges", unavailable)
+    assert tick(e, 5, 301)
+    assert e.db.view("comparison") == dict(old, halted=d + 5 * HOUR)
+    assert len(e.db.recent("shadow_events")) == 5
+    assert e.db.verify(e.state) == e.db.journal_size()
+    s, st = e.db.load()
+    e = Engine(e.db, e.api, s, st)
+    monkeypatch.setattr(e.api, "ranges", original)
+    for h in range(6, 28):
+        assert tick(e, h)
+    assert e.db.verify(e.state) == e.db.journal_size()
+    assert len(e.db.recent("shadow_events")) == 5
+    assert e.state["cycles"] == 2 and e.state["gaps"] == 0
+    assert e.db.view("comparison")["asof"] == d + 4 * HOUR
+    assert e.db.conn.execute(
+        "SELECT count(*) FROM sim.alerts WHERE run=%s AND code='shadow-halt' AND closed IS NULL",
+        (e.db.run,),
+    ).fetchone() == (1,)

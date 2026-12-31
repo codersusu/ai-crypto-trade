@@ -151,3 +151,53 @@ def test_shortfall_waterfall_preserves_target_dollars():
     partial = shortfall(o, dict(qty=2, reason="hour_limit"), dict(size=20400))
     assert sum(partial.values()) == pytest.approx(47)
     assert partial["hour_limit"] == 12
+
+
+def test_add_probe_uses_held_and_earlier_slot_symbols_without_f(monkeypatch):
+    from contextlib import nullcontext
+
+    from paper.bookfill import DEPTH_AT, MODEL, START
+    from paper.execution import probe
+
+    class Fixed:
+        def now(self):
+            return START + DEPTH_AT[1] - 25
+
+    seen = set()
+    stored = {}
+
+    class Store:
+        atomic = staticmethod(nullcontext)
+
+        def has(self, kind, t, tag):
+            return False
+
+        def add(self, kind, t, rows, tag, now):
+            stored[kind] = rows
+
+    def marks(keys, at):
+        seen.update(keys)
+        return {k: dict(ts=at, price=10) for k in keys}
+
+    async def observe(self, at):
+        assert set(self.books) == {"A", "B"}
+        self.f_marks = dict(at=at, values=self.mark_reader(at / 1000))
+        return {k: dict(arrival=snap(), active=snap(500), trades=[]) for k in self.books}
+
+    monkeypatch.setattr(Capture, "observe", observe)
+    s = dict(
+        last_ts=START,
+        books={"C_base": {"qty": {"OLD": 1}}, "E_base": {"qty": {}}},
+        pending={
+            "C_base": [
+                dict(order(), symbol="A", model=MODEL),
+                dict(order(0.6), symbol="EARLY", model=MODEL),
+            ],
+            "E_base": [dict(order(), symbol="B", model=MODEL)],
+            "F_base": [],
+        },
+    )
+    asyncio.run(probe(Store(), Fixed(), s, marks))
+    assert seen == {"A", "B", "EARLY", "OLD"}
+    assert set(stored["f_marks"]["values"]) == seen
+    assert set(stored["probe_inputs"]) == {"A", "B"}

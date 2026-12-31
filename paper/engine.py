@@ -7,7 +7,7 @@ window. All I/O for that transition precedes the PostgreSQL transaction.
 
 from copy import deepcopy
 
-from . import BOOKS, DAY, HOUR, VERSION, bookfill, daystr
+from . import BOOKS, DAY, HOUR, VERSION, bookfill, daystr, pairing
 from .ledger import (
     Incomplete,
     book,
@@ -57,6 +57,41 @@ def requested(s):
     return {o["symbol"] for batch in s["pending"].values() for o in batch if not o["reason"]}
 
 
+class ShadowGap(Incomplete):
+    """Missing inputs unique to the VWAP comparison, never a shared ledger failure."""
+
+
+def active_shadow(s):
+    branch = s.get("shadow")
+    return branch if branch and not branch.get("halted") else None
+
+
+async def with_shadow(fetch, primary, universe, ts):
+    """Fetch shared keys once. Identify missing inputs exclusive to the shadow."""
+    data = await fetch(primary, ts) if primary else {}
+    if primary - data.keys():
+        raise Incomplete("Missing primary input")
+    extra = universe - primary
+    if extra:
+        try:
+            more = await fetch(extra, ts)
+        except Incomplete as exc:
+            raise ShadowGap("Shadow-only market data unavailable") from exc
+        if extra - more.keys():
+            raise ShadowGap("Missing shadow market data")
+        data.update(more)
+    return data
+
+
+def combined(s, select):
+    """Only combine market data needs. Orders and positions never net across books."""
+    return select(s) | (select(s["shadow"]) if active_shadow(s) is not None else set())
+
+
+def tracked(s):
+    return combined(s, held) | combined(s, requested)
+
+
 def risk_during(b, prices, pending):
     """Bound a partially executed hour at marks, separately from the closed-hour test."""
     x = deepcopy(b)
@@ -68,7 +103,15 @@ def risk_during(b, prices, pending):
         q = o["delta"]
         fills.append(
             trade(
-                x, o["symbol"], q, px, abs(q) * px * o["fee_rate"], o["step"], o["listing"], 0, o["side"]
+                x,
+                o["symbol"],
+                q,
+                px,
+                abs(q) * px * o["fee_rate"],
+                o["step"],
+                o["listing"],
+                0,
+                o["side"],
             )
         )
     return stress(x, prices, prices, fills)
@@ -114,8 +157,10 @@ def ledger_day(s, close):
             low=b["low"],
             count=len(z["pos"]),
         )
-        if name == bookfill.F and s.get("f_slip") is not None:
-            # Already in price P&L. Only used for a comparable friction diagnostic.
+        # Slippage is already in price P&L. Only add it to the friction diagnostic.
+        if name in s.get("slippage", {}):
+            result[name]["slippage"] = s["slippage"].pop(name)
+        elif name == bookfill.F and "f_slip" in s:
             result[name]["slippage"] = s.pop("f_slip")
     return result
 
@@ -124,7 +169,13 @@ def confirmed_retirement(rules, k, listing, ts):
     r = rules.get(k)
     if not r or r["id"] != listing:
         raise Incomplete(f"Unverified listing {k}")
-    if r["end"] <= ts and r["status"] in ("SETTLING", "CLOSE", "DELIVERED", "CLOSED", "DELIVERING"):
+    if r["end"] <= ts and r["status"] in (
+        "SETTLING",
+        "CLOSE",
+        "DELIVERED",
+        "CLOSED",
+        "DELIVERING",
+    ):
         return True
     if r["status"] != "TRADING" or r["end"] <= ts:
         raise Incomplete(f"Suspended or ambiguous contract {k}")
@@ -142,7 +193,17 @@ def retire(s, rules, ts):
             if not px:
                 raise Incomplete("Missing terminal mark")
             u = b["qty"][k]
-            e = trade(b, k, -u, px, abs(u * px) * 0.05, rules[k]["step"], ident, ts, "terminal")
+            e = trade(
+                b,
+                k,
+                -u,
+                px,
+                abs(u * px) * 0.05,
+                rules[k]["step"],
+                ident,
+                ts,
+                "terminal",
+            )
             events.append((name, e))
     return events
 
@@ -177,7 +238,7 @@ async def confirm_rates(db, api, s, ts):
     booked once without changing committed intents. A correction to an already
     used amount is a reconciliation incident, never an in-place history edit.
     """
-    symbols = held(s)
+    symbols = combined(s, held)
     if not symbols:
         return [], []
     known = {
@@ -190,7 +251,8 @@ async def confirm_rates(db, api, s, ts):
     for key, r in known.items():
         new = complete.get(key)
         if not new or (new["rate"], new["price"]) != (r["rate"], r["price"]):
-            raise Incomplete(f"Funding history changed {key[0]} {ts}")
+            error = Incomplete if key[0] in held(s) else ShadowGap
+            raise error(f"Funding history changed {key[0]} {ts}")
     late = {k: r for k, r in complete.items() if k not in known}
     s["rate_checked"] = ts
     s["late_rates"] = s.get("late_rates", 0) + len(late)
@@ -215,11 +277,12 @@ def finalize(s, previous, candles, ranges, child_fills=None):
             metadata = {}
             spent = s["work"]["spent"][name]
             price = bar.get("price")
-            if name == bookfill.F and o.get("model") == bookfill.MODEL:
-                parts = (child_fills or {}).get(k, [])
+            if o.get("model") == bookfill.MODEL:
+                parts = (child_fills or {}).get(name, {}).get(k, [])
                 ev, reason = bookfill.settle_book(b, o, parts, previous, spent)
                 price = ev["price"] if ev else None
-                s["f_slip"] = s.get("f_slip", 0.0) + sum(x.get("slip_cash", 0.0) for x in parts)
+                slip = s.setdefault("slippage", {})
+                slip[name] = slip.get(name, 0.0) + sum(x.get("slip_cash", 0.0) for x in parts)
                 metadata = dict(model=bookfill.MODEL, children=parts, vwap=bar.get("price"))
             else:
                 ev, reason = settle(b, o, price or 0.0, bar.get("size", 0.0), previous, spent)
@@ -253,7 +316,7 @@ def finalize(s, previous, candles, ranges, child_fills=None):
     return events, fills, risks
 
 
-def schedule(s, t, sig, last, rules, opens):
+def schedule(s, t, sig, last, rules, opens, *, legacy=False):
     if sig["day"] != t - 2 * DAY or last["day"] != t - DAY:
         raise Incomplete("Signal date mismatch")
     allocation = bookfill.allocation(t, sig["targets"])
@@ -271,7 +334,8 @@ def schedule(s, t, sig, last, rules, opens):
     s["work"] = dict(
         day=t,
         desired=goals,
-        f_model=allocation.get("f_model"),
+        depth_model=None if legacy else allocation.get("depth_model"),
+        f_model=None if legacy else allocation.get("f_model"),
         opens=opens,
         rules={k: rules[k] for k in keys},
         adv={k: last["adv"].get(k, 0.0) for k in keys},
@@ -302,10 +366,19 @@ def commit_window(s, side, rules, now):
     batch = {}
     for name, b in s["books"].items():
         plans = orders(
-            name, b, w["desired"][name], w["opens"], w["adv"], w["rules"], w["spent"][name], side
+            name,
+            b,
+            w["desired"][name],
+            w["opens"],
+            w["adv"],
+            w["rules"],
+            w["spent"][name],
+            side,
         )
-        if name == bookfill.F and w.get("f_model") == bookfill.MODEL:
-            w["f_cash"] = b["cash"]
+        if w.get("depth_model") == bookfill.MODEL or (
+            name == bookfill.F and w.get("f_model") == bookfill.MODEL
+        ):
+            w.setdefault("depth_cash", {})[name] = b["cash"]
             for order in plans:
                 bookfill.tag_order(order)
         for o in plans:
@@ -328,9 +401,11 @@ def commit_window(s, side, rules, now):
 
 
 def remember_due(s, prices, t):
-    for k in held(s) | requested(s):
+    primary = held(s) | requested(s)
+    for k in tracked(s):
         if k not in prices:
-            raise Incomplete(f"Stale contract {k}")
+            error = Incomplete if k in primary else ShadowGap
+            raise error(f"Stale contract {k}")
         due = prices[k]["next"]
         if due > t:
             s["expected"][k] = min(s["expected"].get(k, due), due)
@@ -366,11 +441,15 @@ class Engine:
             with self.db.atomic():
                 self.db.save(s, self.market)
                 self.db.notify(
-                    "armed", f"六账已就绪 · {daystr(start)} UTC 同步空仓起跑，每账 1,000 USDT", now
+                    "armed",
+                    f"六账已就绪 · {daystr(start)} UTC 同步空仓起跑，每账 1,000 USDT",
+                    now,
                 )
             self.state = s
         sig = self.market["recent"][-1]
         with self.db.atomic():
+            if "shadow" not in self.state:
+                self.db.show("comparison", pairing.pending(), self.api.now())
             self.db.show(
                 "upcoming",
                 dict(
@@ -392,32 +471,82 @@ class Engine:
         t = self.state["next"]
         if not t or self.api.now() < t + SETTLE_LAG:
             return False
+        try:
+            return await self._transition(rules, prices, t)
+        except ShadowGap:
+            # Give a late publication time to arrive, with room for a primary retry
+            # before the 180 s submission deadline. Never commit a partial branch.
+            grace = 90 if (t % DAY) // HOUR in (1, 2) else 300
+            if self.api.now() - t < grace or active_shadow(self.state) is None:
+                raise
+            return await self._transition(rules, prices, t, halt=True)
+
+    async def _transition(self, rules, prices, t, *, halt=False):
         s = deepcopy(self.state)
         h = (t % DAY) // HOUR
         day = daily(t)
         events, records, notices = [], [], []
+        if halt:
+            s["shadow"]["halted"] = t
+            notices.append(
+                (
+                    "shadow-halt",
+                    True,
+                    "影子账独有数据持续缺失或冲突，对照停在上次核对时点，主账独立运行，请复核",
+                    "red",
+                )
+            )
+        shadow = active_shadow(s)
+        shadow_events = []
+        comparison = None
         previous = t - HOUR
         late = []
         if t > s["start"]:
             delayed, late = await confirm_rates(self.db, self.api, s, previous)
             events.extend(delayed)
-            bars = await self.api.candles(requested(s), previous)
-            ranges = await self.api.ranges(held(s) | requested(s), previous)
+            bars = await with_shadow(
+                self.api.candles, requested(s), combined(s, requested), previous
+            )
+            ranges = await with_shadow(
+                self.api.ranges, held(s) | requested(s), tracked(s), previous
+            )
             if ranges or bars:
                 marks = {k: [r["low"], r["high"], r["close"]] for k, r in ranges.items()}
                 records.append(("hour_input", previous, dict(bars=bars, marks=marks, late=late)))
-            parts = bookfill.replay_window(self.db, s, previous)
+            parts = bookfill.replay_all(self.db, s, previous)
             dealt, fills, risks = finalize(s, previous, bars, ranges, parts)
-            if s["work"].get("f_model") == bookfill.MODEL and h in (2, 3):
-                n = sum("book_gap" in piece["missed"] for rows in parts.values() for piece in rows)
-                notices.append(
-                    (
-                        f"depth-gap-F-{h - 1}",
-                        bool(n),
-                        f"F · UTC {h - 1:02d} 时盘口或风险标记缺测 {n} 笔子单，未补成交",
-                        "orange",
+            if shadow is not None:
+                # The closed hour's late rates belong to each opening inventory,
+                # not to the quantities that have just traded.
+                extra = {(r["symbol"], previous): r for r in late}
+                shadow_events.extend(post_rates(shadow, previous, extra))
+                booked, old_fills, old_risks = finalize(shadow, previous, bars, ranges)
+                shadow_events.extend(booked)
+                if old_fills:
+                    records.append(("shadow_fills", previous, old_fills))
+                records.append(("shadow_hour", previous, old_risks))
+                comparison = pairing.mark(s, t, fills, old_fills)
+                if h == 0:
+                    records.append(("shadow_daily", t - DAY, ledger_day(shadow, shadow["closed"])))
+            if h in (2, 3):
+                for name, (label, _, _) in BOOKS.items():
+                    if s["work"].get("depth_model") != bookfill.MODEL and not (
+                        name == bookfill.F and s["work"].get("f_model") == bookfill.MODEL
+                    ):
+                        continue
+                    missing = sum(
+                        "book_gap" in piece["missed"]
+                        for rows in parts.get(name, {}).values()
+                        for piece in rows
                     )
-                )
+                    notices.append(
+                        (
+                            f"depth-gap-{label}-{h - 1}",
+                            bool(missing),
+                            f"{label} · UTC {h - 1:02d} 时盘口或风险标记缺测 {missing} 笔子单，未补成交",
+                            "orange",
+                        )
+                    )
             events.extend(dealt)
             if fills:
                 records.append(("fills", previous, fills))
@@ -433,17 +562,38 @@ class Engine:
                     )
                 )
                 notices.append(
-                    ("bound-" + name, r["room10"] <= 0, f"{label} 小时内 10% 维持保证金压力", "red")
+                    (
+                        "bound-" + name,
+                        r["room10"] <= 0,
+                        f"{label} 小时内 10% 维持保证金压力",
+                        "red",
+                    )
                 )
             if h == 0:
                 records.append(("daily", previous - HOUR * 23, ledger_day(s, s["closed"])))
+        if h == 0 and t >= bookfill.START and "shadow" not in s:
+            shadow = pairing.fork(s, t)
+            comparison = pairing.mark(s, t, {}, {})
         retirements = retire(s, rules, t)
         events.extend(retirements)
-        due = {k for k in held(s) if s["expected"].get(k) == t}
+        if shadow is not None:
+            try:
+                shadow_events.extend(retire(shadow, rules, t))
+            except Incomplete as exc:
+                raise ShadowGap("Shadow-only retirement unverified") from exc
+        inventory = combined(s, held)
+        due = {k for k in inventory if s["expected"].get(k) == t}
         if h % 8 == 0:
             due.add("BTCUSDT")
-        rates = await self.api.rates(t, t + HOUR, held(s) | due) if held(s) or due else {}
+        rates = await self.api.rates(t, t + HOUR, inventory | due) if inventory or due else {}
+        missing = due - {k for (k, ts) in rates if ts == t}
+        if missing and not missing & (held(s) | {"BTCUSDT"}):
+            raise ShadowGap("Missing shadow-only settlement")
         events.extend(apply_rates(s, t, rates, due))
+        if shadow is not None:
+            shadow["credits"] = {}
+            shadow_events.extend(post_rates(shadow, t, rates))
+            records.append(("shadow_events", t, shadow_events))
         if rates:
             records.append(("rates", t, list(rates.values())))
         if h == 0:
@@ -452,13 +602,19 @@ class Engine:
             if self.api.now() - t < READY_BY:
                 allowed = active(rules, t)
                 keys = set().union(*sig["targets"].values()) & allowed.keys()
-                opens = await self.api.opens(keys | held(s), t)
-                decision = schedule(s, t, sig, last, rules, opens)
+                primary = keys | held(s)
+                opens = await with_shadow(self.api.opens, primary, keys | inventory, t)
+                decision = schedule(s, t, sig, last, rules, {k: opens[k] for k in primary})
+                if shadow is not None:
+                    old = schedule(shadow, t, sig, last, rules, opens, legacy=True)
+                    decision["shadow_units"] = old["units"]
                 records.append(("decision", t, decision))
                 records.append(("origin", t, {k: sig[k] for k in ("groups", "closes", "listings")}))
             if self.api.now() - t >= READY_BY:
                 records = [r for r in records if r[0] not in ("decision", "origin")]
                 s["work"] = dict(day=t, ok=False)
+                if shadow is not None:
+                    shadow["work"] = dict(day=t, ok=False)
         if h in (1, 2):
             side = "cut" if h == 1 else "add"
             w = s["work"]
@@ -475,27 +631,46 @@ class Engine:
                 safe = {k for k, r in active(rules, now).items() if r["end"] >= t + HOUR}
                 if (candidates & safe) - fresh.keys():
                     raise Incomplete("Missing mark before execution")
+                if shadow is not None and (shadow["work"]["opens"].keys() & safe) - fresh.keys():
+                    raise ShadowGap("Missing shadow-only pretrade mark")
                 prices = fresh
                 ok = self.api.now() - t <= OPEN_GRACE
             if ok:
-                intents = commit_window(s, side, rules, self.api.now())
+                stamp = self.api.now()
+                intents = commit_window(s, side, rules, stamp)
                 records.append(("intent", t, intents))
+                if shadow is not None:
+                    old = commit_window(shadow, side, rules, stamp)
+                    records.append(("shadow_intent", t, old))
             else:
+                if shadow is not None:
+                    shadow["work"]["ok"] = False
                 w["ok"] = False
                 s["gaps"] += 1
             records.append(
-                ("summary", t, dict(side=side, committed=ok, delay=round(self.api.now() - t, 3)))
+                (
+                    "summary",
+                    t,
+                    dict(side=side, committed=ok, delay=round(self.api.now() - t, 3)),
+                )
             )
             notices.append(("missed-" + side, not ok, f"UTC {h:02d} 调仓窗口完整性检查", "red"))
         if h == 3 and s["work"].get("add"):
             s["cycles"] += 1
         now = self.api.now()
         if hourly(now) == t:
-            if any(now - prices.get(k, {}).get("ts", 0) > 30 for k in held(s) | requested(s)):
+            if any(now - prices.get(k, {}).get("ts", 0) > 30 for k in tracked(s)):
                 prices = await self.api.prices(rules)
             remember_due(s, prices, t)
         s["next"], s["last_ts"] = t + HOUR, t
         with self.db.atomic():
+            if halt:
+                last_good = self.db.view("comparison")
+                self.db.show("comparison", dict(last_good, halted=t), now)
+                self.db.add("shadow_halt", t, dict(asof=s["shadow"]["asof"]), now=now)
+            if comparison is not None:
+                self.db.show("comparison", comparison, now)
+                self.db.add("paired_hour", t, comparison["cards"], now=now)
             for name, event in events:
                 self.db.append(name, event)
             for kind, slot, data in records:
@@ -505,7 +680,9 @@ class Engine:
             if late:
                 symbols = ", ".join(sorted(r["symbol"] for r in late))
                 self.db.notify(
-                    f"delayed-{previous}", f"🟠 上一整点资金费迟到，已按原持仓补记 · {symbols}", now
+                    f"delayed-{previous}",
+                    f"🟠 上一整点资金费迟到，已按原持仓补记 · {symbols}",
+                    now,
                 )
             for name, event in retirements:
                 self.db.notify(

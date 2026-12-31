@@ -1,4 +1,4 @@
-"""F-only paper execution. Use observations at the scheduled instants, never later prints.
+"""Independent per-account paper execution. Use observations at the scheduled instants, never later prints.
 
 A window is replayed in chronological order after closing. Its immutable inputs
 are the original intent, starting inventory/cash, and the arrival and delayed
@@ -7,6 +7,7 @@ books. Cash changes from later funding corrections are not available here.
 
 from math import ceil, copysign, floor, fsum, isfinite, ulp
 
+from . import BOOKS
 from .ledger import Incomplete, trade, value
 
 F = "F_base"
@@ -30,7 +31,7 @@ def allocation(day, targets):
     total = -fsum(min(w, 0) for w in capped.values())
     factor = SHORT_TOTAL / max(SHORT_TOTAL, total)
     effective = {k: (v * factor if v < 0 else v) for k, v in capped.items()}
-    return dict(targets={**targets, F: effective}, f_raw=raw, f_model=MODEL)
+    return dict(targets={**targets, F: effective}, f_raw=raw, f_model=MODEL, depth_model=MODEL)
 
 
 def tag_order(o):
@@ -94,7 +95,7 @@ def _quote(evidence, at):
         return None
 
 
-def _limits(batch, balance, books, marks, at):
+def _limits(batch, balance, books, marks, at, name=F):
     """Reserve this slot together before any delayed execution is known.
 
     A gap in one prospective instrument cannot release capacity after the
@@ -118,7 +119,6 @@ def _limits(batch, balance, books, marks, at):
     except (KeyError, ValueError, TypeError, OverflowError):
         return {}
 
-    shorts = {k: -q * prices[k] for k, q in balance["qty"].items() if q < 0}
     candidates = {}
     reserve = []
     for o, qty in batch:
@@ -139,22 +139,26 @@ def _limits(batch, balance, books, marks, at):
     # Use one conservative post-cost equity estimate for all simultaneous
     # children. A symbol's alphabetical rank must never allocate risk budget.
     equity = max(0.0, nav - fsum(reserve))
-    room = max(0.0, SHORT_TOTAL * equity - fsum(shorts.values()))
-    if max(shorts.values(), default=0.0) > SHORT_ONE * nav + 1e-8:
-        room = 0.0
-    amounts = {}
-    for k, (qty, px, sign, _) in candidates.items():
-        limit = max(0.0, SHORT_ONE * equity - shorts.get(k, 0.0))
-        amounts[k] = min(qty * px, limit) if sign < 0 else qty * px
-    total_short = fsum(v for k, v in amounts.items() if candidates[k][2] < 0)
-    factor = min(1.0, room / max(1e-9, total_short))
-    for k in amounts:
-        if candidates[k][2] < 0:
+    amounts = {k: qty * px for k, (qty, px, _, _) in candidates.items()}
+    if name == F:
+        shorts = {k: -q * prices[k] for k, q in balance["qty"].items() if q < 0}
+        room = max(0.0, SHORT_TOTAL * equity - fsum(shorts.values()))
+        if max(shorts.values(), default=0.0) > SHORT_ONE * nav + 1e-8:
+            room = 0.0
+        adding = [k for k in candidates if candidates[k][2] < 0]
+        for k in adding:
+            limit = max(0.0, SHORT_ONE * equity - shorts.get(k, 0.0))
+            amounts[k] = min(amounts[k], limit)
+        factor = min(1.0, room / max(1e-9, fsum(amounts[k] for k in adding)))
+        for k in adding:
             amounts[k] *= factor
-    scale = min(1.0, max(0.0, equity - gross) / max(1e-9, fsum(amounts.values())) / 1.0246)
+    # Match the per-account gross ceiling and prudential reserve in ledger.orders.
+    leverage = BOOKS[name][2]
+    available = max(0.0, equity - gross / leverage)
+    scale = min(1.0, available / max(1e-9, fsum(amounts.values())) / (1 / leverage + 0.0246))
     return {
         k: (
-            min(qty, floor(amounts[k] / px / step + 1e-8) * step) if sign < 0 else qty,
+            min(qty, floor(amounts[k] / px / step + 1e-8) * step) if name == F and sign < 0 else qty,
             min(qty, floor(amounts[k] * scale / px / step + 1e-8) * step),
         )
         for k, (qty, px, sign, step) in candidates.items()
@@ -213,22 +217,42 @@ def _samples(db, kind, t):
     }
 
 
-def replay_window(db, s, t):
-    """Produce positive per-child sizes. Signed holdings are applied once at settlement."""
-    batch = s["pending"].get(F, [])
-    if not any(o.get("model") == MODEL and not o["reason"] for o in batch):
+def replay_all(db, s, t):
+    """Read each sample once. Alternative accounts never consume each other's depth."""
+    batches = {
+        name: rows
+        for name, rows in s["pending"].items()
+        if name in BOOKS and any(o.get("model") == MODEL and not o["reason"] for o in rows)
+    }
+    if not batches:
         return {}
     books = _samples(db, "probe_inputs", t)
+    # Keep the original kind for in-flight F-only observations.
     marks = _samples(db, "f_marks", t)
-    # Start with the actual inventory and cash visible when the intents were committed.
-    balance = dict(qty=dict(s["books"][F]["qty"]), cash=s["work"]["f_cash"])
+    return {name: _replay(name, rows, s, t, books, marks) for name, rows in batches.items()}
+
+
+def replay_window(db, s, t):
+    """F-only view for historical replay."""
+    return replay_all(db, s, t).get(F, {})
+
+
+def _replay(name, batch, s, t, books, marks):
+    """Use only the inventory and cash visible when intents were committed."""
+    w = s["work"]
+    cash = w.get("depth_cash", {}).get(name)
+    if cash is None and name == F:
+        cash = w.get("f_cash")
+    if cash is None or not isfinite(cash) or any(o.get("model") != MODEL for o in batch):
+        raise Incomplete(f"Missing depth execution context {name}")
+    balance = dict(qty=dict(s["books"][name]["qty"]), cash=cash)
     parts = {o["symbol"]: split(o) for o in batch}
     fills = {k: [] for k in parts}
     for j, offset in enumerate(DEPTH_AT):
         at = (t + offset) * 1000
         requests = [(o, parts[o["symbol"]][j]) for o in batch if j in parts[o["symbol"]]]
         observations = books.get(str(j), {})
-        limits = _limits(requests, balance, observations, marks.get(str(j)), at)
+        limits = _limits(requests, balance, observations, marks.get(str(j)), at, name=name)
         for o, qty in requests:
             k = o["symbol"]
             child = _child(o, qty, limits.get(k), observations.get(k), at, j)
@@ -254,7 +278,7 @@ def settle_book(b, o, children, ts, spent):
     if b["qty"].get(k, 0.0) != o["before"] or abs(qty + fsum(losses.values()) - expected) > max(
         o["step"] * 1e-5, 4 * ulp(expected)
     ):
-        raise Incomplete("Unbalanced F order")
+        raise Incomplete("Unbalanced depth order")
     reason = max(losses, key=losses.get) if losses else "filled"
     if not qty:
         return None, reason
