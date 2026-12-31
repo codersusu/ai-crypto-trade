@@ -6,7 +6,7 @@ from statistics import median
 
 from . import BOOKS, DAY, HOUR, UTC, daystr
 from .alpha import HORIZONS, carrying_costs, mature, summarize
-from .engine import DEPTH_AT
+from .bookfill import DEPTH_AT, MODEL, F
 from .execution import diagnostics
 from .ledger import Incomplete
 from .market import active, hourly
@@ -75,6 +75,9 @@ LOSS_NAMES = {
     "contract": "合约状态变化",
     "risk_stop": "风险冻结",
     "hour_limit": "小时成交量上限",
+    "short_limit": "新增空头限额",
+    "book_depth": "盘口深度或价格限制",
+    "book_gap": "盘口或标记价缺测",
     "post_min": "成交时最小单",
     "no_price": "无有效报价",
     "unknown": "无法复核",
@@ -109,6 +112,13 @@ def shortfall(order, fill, bar):
     if fill is None:
         step("unknown", 0)
         return result
+    if fill.get("model") == MODEL:
+        for x in fill["children"]:
+            for why, qty in x["missed"].items():
+                step(why, left - qty * px)
+        if abs(left - abs(fill["qty"]) * px) > max(1e-7, 1e-10 * left):
+            raise Incomplete("Inconsistent F child attribution")
+        return result
     if fill["reason"] == "no_price":
         step("no_price", 0)
         return result
@@ -132,7 +142,9 @@ def execution(db, day):
         requests = [(t, o) for t, o in planned if not o["reason"]]
         actual = [(t, o) for t, _, a in fills for o in a.get(name, [])]
         seen = [(t, o) for t, _, a in depth for o in a.get(name, [])]
-        prices = {(t, o["symbol"]): o["price"] for t, o in actual if o["price"]}
+        prices = {
+            (t, o["symbol"]): o.get("vwap", o["price"]) for t, o in actual if o.get("vwap", o["price"])
+        }
         slippage = sorted(o["slip"] for t, o in seen if o["slip"] is not None)
         vs = [
             o["side"] * (o["price"] / prices[t, o["symbol"]] - 1) * 10000
@@ -169,6 +181,17 @@ def execution(db, day):
             p95=slippage[ceil(0.95 * len(slippage)) - 1] if slippage else None,
             vs=median(vs) if vs else None,
         )
+        if name == F and any(o.get("model") == MODEL for _, o in planned):
+            children = [x for _, o in actual for x in o.get("children", [])]
+            slip = fsum(x.get("slip_cash", 0.0) for x in children)
+            base = fsum(x.get("mid", 0.0) * x["qty"] for x in children)
+            result[name].update(
+                model=MODEL,
+                paid=fsum(o["fee"] for _, o in actual),
+                slip=slip / base * 10000 if base else None,
+                children=len(children),
+                unseen=sum("book_gap" in x["missed"] for x in children),
+            )
     return result
 
 
@@ -305,6 +328,8 @@ def report(db, day, state, now):
     carry = carrying_costs(closed, day, intact)
     y = rows[-1][2] if rows and rows[-1][0] == day - DAY else {}
     exe = execution(db, day)
+    if state["work"].get("day") == day and state["work"].get("f_model") == MODEL:
+        exe[F].setdefault("model", MODEL)
     observed = diagnostics(db, day)
     for key in BOOKS:
         exe[key]["probe"] = observed[key]
@@ -452,7 +477,9 @@ async def liquidity(db, api, s, day):
             db.issue(
                 "exit-" + name,
                 bool(slow),
-                f"{BOOKS[name][0]} · 预计减仓超过三个窗口或容量无法确认",
+                f"{BOOKS[name][0]} · "
+                + ("旧容量压力测试，" if name == F and s["work"].get("f_model") == MODEL else "")
+                + "预计减仓超过三个窗口或容量无法确认",
                 api.now(),
                 "orange",
             )

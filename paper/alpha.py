@@ -33,7 +33,11 @@ def carrying_costs(daily, day, committed):
         base = rows[0]["nav"] - rows[0]["change"] if rows else 0
         ready = complete and base > 0
         funding = fsum(x["funding"] for x in rows) / base if ready else None
-        costs = fsum(x["fees"] + x["terminal"] for x in rows) / base if ready else None
+        costs = (
+            fsum(x["fees"] + x["terminal"] + x.get("slippage", 0.0) for x in rows) / base
+            if ready
+            else None
+        )
         out[name] = dict(
             funding=funding,
             costs=costs,

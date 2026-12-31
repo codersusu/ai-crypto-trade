@@ -382,7 +382,7 @@ async def refresh(api, st, rules, end):
 
 
 class MarkStream:
-    """Optional one-second position marks. No execution decision consumes this feed."""
+    """One-second position marks for monitoring and F child risk checks, with REST backup."""
 
     def __init__(self):
         self.values = {}

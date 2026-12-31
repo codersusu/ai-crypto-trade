@@ -8,6 +8,8 @@
 
 ## 项目索引与状态
 
+- **模拟盘跟踪。** [六账户盘口对照和 168 条成本与容量敏感性路径](RESEARCH.md#模拟盘跟踪与成交敏感性)。F 自 2027-01-01 UTC 的调仓起使用[逐批盘口成交与独立空头限额](paper/OPERATIONS.md#f-的盘口成交与空头限额)。保留此前账本，CF 和其他四账保持原口径。
+
 - **研究。** [第十二轮](RESEARCH.md#第十二轮)对六套日频组合比较了提高保证金档位、放大目标、按信号加仓。建议保留原始基线，用限仓方式提高资金利用率。小币多空独立观察，纯多作对照。
 - **日频模拟。** `paper-trading` 分支承载 [六账户模拟系统与运行手册](paper/OPERATIONS.md)。每户独立以 1,000 USDT 空仓起跑。C、E、C 受限加仓、E 多头 1.5 倍、F 小币多空和 CF 受限择时共用公开行情，CF 先将 80% C 与 20% F 净额合并。看板、只读 API、Worker、PostgreSQL 和 Telegram 属于同一部署方案。历史[五账户配置](research/data10/simulation.json)仅供复算。
 - **复算。** 规则和账本在 [engine](engine)，各轮数据来源和输入校验在 [research](research)，核验过的结果在 [results](results)。以轮次目录查找。原始公开下载缓存可按[第七轮来源](research/data7/download_index.csv.gz)、[第九轮来源](research/data9)和[第十一轮来源](research/data11)定位。冻结行情和离线复算包另存，源码仓库不能替代行情备份。

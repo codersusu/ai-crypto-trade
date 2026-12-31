@@ -1,4 +1,4 @@
-"""Forward execution checks for tradable order sizes. Never modifies the six ledgers.
+"""Public order-book capture for F settlement and independent execution diagnostics.
 
 For short, predefined observation windows, align the public incremental depth
 stream with a REST snapshot. Compare crossing the spread to waiting in the
@@ -16,29 +16,13 @@ from websockets.asyncio.client import connect as socket
 from websockets.exceptions import WebSocketException
 
 from . import BOOKS, HOUR
-from .engine import DEPTH_AT
+from .bookfill import DELAY_MS, DEPTH_AT, FRESH_MS, MODEL, F, split
 from .ledger import Incomplete
 from .market import hourly, positive
 
-DELAY_MS = 500
 PASSIVE_MS = 30000
 WARM_UP = 45
-FRESH_MS = 2500
 SOCKET_ERRORS = (WebSocketException, OSError, TimeoutError, Incomplete, KeyError, ValueError, TypeError)
-
-
-def split(order):
-    """Allocate whole lots using only the intent. Preserve all requested units."""
-    if order["reason"] or not order["delta"]:
-        return {}
-    step = order["step"]
-    lots = round(abs(order["delta"]) / step)
-    minimum = max(1, ceil(order["min_qty"] / step - 1e-8))
-    if order["side"] == "add":
-        minimum = max(minimum, ceil(order["threshold"] / order["ref"] / step - 1e-8))
-    count = max(1, min(4, lots // minimum))
-    slots = {1: (0,), 2: (0, 2), 3: (0, 1, 3), 4: (0, 1, 2, 3)}[count]
-    return {slot: (lots // count + int(i < lots % count)) * step for i, slot in enumerate(slots)}
 
 
 def children(intents, index):
@@ -230,6 +214,8 @@ class Capture:
         self.prints = {k: Prints() for k in keys}
         self.live = set()
         self.offline = set()
+        self.mark_reader = None
+        self.f_marks = None
 
     def ms(self):
         return int(self.api.now() * 1000)
@@ -298,6 +284,8 @@ class Capture:
             await self.wait(at)
             entry = self.ms()
             a = self.levels(entry) if 0 <= entry - at <= 1000 else {}
+            if self.mark_reader:
+                self.f_marks = dict(at=entry, values=self.mark_reader(entry / 1000))
             feed = "market" in self.live
             await self.wait(entry + DELAY_MS)
             action = self.ms()
@@ -337,7 +325,7 @@ def evaluate_child(order, q, z):
     return child_stats(order, q, z["arrival"], z["active"], z["trades"])
 
 
-async def probe(db, api, s):
+async def probe(db, api, s, mark_reader=None):
     now = api.now()
     t = hourly(now)
     if s["last_ts"] != t or not s["pending"]:
@@ -349,7 +337,13 @@ async def probe(db, api, s):
         keys = {o["symbol"] for rows in orders.values() for o, _ in rows}
         if not keys:
             continue
-        src = await Capture(api, keys).observe((t + offset) * 1000)
+        capture = Capture(api, keys)
+        if mark_reader and any(
+            o.get("model") == MODEL and o["side"] == "add" for o, _ in orders.get(F, [])
+        ):
+            need = set(s["books"][F]["qty"]) | {o["symbol"] for o in s["pending"][F] if not o["reason"]}
+            capture.mark_reader = lambda at: mark_reader(need, at)
+        src = await capture.observe((t + offset) * 1000)
         data = {
             name: [evaluate_child(o, q, src[o["symbol"]]) for o, q in rows]
             for name, rows in orders.items()
@@ -357,6 +351,8 @@ async def probe(db, api, s):
         with db.atomic():
             db.add("probe", t, data, str(j), api.now())
             db.add("probe_inputs", t, src, str(j), api.now())
+            if capture.f_marks is not None:
+                db.add("f_marks", t, capture.f_marks, str(j), api.now())
         return
 
 
@@ -384,6 +380,7 @@ def quality(requests, observations):
         seen=len(confirmed),
         unknown=expected - len(confirmed),
         active=amount,
+        crossed_notional=notional,
         min_reject=sum(r["state"] == "minimum" for r in confirmed),
         coverage=ratio(confirmed, "size"),
         ratio=ratio(crosses, "aggressive"),

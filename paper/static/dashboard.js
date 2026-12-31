@@ -28,7 +28,7 @@ const meanings={
  F_base:"流动性排名 72 名以外的合格币，按剔除 BTC 敏感度的 30 日残差动量，每日多二空二，分七日建仓。",
  CF_guard:"先将 80% C 与 20% F 同币净额合并，再使用 C 的强度开关及单币和总空头限额。"
 };
-const labels={cut:"减仓",add:"加仓",fund:"资金费",terminal:"合约终止",filled:"全部成交",capacity:"日容量",lot:"步长",minimum:"最小单",hour_limit:"小时容量",collateral:"额度",rounded:"按步长取整",no_price:"缺少报价",contract:"合约变更",risk_stop:"风险冻结"};
+const labels={cut:"减仓",add:"加仓",fund:"资金费",terminal:"合约终止",filled:"全部成交",capacity:"日容量",lot:"步长",minimum:"最小单",hour_limit:"小时容量",collateral:"额度",rounded:"按步长取整",no_price:"缺少报价",contract:"合约变更",risk_stop:"风险冻结",short_limit:"空头限额复核",book_gap:"盘口或标记价缺测",book_depth:"盘口深度或限价",post_min:"子单低于门槛"};
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const valid=x=>typeof x==="number"&&Number.isFinite(x);
 const fmt=(x,d=2)=>valid(x)?(Math.abs(x)<.5*10**(-d)?0:x).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d}):"—";
@@ -73,6 +73,9 @@ function deliveryStatus(){
  return d?.last_sent?badge("已获回执","soft"):badge("待首个回执","amber");
 }
 const weightsFor=k=>mainSignal()?.targets?.[k]||{};
+const depthModel=x=>x?.model==="depth-v1";
+const depthDate=()=>time(data.status.f_depth_from,"date");
+const depthNote=()=>data.status.f_depth_from?`F 自 ${depthDate()} UTC 起按盘口模拟，保留此前账本。CF 沿用原规则。`:"";
 const share=(x,total)=>total>0&&valid(x)?x/total:null;
 const sameDay=(ts,t)=>Math.floor(ts/86400)===Math.floor(t/86400);
 function countdown(){
@@ -129,7 +132,7 @@ function targetBars(){
     <path d="M${left} 0v23" stroke="#85988f" stroke-width=".28"/></svg>
     <span class="bar-value longtxt">${pct(l,1)}</span></button>`;
  }).join("")}</div>
- ${sub(`${time(sig.signal,"date")} 收盘信号 · ${first()?"预览权重，开盘后锁定":"原始目标，实际数量受容量与下单规则约束"}`)}`;
+ ${sub(`${time(sig.signal,"date")} 收盘信号 · ${first()?"预览权重，开盘后锁定":"目标权重，实际数量受容量与下单规则约束"}${sig.f_model==="depth-v1"?"。F 已应用空头限额。":""}`)}`;
 }
 function plot(series,meta,unit){
   if(series.length<2)return empty("尚无两个可比较的数据点");
@@ -170,7 +173,7 @@ function history(){
  if(points.length&&points[0].slot===data.status.start&&(hourly||points.length<=range)){
    items.unshift(Object.fromEntries([["t",data.status.start],...names.map(k=>[k,1000])]));
  }
- return panel("净值走势",plot(items,names.map((k,i)=>[k,code[k],i]),"u")+sub(unit+"，单位 USDT。滑动查看各期数值。"),
+ return panel("净值走势",plot(items,names.map((k,i)=>[k,code[k],i]),"u")+sub(unit+"，单位 USDT。滑动查看各期数值。"+depthNote()),
   tab(available.length?{1:"24 小时",7:"7 日",30:"30 日",90:"90 日",366:"1 年"}:{1:"24 小时"},hourly?1:range,"range"),"plotbox");
 }
 function overview(){
@@ -207,34 +210,38 @@ function overview(){
 }
 function account(){
  const z=current(),pos=z.pos||{},risk=z.risk||{},w=weightsFor(book),shadow=mainSignal();
- const ids=Array.from(new Set([...Object.keys(pos),...Object.keys(w)]));
+ const upgraded=book==="F_base"&&data.status.f_depth_from;
+ const raw=book==="F_base"&&shadow?.f_model==="depth-v1"?shadow.f_raw:null;
+ const ids=Array.from(new Set([...Object.keys(pos),...Object.keys(w),...Object.keys(raw||{})]));
+ const targetHead=raw?["原始权重",first()?"风控预览":"风控目标"]:[first()?"预览权重":"目标权重"];
  const exposure=Object.fromEntries((extra?.exposure||[]).map(o=>[o.symbol,o]));
  const pnl=Object.entries(exposure).map(([k,v])=>[k,v.flows+(pos[k]?.value||0),v.funding||0]).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
  const pendingOnly=Object.keys(pos).length===0;
  const rows=ids.sort((a,b)=>Math.abs(pos[b]?.value||0)-Math.abs(pos[a]?.value||0)||Math.abs(w[b]||0)-Math.abs(w[a]||0)).map(k=>{
   const p=pos[k],exit=data.exit?.books?.[book]?.[k];
   const windows=exit?.status==="ok"?exit.windows+" 次":exit?.status==="blocked"?"无容量":"—";
-  if(pendingOnly)return tr([`<b>${coin(k)}</b>`,badge(w[k]>0?"拟做多":"拟做空",w[k]>0?"soft":"red"),pct(w[k],2,true),fmt((z.nav||0)*Math.abs(w[k]))]);
+  const weights=[...(raw?[pct(raw[k]||0,2,true)]:[]),`<span class="${color(w[k])}">${pct(shadow?(w[k]||0):null,2,true)}</span>`];
+  if(pendingOnly)return tr([`<b>${coin(k)}</b>`,!w[k]?"—":badge(w[k]>0?"拟做多":"拟做空",w[k]>0?"soft":"red"),...weights,fmt((z.nav||0)*Math.abs(w[k]||0))]);
   return tr([`<b>${coin(k)}</b>`,p?badge(p.qty>0?"多":"空",p.qty>0?"soft":"red"):"—",units(p?.qty),units(p?.cost),units(p?.price),
-    cash(p?.pnl),pct(share(p?.value,z.nav),2,true),`<span class="${color(w[k])}">${pct(shadow?(w[k]||0):null,2,true)}</span>`,windows]);
+    cash(p?.pnl),pct(share(p?.value,z.nav),2,true),...weights,windows]);
  });
  const cases={room5:"5% 维持保证金",room10:"10% 维持保证金",single:"最大空头上涨 500%",pair:"前两大空头各涨 500%",broad:"全部空头上涨 200%",joint:"多头跌 50% 且空头涨 100%",extreme:"最大空头上涨 1,131%"};
  const worst=data.hours.filter(r=>r.payload[book]).reduce((a,r)=>Math.min(a,r.payload[book].room10),Infinity);
  const remain=Object.entries(cases).map(([k,v])=>kv(v,cash(risk[k]))).join("");
  const costs=valid(z.fees)?-z.fees:null;
- return `${bookSelect()}<div class="explain">${idLabel(book)}<span>${meanings[book]}</span></div>
+ return `${bookSelect()}<div class="explain">${idLabel(book)}<span>${meanings[book]}${upgraded?`自 ${depthDate()} UTC 起，单币空头目标上限 7%，总空头 25%，每笔加仓前按实仓复核，削减额度不再分配。`:""}</span></div>
  <section class="summary panel">
   ${stat("当前净值",fmt(z.nav),`累计 ${pct(z.gain,2,true)}`)}
   ${stat("多头 / 空头",pct(share(z.long,z.nav),1)+" <em>/</em> "+pct(share(z.short,z.nav),1),`总敞口 ${pct(share(z.gross,z.nav),1)}`)}
   ${stat("当前回撤",pct(z.drawdown),`日末最大回撤 ${pct(z.low)}`)}
   ${stat("新增融资额度",fmt(z.limit,1)+"×",z.stopped?"冻结加仓":`待结算指令 ${z.awaiting??0} 笔`)}
  </section>
- ${panel(pendingOnly?"待执行目标":"仓位与目标",table(pendingOnly?["合约","方向","目标权重","名义额 / USDT"]:["合约","方向","数量","成本均价","标记价","未实现损益","当前权重",first()?"预览权重":"目标权重","预计退出"],rows,"尚无仓位或有效目标")+
-  sub(`${shadow?time(shadow.signal,"date")+" 收盘信号 · ":"今日尚无锁定目标。"}${pendingOnly?"当前空仓。名义额按当前净值估算，尚未成交。":"按标记价估值。正值为多头，负值为空头。"}实际交易受步长、容量和保证金额度约束。${!pendingOnly&&data.exit?"退出次数按 "+time(data.exit.day,"date")+" 已完成的减仓窗口容量估算。":""}`),badge(first()?"首轮待锁定":time(data.live?.ts,"time")+" UTC"))}
+ ${panel(pendingOnly?"待执行目标":"仓位与目标",table(pendingOnly?["合约","方向",...targetHead,"名义额 / USDT"]:["合约","方向","数量","成本均价","标记价","未实现损益","当前权重",...targetHead,raw?"退出压力":"预计退出"],rows,"尚无仓位或有效目标")+
+  sub(`${shadow?time(shadow.signal,"date")+" 收盘信号 · ":"今日尚无锁定目标。"}${raw?`${time(shadow.day,"date")} UTC 调仓，空头目标合计由 ${pct(sumSide(raw,-1))} 调至 ${pct(sumSide(w,-1))}。`:""}${pendingOnly?"当前空仓。名义额按当前净值估算，尚未成交。":"按标记价估值。正值为多头，负值为空头。"}实际交易受步长、容量和保证金额度约束。${!pendingOnly&&data.exit?"退出次数按 "+time(data.exit.day,"date")+" 已完成的减仓窗口容量估算。"+(upgraded?"此项沿用 0.01% 小时上限，仅作压力参考。":""):""}`),badge(first()?"首轮待锁定":time(data.live?.ts,"time")+" UTC"))}
  <div class="split">
  ${panel("累计损益归因",`<div class="rows">${kv("已实现价差",cash(z.realized))}${kv("未实现价差",cash(z.unreal))}
- ${kv("已结算资金费",cash(z.funding))}${kv("综合交易摩擦",cash(costs))}${kv("终止损失",cash(-z.terminal))}
- ${kv("净损益",cash(z.nav-1000))}</div>${sub("USDT · 交易摩擦已包含手续费、价差和冲击，盘口估算单列。")}`)}
+ ${kv("已结算资金费",cash(z.funding))}${kv(upgraded?"账本扣费":"综合交易摩擦",cash(costs))}${kv("终止损失",cash(-z.terminal))}
+ ${kv("净损益",cash(z.nav-1000))}</div>${sub(upgraded?`USDT · ${depthDate()} UTC 前按综合摩擦扣费，此后仅扣 5 bp 手续费，滑点计入成交价。`:"USDT · 交易摩擦已包含手续费、价差和冲击，盘口估算单列。")}`)}
  ${panel("压力后剩余额度",`<div class="rows">${remain}${kv("最近 24 小时最低 10% 余量",fmt(worst))}</div>`+
  sub(`USDT · ${z.awaiting?"同时考虑待成交指令成交前后的较差结果。":"按已成交持仓估算。"}最大空头 ${coin(risk.leader)||"—"}。负数表示假设情景下的缺口，不等于实际亏损，也不能推断真实强平价。`))}
  </div>${panel("单币累计贡献",table(["合约","价格及交易成本","资金费","净贡献"],pnl.map(([k,v,f])=>tr([coin(k),cash(v-f),cash(f),cash(v)])),"尚无成交，暂无单币归因"),"USDT")}`;
@@ -242,19 +249,19 @@ function account(){
 function missedPanel(stats){
  const entries=Object.entries(stats.missed||{}).filter(([_,v])=>v>1e-6).sort((a,b)=>b[1]-a[1]);
  if(!entries.length)return "";
- const names={...labels,capacity:"日容量与单笔上限",minimum:"提交前最小单",post_min:"成交时最小单",unknown:"无法复核",hour_limit:"小时成交量上限"};
+ const names={...labels,capacity:"日容量与单笔上限",minimum:"提交前最小单",post_min:depthModel(stats)?"子单低于最小量或金额":"成交时最小单",unknown:"无法复核",hour_limit:"小时成交量上限"};
  const sum=entries.reduce((s,[_,x])=>s+x,0);
  return panel("未成交金额拆解",table(["受限环节","金额 / USDT","占未成交","占全部意向"],entries.map(([key,x])=>
    tr([esc(names[key]||key),fmt(x,3),pct(share(x,sum),1),pct(share(x,stats.desired),1)])))+
-   sub("按开盘参考价依次扣除额度、日容量、交易规格、小时容量与结算时的最小单，每笔差额只计算一次。未成交名义额不代表交易损失。"),
+   sub((depthModel(stats)?"按风控目标形成调仓意向。缺测子单不补成交，盘口深度、限价及最低交易门槛单独核对。":"按开盘参考价依次扣除额度、日容量、交易规格、小时容量与结算时的最小单。")+"每笔差额只计算一次。未成交名义额不代表交易损失。"),
    badge(fmt(sum)+" USDT"));
 }
-function bookProbe(p){
+function bookProbe(p,depth){
  if(!p?.count)return panel("按最小单拆分",empty("有调仓指令后，在日报中显示公开盘口与成交样本。"));
  const ms=x=>valid(x)?fmt(x,0)+" ms":"—";
  const show=(a,flag)=>flag?pct(a,1):"—";
  return `<div class="split">
- ${panel("主动吃单估算",`<div class="rows">
+ ${panel(depth?"不限价吃单参考":"主动吃单估算",`<div class="rows">
  ${kv("可核对 / 计划子单",fmt(p.seen,0)+" / "+fmt(p.count,0))}
  ${kv("调整后仍低于门槛",fmt(p.min_reject,0)+" 笔")}
  ${kv("可见十档成交占比",show(p.ratio,p.seen))}
@@ -262,7 +269,7 @@ function bookProbe(p){
  ${kv("报价时延 P95",ms(p.age))}
  ${kv("观察间隔 P95",ms(p.latency))}
  ${kv("费用假设 2 / 5 / 10 bp",["2","5","10"].map(r=>fmt(p.costs[r],3)).join(" / "))}
- </div>`+sub("先按最小名义额和步长拆成 1–4 笔。到达时看中价，约 500 ms 后按对手盘估算。费用一行含价差和冲击，单位 USDT。"))}
+ </div>`+sub((depth?"独立按可见十档估算，未应用加仓限价，不计入账本。":"先按最小名义额和步长拆成 1–4 笔。到达时看中价，约 500 ms 后按对手盘估算。")+"费用一行含价差和冲击，单位 USDT。"))}
  ${panel("被动挂单估算",`<div class="rows">
  ${kv("有连续成交证据",fmt(p.passive_seen,0)+" 笔")}
  ${kv("可核对名义额占比",pct(p.passive_coverage,1))}
@@ -274,15 +281,31 @@ function bookProbe(p){
  </div>`+sub("以同侧最优价观察 30 秒，首笔和完成用有相应成交的样本。缺数计入计划分母。真实排队位置未知，两种估算均不入账。"))}
  </div>`;
 }
+function crossBookReport(day){
+ if(!day?.execution) return "";
+ const rows=names.map(k=>{
+   const m=day.execution[k]||{},p=m.probe||{},c=p.costs||{};
+   // The first report stored fee scenarios. Their difference recovers the
+   // traded notional from the same observations without rewriting that day.
+   const traded=p.crossed_notional??((c["10"]-c["2"])/.0008);
+   const bp=traded>0?10000*c["5"]/traded:null;
+   const hit=valid(p.active)&&m.desired>0?p.active/m.desired:null;
+   return tr([idLabel(k),fmt(m.desired),pct(m.ratio,2),pct(hit,2),valid(bp)?fmt(bp)+" bp":"—",pct(p.coverage,1)]);
+ });
+ return panel("六账户执行对照",table(["账户","调仓意向","账本执行率","十档估算","估算成本","采样覆盖"],rows)+
+   sub("执行率均以各自调仓意向为分母，缺测计入未成交。十档估算使用通过提交规则的子单，不含 F 的逐笔风控和限价。估算成本为相对到达中价的滑点加 5 bp 手续费，按估算成交额加权。各账户独立模拟，共用部分盘口。"),badge(time(day.time,"date")+" UTC"));
+}
 function ordersPage(){
  const batches=extra?.orders||[],tx=extra?.tx||[],day=data.report,stats=day?.execution[book]||{};
+ const depth=book==="F_base"&&depthModel(stats);
+ const mixed=book==="F_base"&&(data.status.f_depth_from||depth||batches.some(a=>a.rows?.some(depthModel)));
  const fillRows=[];
  for(const a of batches.filter(r=>r.kind==="intent")){
    const results=batches.find(r=>r.slot===a.slot&&r.kind==="fills");
    for(const o of a.rows||[]){
      const result=results?.rows?.find(r=>r.symbol===o.symbol);
      const reason=result?.reason||o.reason;
-     fillRows.push(tr([time(a.slot),coin(o.symbol),labels[o.side],units(o.diff),units(o.delta),
+     fillRows.push(tr([time(a.slot),coin(o.symbol),labels[o.side],...(mixed?[depthModel(o)||depthModel(result)?"盘口":"小时"]:[]),units(o.diff),units(o.delta),
        units(result?.qty),units(result?.price),fmt(result?.fee,4),
        badge(labels[reason]||"待结算",!reason?"amber":reason==="filled"||reason==="rounded"?"soft":"amber")]));
    }
@@ -294,19 +317,20 @@ function ordersPage(){
  const bookTab=tab({target:"调仓指令",cash:"资金流水",schedule:"窗口记录"},activeTab,"order-tab");
  const tbl=activeTab==="cash"?table(["时间","合约","类型","数量","价格","费率","费用","记账变动"],money,"尚无成交或资金费记录"):
   activeTab==="schedule"?table(["窗口 UTC","操作","记录时间","启动延迟","状态"],windows,"首个减仓窗口从 01:00 UTC 开始"):
-  table(["窗口 UTC","合约","方向","意向数量","提交数量","成交数量","窗口均价","费用","结果"],fillRows,"等待首个调仓指令，未达到最小单的意向也会列出");
- return `${bookSelect()}
+  table(["窗口 UTC","合约","方向",...(mixed?["模型"]:[]),"意向数量","提交数量","成交数量",mixed?"成交均价":"窗口均价","费用","结果"],fillRows,"等待首个调仓指令，未达到最小单的意向也会列出");
+ const model=`<div class="rows">${kv("意向名义金额",fmt(stats.desired)+" USDT")}${kv("提交名义金额",fmt(stats.quote)+" USDT")}${kv("已成交名义金额",fmt(stats.notional)+" USDT")}${kv("未成交意向",fmt(stats.skipped,0)+" 笔")}${depth?kv("手续费",fmt(stats.paid,4)+" USDT"):""}</div>`;
+ return `${bookSelect()}${mixed?`<div class="explain">${idLabel(book)}<span>${depthNote()} 汇总指标按最近日报展示，逐笔记录按所属窗口展示。</span></div>`:""}
  <section class="summary panel">
   ${stat("有成交 / 全部意向",fmt(stats.filled,0)+" <em>/ "+fmt(stats.count,0)+"</em>",day?time(day.time,"date")+" 调仓":"等待 03:10 UTC 日报")}
   ${stat("名义执行率",pct(stats.ratio,1),`含 ${fmt(stats.partial,0)} 笔部分成交`)}
-  ${stat("盘口覆盖率",pct(stats.coverage,1),"每笔计划 4 次采样")}
-  ${stat("吃单滑点 P95",fmt(stats.p95,2)+" <em>bp</em>",`中位数 ${fmt(stats.p50)} bp`)}
+  ${depth?stat("缺测 / 计划子单",fmt(stats.unseen,0)+" <em>/ "+fmt(stats.children,0)+"</em>","缺测不补成交"):stat("盘口覆盖率",pct(stats.coverage,1),"每笔计划 4 次采样")}
+  ${depth?stat("成交加权滑点",sign(stats.slip)+" <em>bp</em>","相对到达中价 · 不含手续费"):stat("吃单滑点 P95",fmt(stats.p95,2)+" <em>bp</em>",`中位数 ${fmt(stats.p50)} bp`)}
  </section>
- ${panel("成交与结算",tbl+sub(activeTab==="cash"?"最近 120 笔。现金变动包含开平仓名义本金，损益归因见持仓页。":"UTC 时间。正数量买入，负数量卖出。整点到达后最多等待 180 秒确认先前数据，超时跳过。"),bookTab)}
- <div class="split">${panel("冻结模型",`<div class="rows">${kv("意向名义金额",fmt(stats.desired)+" USDT")}${kv("提交名义金额",fmt(stats.quote)+" USDT")}${kv("已成交名义金额",fmt(stats.notional)+" USDT")}${kv("未成交意向",fmt(stats.skipped,0)+" 笔")}</div>`+
- sub("按开盘参考价统计。01 时减仓、02 时加仓。在整小时结束后按该小时成交均价与容量结算，每侧计入 12–24 个基点的综合摩擦。"))}
+ ${panel("成交与结算",tbl+sub(activeTab==="cash"?"最近 120 笔。现金变动包含开平仓名义本金，损益归因见持仓页。":mixed&&activeTab==="target"?"正数量买入，负数量卖出。盘口单按子单成交量加权计价，窗口结束后入账。旧小时单采用窗口成交均价。":"UTC 时间。正数量买入，负数量卖出。整点到达后最多等待 180 秒确认先前数据，超时跳过。"),bookTab)}
+ <div class="split">${panel(depth?"盘口成交模型":mixed?"小时成交模型":"冻结模型",model+
+ sub(depth?"金额按开盘参考价统计。保留日容量，每单在四个时点中分 1–4 笔，约 500 ms 后按可见十档吃单。加仓逐档相对到达中价最多付出 20 bp，减仓可走满十档。滑点已计入成交价，另扣 5 bp 手续费，不能与旧版 12–24 bp 综合摩擦直接比较。":"按开盘参考价统计。01 时减仓、02 时加仓。在整小时结束后按该小时成交均价与容量结算，每侧计入 12–24 个基点的综合摩擦。"),mixed&&day?badge(time(day.time,"date")):"")}
  ${panel("四等份盘口参考",`<div class="rows">${kv("已观察快照",fmt(stats.seen,0))}${kv("可见深度覆盖下的可执行比例",pct(stats.depth,1))}${kv("相对小时均价的中位成本",fmt(stats.vs)+" bp")}</div>`+
- sub("用公开十档盘口，在窗口内分四次估算主动吃单。缺失采样计入分母，无法确定排队或真实成交。此处未逐份取整。该估算不改变主账净值。"))}</div>${missedPanel(stats)}${bookProbe(stats.probe)}`;
+ sub("用公开十档盘口，在窗口内分四次估算主动吃单。缺失采样计入分母，无法确定排队或真实成交。此处未逐份取整。该估算不改变主账净值。"))}</div>${missedPanel(stats)}${crossBookReport(day)}${bookProbe(stats.probe,depth)}`;
 }
 function attribution(){
  const days=data.daily.slice(-n);
@@ -334,7 +358,7 @@ function attribution(){
      return '<span class="'+color(v)+'">'+pct(v,2,true)+'</span>';
    })]));
  return panel("实际账户归因",table(["账户或差值","观察项","价格","资金费","成本","净收益"],rows)+
-   sub("各项按本账户区间起始净值归一化。差值行比较两账收益率，成本包含终止惩罚。CF 与 C+ 还存在净额和限仓差异。未满窗口时只展示已有完整日。"),
+   sub("各项按本账户区间起始净值归一化。差值行比较两账收益率，成本包含终止惩罚。CF 与 C+ 还存在净额和限仓差异。未满窗口时只展示已有完整日。"+(data.status.f_depth_from&&days.at(-1).slot>=data.status.f_depth_from?`自 ${depthDate()} UTC 起，F 的盘口滑点已计入价格列。`:"")),
    badge(days.length+" / "+n+" 个 UTC 日",days.length===n?"soft":"amber"));
 }
 function carryPanel(){
@@ -347,7 +371,7 @@ function carryPanel(){
     const v=rows[k];
     const label=v.poor&&v.expensive?"两项异常":v.poor?"资金费低":v.expensive?"摩擦偏高":"常态";
     return tr([idLabel(k),pct(v.funding,3,true),pct(v.p10,3,true),pct(v.costs,3),pct(v.p90,3),badge(v.ready?label:"待核对",v.ready&&!v.poor&&!v.expensive?"soft":"amber")]);
-  }))+sub("按近 30 个完整交易日归一到各账户期初权益。资金费为净收支，摩擦以支出列示。与本账户历史 2,157 个滚动窗口对照。"),
+  }))+sub("按近 30 个完整交易日归一到各账户期初权益。资金费为净收支，摩擦以支出列示。与本账户历史 2,157 个滚动窗口对照。"+(depthModel(data.report.execution?.F_base)?"F 的盘口交易按手续费、滑点和终止损失合计监测。滑点已含在成交价内，净值不重复扣减。":"")),
   badge("30 日 · 独立于信号监测"));
 }
 function alphaPage(){
@@ -381,7 +405,7 @@ function alphaPage(){
  <div class="split">${panel("逐日预测力",history.length>1?plot(history,[["ic","Rank IC",0]],"r"):
  empty("每个持有期结束后才计算排名相关性，未来收益不提前填充"))}
  ${panel("怎样判断信号变弱",`<ol class="guide">
- <li><b>预测力</b> 同一币池内比较信号排名和未来价格涨跌排名。交易日 02 时窗口均价要到 03 时后才可用。</li>
+ <li><b>预测力</b> 同一币池内比较信号排名和未来价格涨跌排名。交易日 02 时窗口均价要到 03 时后才可用。${group==="F"&&data.status.f_depth_from?"F 信号仍以窗口均价评估，升级后账户另按盘口记账。":""}</li>
  <li><b>疑似拥挤</b> 入场前强弱差高于历史 P90，同时入场后低于 P10。先查时延和流动性。</li>
  <li><b>复核</b> 以 1 日收益为告警口径。30 日双弱先排查，90 日两次连续月末双弱再提示人工复核。</li>
  </ol>`)}
@@ -405,6 +429,7 @@ function logs(){
  ${kv("超过 48 小时未发",fmt(data.delivery?.expired??0,0))}${kv("下次重试",data.delivery?.retry?time(data.delivery.retry):"—")}
  ${kv("独立心跳",s.watchdog?time(s.pinged):badge("未配置","amber"))}
  ${kv("实盘接口",badge("未接入","soft"))}${kv("行情来源","Binance USDⓈ-M")}
+ ${s.f_depth_from?kv("F 盘口规则起点",depthDate()+" UTC"):""}
  ${kv("运行编号",esc(s.run))}${kv("策略版本",esc(s.version))}</div>`)}
  </div>
  ${panel("最近告警",table(["触发 UTC","状态","事件","恢复 UTC"],alerts,"尚无告警事件"),badge(`${alertsOpen} 条未恢复`,alertsOpen?"amber":"soft"))}

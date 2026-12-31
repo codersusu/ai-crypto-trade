@@ -502,3 +502,76 @@ def test_checkpoint_failure_delivers_before_background_tasks(runner, monkeypatch
 
     asyncio.run(flush())
     assert len(reqs) == 2 and "已恢复" in reqs[1] and "启动与账本核验" in reqs[1]
+
+
+def test_f_book_settlement_survives_restart_and_one_missing_window(runner, monkeypatch):
+    from paper import bookfill
+    from paper.bookfill import DEPTH_AT, MODEL, F
+    from paper.execution import Capture, probe
+
+    e = runner
+    d = e.api.start
+    monkeypatch.setattr(bookfill, "START", d)
+    api = e.api
+    assert tick(e, 0) and tick(e, 1) and tick(e, 2)
+    assert e.state["work"]["f_model"] == MODEL
+    db = e.db
+    decision = db.recent("decision")[0][2]
+    assert decision["f_model"] == MODEL and decision["f_raw"]
+    assert all(v >= -0.07 for v in decision["targets"][F].values())
+
+    def marks(keys, now):
+        return {k: dict(ts=now - 0.2, price=api.px[k]) for k in keys}
+
+    async def observe(self, at):
+        assert self.mark_reader
+        self.f_marks = dict(at=at, values=self.mark_reader(at / 1000))
+        data = {}
+        for k in self.books:
+            p = api.px[k]
+
+            def snap(ts, p=p):
+                return dict(
+                    bids=[[p * 0.999, 1e9]],
+                    asks=[[p * 1.001, 1e9]],
+                    seq=17,
+                    anchor=14,
+                    exchange=ts - 100,
+                    received=ts - 80,
+                    observed=ts,
+                    gaps=0,
+                )
+
+            data[k] = dict(arrival=snap(at), active=snap(at + 500), trades=[])
+        return data
+
+    monkeypatch.setattr(Capture, "observe", observe)
+    for lag in DEPTH_AT[1:]:
+        api.clock = d + 2 * HOUR + lag - 20
+        asyncio.run(probe(db, api, e.state, marks))
+        asyncio.run(probe(db, api, e.state, marks))
+    assert len(db.recent("f_marks")) == len(db.recent("probe_inputs")) == 3
+    saved, market = db.load()
+    e = Engine(db, api, saved, market)
+    assert tick(e, 3, 601)
+    report(db, d, e.state, api.now())
+    result = db.recent("report")[0][2]["execution"]
+    f = result[F]
+    assert f["model"] == MODEL and f["slip"] == pytest.approx(10)
+    assert 0 < f["unseen"] < f["children"] and f["missed"]["book_gap"] > 0
+    assert "hour_limit" not in f["missed"]
+    assert f["notional"] + sum(f["missed"].values()) == pytest.approx(f["desired"])
+    assert f["paid"] == pytest.approx(e.state["books"][F]["fees"])
+    assert all("model" not in rec for k, rec in result.items() if k != F)
+    assert db.conn.execute(
+        "SELECT COUNT(*) FROM sim.alerts WHERE run=%s AND code='depth-gap-F-2' AND closed IS NULL",
+        (db.run,),
+    ).fetchone() == (1,)
+    assert db.verify(e.state) == db.journal_size()
+    s, st = db.load()
+    restored = Engine(db, api, s, st)
+    assert not tick(restored, 3, 700)
+    for i in range(4, 25):
+        assert tick(restored, i)
+    assert db.recent("daily")[0][2][F]["slippage"] > 0
+    assert db.verify(restored.state) == db.journal_size()

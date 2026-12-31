@@ -7,7 +7,7 @@ window. All I/O for that transition precedes the PostgreSQL transaction.
 
 from copy import deepcopy
 
-from . import BOOKS, DAY, HOUR, VERSION, daystr
+from . import BOOKS, DAY, HOUR, VERSION, bookfill, daystr
 from .ledger import (
     Incomplete,
     book,
@@ -24,7 +24,6 @@ from .market import active, daily, hourly, refresh
 OPEN_GRACE = 180  # seconds after the boundary to observe newly finalized inputs
 READY_BY = 45 * 60  # never arm a new cycle late in the first hour
 SETTLE_LAG = 18
-DEPTH_AT = (240, 960, 1860, 2760)
 
 
 def initial(now):
@@ -115,6 +114,9 @@ def ledger_day(s, close):
             low=b["low"],
             count=len(z["pos"]),
         )
+        if name == bookfill.F and s.get("f_slip") is not None:
+            # Already in price P&L. Only used for a comparable friction diagnostic.
+            result[name]["slippage"] = s.pop("f_slip")
     return result
 
 
@@ -195,7 +197,7 @@ async def confirm_rates(db, api, s, ts):
     return post_rates(s, ts, late), list(late.values())
 
 
-def finalize(s, previous, candles, ranges):
+def finalize(s, previous, candles, ranges, child_fills=None):
     """Finish only previously committed orders. Rejected and partial rows are retained."""
     fills, events, risks = {}, [], {}
     close = {k: r["close"] for k, r in ranges.items()}
@@ -210,9 +212,17 @@ def finalize(s, previous, candles, ranges):
             bar = candles.get(k, {})
             if not o["reason"] and k not in candles:
                 raise Incomplete(f"Hour not reconciled {k}")
-            ev, reason = settle(
-                b, o, bar.get("price", 0.0), bar.get("size", 0.0), previous, s["work"]["spent"][name]
-            )
+            metadata = {}
+            spent = s["work"]["spent"][name]
+            price = bar.get("price")
+            if name == bookfill.F and o.get("model") == bookfill.MODEL:
+                parts = (child_fills or {}).get(k, [])
+                ev, reason = bookfill.settle_book(b, o, parts, previous, spent)
+                price = ev["price"] if ev else None
+                s["f_slip"] = s.get("f_slip", 0.0) + sum(x.get("slip_cash", 0.0) for x in parts)
+                metadata = dict(model=bookfill.MODEL, children=parts, vwap=bar.get("price"))
+            else:
+                ev, reason = settle(b, o, price or 0.0, bar.get("size", 0.0), previous, spent)
             if ev:
                 events.append((name, ev))
                 done.append(ev)
@@ -224,7 +234,8 @@ def finalize(s, previous, candles, ranges):
                     committed=o["delta"],
                     qty=units,
                     ref=o["ref"],
-                    price=bar.get("price"),
+                    price=price,
+                    **metadata,
                     fee=ev["fee"] if ev else 0.0,
                     reason=reason,
                     missed=abs(o["diff"] - units) * o["ref"],
@@ -245,11 +256,12 @@ def finalize(s, previous, candles, ranges):
 def schedule(s, t, sig, last, rules, opens):
     if sig["day"] != t - 2 * DAY or last["day"] != t - DAY:
         raise Incomplete("Signal date mismatch")
+    allocation = bookfill.allocation(t, sig["targets"])
     goals, excluded = {}, set()
     allowed = active(rules, t)
     for name, b in s["books"].items():
         valid = {}
-        for k, w in sig["targets"][name].items():
+        for k, w in allocation["targets"][name].items():
             if k in allowed and sig["listings"].get(k) == allowed[k]["id"] and k in opens:
                 valid[k] = w
             else:
@@ -259,6 +271,7 @@ def schedule(s, t, sig, last, rules, opens):
     s["work"] = dict(
         day=t,
         desired=goals,
+        f_model=allocation.get("f_model"),
         opens=opens,
         rules={k: rules[k] for k in keys},
         adv={k: last["adv"].get(k, 0.0) for k in keys},
@@ -278,7 +291,7 @@ def schedule(s, t, sig, last, rules, opens):
         strong=sig["strong"],
         strength=sig["strength"],
         prior=sig["prior"],
-        targets=sig["targets"],
+        **allocation,
         opens=opens,
         units=goals,
     )
@@ -291,6 +304,10 @@ def commit_window(s, side, rules, now):
         plans = orders(
             name, b, w["desired"][name], w["opens"], w["adv"], w["rules"], w["spent"][name], side
         )
+        if name == bookfill.F and w.get("f_model") == bookfill.MODEL:
+            w["f_cash"] = b["cash"]
+            for order in plans:
+                bookfill.tag_order(order)
         for o in plans:
             k = o["symbol"]
             rule = rules.get(k)
@@ -359,7 +376,7 @@ class Engine:
                 dict(
                     day=sig["day"] + 2 * DAY,
                     signal=sig["day"],
-                    targets=sig["targets"],
+                    **bookfill.allocation(sig["day"] + 2 * DAY, sig["targets"]),
                     strong=sig["strong"],
                     strength=sig["strength"],
                     prior=sig["prior"],
@@ -389,7 +406,18 @@ class Engine:
             if ranges or bars:
                 marks = {k: [r["low"], r["high"], r["close"]] for k, r in ranges.items()}
                 records.append(("hour_input", previous, dict(bars=bars, marks=marks, late=late)))
-            dealt, fills, risks = finalize(s, previous, bars, ranges)
+            parts = bookfill.replay_window(self.db, s, previous)
+            dealt, fills, risks = finalize(s, previous, bars, ranges, parts)
+            if s["work"].get("f_model") == bookfill.MODEL and h in (2, 3):
+                n = sum("book_gap" in piece["missed"] for rows in parts.values() for piece in rows)
+                notices.append(
+                    (
+                        f"depth-gap-F-{h - 1}",
+                        bool(n),
+                        f"F · UTC {h - 1:02d} 时盘口或风险标记缺测 {n} 笔子单，未补成交",
+                        "orange",
+                    )
+                )
             events.extend(dealt)
             if fills:
                 records.append(("fills", previous, fills))
