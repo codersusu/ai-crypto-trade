@@ -721,3 +721,37 @@ def test_shadow_only_feed_outage_retains_last_pair_without_gating_primary(runner
         "SELECT count(*) FROM sim.alerts WHERE run=%s AND code='shadow-halt' AND closed IS NULL",
         (e.db.run,),
     ).fetchone() == (1,)
+
+
+def test_nav_history_uses_interval_end_and_has_no_daily_lookback_cap(runner):
+    e = runner
+    start = e.api.start
+    last = start + 401 * DAY + 9 * HOUR
+    rows = {k: dict(nav=1101.25, risk="omit") for k in BOOKS}
+    with e.db.atomic():
+        e.db.show("status", dict(start=start, last=last), last)
+        for day in range(401):
+            e.db.add("daily", start + day * DAY, rows)
+        # Exclude an out-of-range slot, and don't expose an unconfirmed close.
+        for offset in (0, 1, 25, 33, 31 * 24, 31 * 24 + 1):
+            e.db.add("hour", last - offset * HOUR, rows)
+    attempts.clear()
+    with TestClient(app, base_url="https://testserver") as client:
+        assert client.get("/api/nav").status_code == 401
+        auth = client.post(
+            "/login",
+            headers={"origin": "https://testserver"},
+            json={"password": os.environ["DASHBOARD_PASSWORD"]},
+        )
+        assert auth.status_code == 204
+        response = client.get("/api/nav")
+        assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+        nav = response.json()
+        assert nav["initial"] == BANK and nav["run"] == e.db.run and nav["start"] == start
+        assert len(nav["days"]) == 401
+        assert nav["days"][0]["t"] == start + DAY
+        assert nav["days"][-1]["t"] == start + 401 * DAY
+        assert [x["t"] for x in nav["hours"]] == [
+            last - i * HOUR for i in (31 * 24 - 1, 32, 24, 0)
+        ]
+        assert nav["hours"][-1] == dict(t=last, **dict.fromkeys(BOOKS, 1101.25))

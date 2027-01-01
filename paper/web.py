@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from psycopg.rows import dict_row
 
-from . import BOOKS
+from . import BANK, BOOKS, DAY, HOUR
 from .db import READ_ROLE, connect, run_id
 
 STATIC = Path(__file__).with_name("static")
@@ -241,6 +241,38 @@ def overview():
             (run,),
         ).fetchall()
     return data
+
+
+@app.get("/api/nav")
+def nav_history():
+    """End-of-interval NAV, independent of overview and risk lookback limits."""
+    run = run_id()
+    with database() as c:
+        row = c.execute(
+            "SELECT payload FROM sim.viewdata WHERE run=%s AND tag='status'", (run,)
+        ).fetchone()
+        status = row["payload"] if row else {}
+        start = status.get("start", 0)
+        end = status.get("last", 0)
+        result = dict(run=run, start=start, initial=BANK, hours=[], days=[])
+        if not start or end <= start:
+            return result
+        # The worker posts slot = beginning of the closed interval. Never turn
+        # live marks into historical closes. Return NAV alone, not full risk data.
+        for kind, width, since, field in (
+            ("daily", DAY, start, "days"),
+            ("hour", HOUR, max(start, end - 31 * DAY), "hours"),
+        ):
+            rows = c.execute(
+                """SELECT slot, (SELECT jsonb_object_agg(key, value->'nav')
+                          FROM jsonb_each(h.payload) WHERE key = ANY(%s)) AS nav
+                   FROM sim.history h
+                   WHERE run=%s AND kind=%s AND slot BETWEEN %s AND %s ORDER BY slot""",
+                (list(BOOKS), run, kind, since, end - width),
+            )
+            for r in rows:
+                result[field].append(dict(t=r["slot"] + width, **(r["nav"] or {})))
+    return result
 
 
 @app.get("/api/book/{name}")

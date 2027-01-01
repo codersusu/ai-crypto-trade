@@ -55,7 +55,8 @@ const stat=(a,b,c="",cl="")=>`<div class="stat"><span>${a}</span><strong class="
 const kv=(a,b)=>`<div class="kv"><span>${a}</span><b>${b}</b></div>`;
 const jump=(route,label)=>`<a class="jump" href="#${route}">${label} ${icon("arrow",15)}</a>`;
 const idLabel=k=>`<b class="id i${names.indexOf(k)}">${code[k]}</b>`;
-let view="overview",book="C_base",data,extra,alphaRows=[],range=30,h=1,n=30,group="C",activeTab="target";
+let view="overview",book="C_base",data,extra,alphaRows=[],range=0,h=1,n=30,group="C",activeTab="target";
+let navData=null,navKey="";
 let epoch=0,base=0,lastOk=0,fetchNo=0,unreachable=false,plotData=[],nextStep=0;
 const now=()=>base?base+Math.floor((Date.now()-epoch)/1000):Math.floor(Date.now()/1000);
 const namesOf=()=>data.status.books;
@@ -137,6 +138,7 @@ function targetBars(){
  ${sub(`${time(sig.signal,"date")} 收盘信号 · ${first()?"预览权重，开盘后锁定":"目标权重，实际数量受容量与下单规则约束"}${sig.f_model==="depth-v1"?"。F 已应用空头限额。":""}`)}`;
 }
 function plot(series,meta,unit){
+  plotData=[];
   if(series.length<2)return empty("尚无两个可比较的数据点");
   plotData=series;
   const vals=series.flatMap(x=>meta.map(i=>x[i[0]])).filter(valid);
@@ -148,6 +150,9 @@ function plot(series,meta,unit){
   const x=i=>64+660*(span>0?(series[i].t-series[0].t)/span:i/(series.length-1)),y=v=>224-202*(v-a)/(b-a);
   const format=v=>unit==="u"?fmt(v,1):unit==="p"?pct(v,1):fmt(v,3);
   const last=series.at(-1),firstDay=series[0].t;
+  const axis=t=>span<=3*86400&&!sameDay(firstDay,last.t)?time(t):span<=86400?time(t,"hm"):
+     span>366*86400?time(t,"date"):time(t).slice(0,5);
+  const marks=[...new Set([0,...[.33,.66].map(f=>series.reduce((j,p,i)=>Math.abs(x(i)-64-660*f)<Math.abs(x(j)-64-660*f)?i:j,0)),series.length-1])];
   return `<div class="plot">
    <div class="plot-key" id="key">${meta.map(([k,label,c])=>`<span><b class="dot i${c}">●</b>${label} <strong>${format(last[k])}</strong></span>`).join("")}</div>
    <svg id="plot" viewBox="0 0 744 254" role="img" aria-label="历史曲线" preserveAspectRatio="xMidYMid meet" data-unit="${unit}">
@@ -155,29 +160,65 @@ function plot(series,meta,unit){
     ${meta.map(([k,label,c])=>{
       let skip=true;
       const path=series.map((p,i)=>{
-        if(!valid(p[k])){ skip=true;return ""; }
-        const move=skip?"M":"L";skip=false;return move+x(i)+" "+y(p[k]);
+        if(p.live||!valid(p[k])){ skip=true;return ""; }
+        const move=skip||p.gap?"M":"L";skip=false;return move+x(i)+" "+y(p[k]);
       }).join(" ");
-      return `<path d="${path}" fill="none" stroke="${colors[c]}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" ${k==="shadow"?'stroke-dasharray="4 5"':""}/>`;
+      const prev=series.at(-2);
+      const floating=last.live&&valid(last[k])?
+        (valid(prev[k])&&!last.gap?`<path d="M${x(series.length-2)} ${y(prev[k])} L724 ${y(last[k])}" stroke="${colors[c]}" stroke-width="2.3" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`:"")+
+        `<circle cx="724" cy="${y(last[k])}" r="3.7" fill="${colors[c]}"/>`:"";
+      return `<path d="${path}" fill="none" stroke="${colors[c]}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" ${k==="shadow"?'stroke-dasharray="4 5"':""}/>${floating}`;
     }).join("")}
-    ${[...new Set([0,Math.floor((series.length-1)*.33),Math.floor((series.length-1)*.66),series.length-1])].filter(i=>!i||i===series.length-1||x(i)>170&&x(i)<618).map(i=>`<text x="${x(i)}" y="249" text-anchor="${i===0?"start":i===series.length-1?"end":"middle"}">${time(series[i].t,last.t-firstDay<86400?"hm":"short").slice(0,5)}</text>`).join("")}
+    ${marks.filter(i=>!i||i===series.length-1||x(i)>224&&x(i)<566).map(i=>`<text x="${x(i)}" y="249" text-anchor="${i===0?"start":i===series.length-1?"end":"middle"}">${axis(series[i].t)}</text>`).join("")}
     <path d="M0 22V225" stroke="#637d76" stroke-dasharray="4 4" id="tracker" visibility="hidden"/>
    </svg>
    <div id="point" aria-live="polite"></div></div>`;
 }
+const navIdentity=s=>[s.run,s.start,s.last].join("/");
+async function loadNav(snap){
+ const s=snap.status;
+ if(!s?.start||navKey===navIdentity(s))return;
+ try{
+   const nav=await request("/api/nav");
+   if(nav.run!==s.run||nav.start!==s.start||!valid(nav.initial)||!Array.isArray(nav.days)||!Array.isArray(nav.hours))return;
+   if(s.last>s.start&&nav.hours.at(-1)?.t!==s.last)return;
+   navData=nav;navKey=navIdentity(s);
+ }catch{ /* Keep the health panel and positions available even if the series is down. */ }
+}
 function history(){
- const available=data.daily;
- const hourly=!available.length||range===1;
- const unit=hourly?"按最近 24 小时已核对的整点净值比较":"按 UTC 日末净值比较";
- const points=hourly?data.hours:available.slice(-(range+1));
- const items=points.map(r=>Object.fromEntries([
-   ["t",r.slot+(hourly?3600:86400)-1],...names.map(k=>[k,r.payload[k].nav])
- ]));
- if(points.length&&points[0].slot===data.status.start&&(hourly||points.length<=range)){
-   items.unshift(Object.fromEntries([["t",data.status.start],...names.map(k=>[k,1000])]));
+ const {status:s,health,live}=data;
+ const controls=tab({0:"全部",1:"24 小时",7:"7 日",30:"30 日",90:"90 日",366:"1 年"},range,"range");
+ const chart=body=>panel("净值走势",body,controls,"plotbox");
+ if(!navData||navKey!==navIdentity(s))return chart(empty("净值历史暂不可用，等待下次刷新"));
+ const day=86400,hour=3600;
+ const end=health.now,cutoff=range?Math.max(s.start,end-range*day):s.start;
+ const hourly=end-cutoff<=30*day;
+ const width=hourly?hour:day;
+ const items=(hourly?navData.hours:navData.days).filter(p=>p.t>=cutoff&&p.t<=end&&p.t>s.start).map(p=>({...p}));
+ if(cutoff===s.start)items.unshift({t:s.start,...Object.fromEntries(names.map(k=>[k,navData.initial]))});
+ const latest=navData.hours.at(-1);
+ if(!hourly&&latest&&latest.t>(items.at(-1)?.t||cutoff)&&latest.t<=end)items.push({...latest});
+ // A valuation is a separate, revocable point, never a settled hourly close.
+ const liveOK=health.alive&&health.fresh&&valid(live?.ts)&&end-live.ts<45&&live.ts<=end+5&&
+   names.every(k=>valid(live.cards?.[k]?.nav));
+ if(liveOK&&live.ts>(items.at(-1)?.t??cutoff)){
+    items.push({t:live.ts,live:true,...Object.fromEntries(names.map(k=>[k,live.cards[k].nav]))});
  }
- return panel("净值走势",plot(items,names.map((k,i)=>[k,code[k],i]),"u")+sub(unit+"，单位 USDT。滑动查看各期数值。"+depthNote()),
-  tab(available.length?{1:"24 小时",7:"7 日",30:"30 日",90:"90 日",366:"1 年"}:{1:"24 小时"},hourly?1:range,"range"),"plotbox");
+ if(items.length<2)return chart(empty("等待下一次净值更新"));
+ let missing=items[0].t-cutoff>=width;
+ for(let i=1;i<items.length;i++){
+    const p=items[i];
+    p.gap=p.t-items[i-1].t>(p.live?hour+60:width);
+    if(p.gap||names.some(k=>!valid(p[k])))missing=true;
+ }
+ const begin=items[0].t,last=items.at(-1);
+ const label=t=>time(t,"date")+" "+time(t,"hm");
+ const interval=`<div class="nav-period">${label(begin)} 至 ${label(last.t)} UTC</div>`;
+ const note=(range&&cutoff===s.start&&end-s.start<range*day?"所选时段长于运行时间，已显示全部记录。":"")+
+   (hourly?"每小时净值":"每日净值及最近整点")+"，单位 USDT。"+
+   (last.live?"虚线和圆点为最新浮动估值。":liveOK?"":"行情待核，仅显示已结算净值。")+
+   (missing?"部分净值记录缺失，断点处未补值。":"");
+ return chart(interval+plot(items,names.map((k,i)=>[k,code[k],i]),"u")+sub(note));
 }
 const samePeriod=c=>`${time(c.start,"date")} ${time(c.start,"hm")} 至 ${time(c.asof,"date")} ${time(c.asof,"hm")} UTC`;
 const pp=(a,b)=>{
@@ -526,6 +567,8 @@ async function refresh(){
      ["account","orders"].includes(view)?request("/api/book/"+book):null,
      view==="alpha"?request("/api/alpha"):[]]);
    if(id!==fetchNo)return;
+   if(view==="overview")await loadNav(snap);
+   if(id!==fetchNo)return;
    data=snap;extra=details;alphaRows=rows;
    lastOk=epoch=Date.now();base=data.health.now;unreachable=false;render();
  }catch{
@@ -576,7 +619,7 @@ document.addEventListener("click",async ev=>{
  if(action==="order-tab")activeTab=value;
  render();
 });
-document.addEventListener("pointermove",ev=>{
+function trackPlot(ev){
  const el=$("plot");if(!el||!plotData.length)return;
  const over=el.contains(ev.target),tracker=$("tracker"),label=$("point");
  if(!over){tracker.setAttribute("visibility","hidden");label.textContent="";return;}
@@ -587,8 +630,10 @@ document.addEventListener("pointermove",ev=>{
  tracker.setAttribute("transform",`translate(${at(j)},0)`);
  tracker.setAttribute("visibility","visible");
  const p=plotData[j];
- label.textContent=time(p.t)+"  ·  "+(view==="account"?`主账 ${pct(p.primary,2,true)}   影子 ${pct(p.shadow,2,true)}`:view==="alpha"?"IC "+fmt(p.ic,4):names.map(k=>code[k]+" "+fmt(p[k])).join("   "));
-});
+ label.textContent=(view==="overview"?time(p.t,"date")+" "+time(p.t,"hm")+" UTC"+(p.live?" · 浮动":""):time(p.t))+"  ·  "+(view==="account"?`主账 ${pct(p.primary,2,true)}   影子 ${pct(p.shadow,2,true)}`:view==="alpha"?"IC "+fmt(p.ic,4):names.map(k=>code[k]+" "+fmt(p[k])).join("   "));
+}
+document.addEventListener("pointermove",trackPlot);
+document.addEventListener("pointerdown",trackPlot);
 window.addEventListener("hashchange",route);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});
 route();setInterval(countdown,1000);setInterval(()=>{if(!document.hidden)refresh();},15000);

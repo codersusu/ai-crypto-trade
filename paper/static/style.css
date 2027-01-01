@@ -271,3 +271,25 @@ footer{padding:20px 2px 0;gap:8px;flex-wrap:wrap}
  .paired td:nth-child(7):before{content:"回撤差"}
  .paired td:nth-child(4),.paired td:nth-child(7){background:transparent}
 }
+
+.plotbox .panelhead{flex-wrap:wrap;margin-bottom:8px}
+.plotbox .segments{margin-left:auto;max-width:100%}
+.plotbox .segments button{padding-inline:9px}
+.nav-period{color:var(--soft);font-size:12px;margin:0 0 15px;font-variant-numeric:tabular-nums}
+.plotbox #point{line-height:1.55;overflow-wrap:anywhere}
+@media(max-width:500px){
+ .plotbox .segments{width:100%;margin:2px 0 5px}
+ .plotbox .segments button{flex:1 1 auto;padding:7px 2px}
+ .nav-period{font-size:11px;line-height:1.5;margin-bottom:12px}
+}
+.plotbox .plot{container-type:inline-size}
+.plotbox #plot{overflow:visible}
+@container(max-width:580px){
+ .plotbox #plot{width:calc(100% - 12px);margin-left:12px}
+ .plotbox #plot text{font-size:18px}
+}
+@container(max-width:395px){
+ .plotbox #plot{width:calc(100% - 19px);margin-left:19px}
+ .plotbox #plot text{font-size:23px}
+ .plotbox #plot circle{r:5px}
+}
