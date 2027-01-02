@@ -492,7 +492,9 @@ def exit_estimates(state, bars):
 
 
 async def liquidity(db, api, s, day):
-    if s["work"].get("day") != day or db.has("exit", day):
+    # No reduction window means no valid exit estimate. Preserve the previous
+    # dated check instead of issuing new capacity alarms for every open symbol.
+    if s["work"].get("day") != day or not s["work"].get("cut") or db.has("exit", day):
         return
     symbols = set().union(*(b["qty"] for b in s["books"].values()))
     bars = await api.candles(symbols, day + HOUR)

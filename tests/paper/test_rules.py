@@ -335,3 +335,62 @@ def test_watchdog_requires_recent_leader_heartbeat(monkeypatch):
     assert not worker.recent_leader()
     worker.HEALTH.update(mode="leader", beat=worker.time.monotonic() - 46)
     assert not worker.recent_leader()
+
+
+def test_funding_schedule_needs_independent_evidence_and_respects_listing():
+    # Hourly at 12 UTC, schedule update 12:05, expected 13, now due at 16.
+    start, due, nxt = 12 * HOUR, 13 * HOUR, 16 * HOUR
+    update = (start + 300) * 1000
+
+    class Feed:
+        clock = due + 25
+        info = [dict(symbol=K, fundingIntervalHours=4, updateTime=update)]
+        times = [start]
+        forecast = nxt
+        stale = False
+
+        def now(self):
+            return self.clock
+
+        async def get(self, name, **kwargs):
+            if name == "fundingInfo":
+                return self.info
+            assert kwargs["symbol"] == K
+            if name == "premiumIndex":
+                return dict(
+                    symbol=K,
+                    nextFundingTime=self.forecast * 1000,
+                    time=(self.clock - (50 if self.stale else 0)) * 1000,
+                )
+            assert name == "fundingRate" and kwargs["endTime"] <= self.clock * 1000
+            return [
+                dict(symbol=K, fundingTime=t * 1000 + 1, fundingRate="-0.0001", markPrice="0.15")
+                for t in self.times
+            ]
+
+    feed = Feed()
+
+    def check(symbol=K, at=due, listing=1):
+        return asyncio.run(Public.verify_reschedule(feed, symbol, at, listing))
+
+    assert check()["source"] == "announced"
+    assert check("BTCUSDT") is None
+    assert check(listing=start * 1000 + 1) is None
+    feed.stale = True
+    assert check() is None
+    feed.stale = False
+    feed.forecast = nxt + HOUR
+    assert check() is None
+    feed.clock = nxt + 100
+    assert check() is None  # The later anchor must actually have settled.
+    for times in ([], [nxt], [start, due], [start, start], [start, due, nxt]):
+        feed.times = times
+        assert check() is None
+    feed.times = [start, nxt]
+    assert check()["source"] == "settled" and check()["next"] == nxt
+    assert check(at=nxt) is None
+    for changed in (update - HOUR * 1000, (due + 1) * 1000, None):
+        feed.info[0]["updateTime"] = changed
+        assert check() is None
+    feed.info = []
+    assert check() is None

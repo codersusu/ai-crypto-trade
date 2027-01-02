@@ -408,6 +408,8 @@ def remember_due(s, prices, t):
             raise error(f"Stale contract {k}")
         due = prices[k]["next"]
         if due > t:
+            # Retain earlier promises until independently disproved. A fresh
+            # nextFundingTime alone cannot distinguish a delay from a schedule change.
             s["expected"][k] = min(s["expected"].get(k, due), due)
 
 
@@ -587,6 +589,21 @@ class Engine:
             due.add("BTCUSDT")
         rates = await self.api.rates(t, t + HOUR, inventory | due) if inventory or due else {}
         missing = due - {k for (k, ts) in rates if ts == t}
+        changed = []
+        if missing and "BTCUSDT" not in missing:
+            for k in sorted(missing):
+                # retire() already checked listing identity on both inventories.
+                proof = await self.api.verify_reschedule(k, t, rules[k]["id"])
+                if proof is not None:
+                    if proof["expected"] != t or proof["symbol"] != k or proof["next"] <= t:
+                        raise Incomplete("Invalid reschedule evidence")
+                    changed.append(proof)
+                    due.remove(k)
+                    s["expected"][k] = proof["next"]
+            missing = due - {k for (k, ts) in rates if ts == t}
+        if changed:
+            records.append(("funding_reschedule", t, changed))
+            s["funding_change"] = changed
         if missing and not missing & (held(s) | {"BTCUSDT"}):
             raise ShadowGap("Missing shadow-only settlement")
         events.extend(apply_rates(s, t, rates, due))
@@ -599,6 +616,12 @@ class Engine:
         if h == 0:
             await self.warm(rules)
             sig, last = self.market["recent"]
+            # Signal diagnostics use historical observations even if the decision
+            # deadline has expired. Never create an order or a late decision for it.
+            if sig["day"] != t - 2 * DAY or last["day"] != t - DAY:
+                raise Incomplete("Observation date mismatch")
+            origin = {k: sig[k] for k in ("groups", "closes", "listings")}
+            records.append(("origin", t, origin))
             if self.api.now() - t < READY_BY:
                 allowed = active(rules, t)
                 keys = set().union(*sig["targets"].values()) & allowed.keys()
@@ -609,9 +632,9 @@ class Engine:
                     old = schedule(shadow, t, sig, last, rules, opens, legacy=True)
                     decision["shadow_units"] = old["units"]
                 records.append(("decision", t, decision))
-                records.append(("origin", t, {k: sig[k] for k in ("groups", "closes", "listings")}))
             if self.api.now() - t >= READY_BY:
-                records = [r for r in records if r[0] not in ("decision", "origin")]
+                records = [r for r in records if r[0] != "decision"]
+                origin["observation_only"] = True
                 s["work"] = dict(day=t, ok=False)
                 if shadow is not None:
                     shadow["work"] = dict(day=t, ok=False)
@@ -662,6 +685,9 @@ class Engine:
             if any(now - prices.get(k, {}).get("ts", 0) > 30 for k in tracked(s)):
                 prices = await self.api.prices(rules)
             remember_due(s, prices, t)
+        else:
+            s["catching_up"] = True
+        caught_up = hourly(now) == t and s.pop("catching_up", False)
         s["next"], s["last_ts"] = t + HOUR, t
         with self.db.atomic():
             if halt:
@@ -691,7 +717,7 @@ class Engine:
                     now,
                 )
             self.db.save(s)
-            if h == 3:
+            if h == 3 or caught_up:
                 s.update(checked=self.db.verify(s), last_check=int(now))
                 self.db.save(s)
         self.state = s

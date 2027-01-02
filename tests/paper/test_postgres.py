@@ -755,3 +755,97 @@ def test_nav_history_uses_interval_end_and_has_no_daily_lookback_cap(runner):
             last - i * HOUR for i in (31 * 24 - 1, 32, 24, 0)
         ]
         assert nav["hours"][-1] == dict(t=last, **dict.fromkeys(BOOKS, 1101.25))
+
+
+def test_funding_interval_change_restarts_and_catches_up_without_makeup_orders(runner, monkeypatch):
+    """The exchange changed a held contract from hourly at 12 UTC to four-hourly."""
+    from paper import bookfill
+
+    e, api, db = runner, runner.api, runner.db
+    day = api.start + DAY
+    monkeypatch.setattr(bookfill, "START", day)
+    for i in range(24):
+        assert tick(e, i)
+    k = next(k for k in e.state["books"]["C_base"]["qty"] if k != "BTCUSDT")
+    sig = e.market["recent"][-1]
+    sig["targets"] = {name: {k: 0.1} for name in BOOKS}
+    sig["listings"][k] = api.rules[k]["id"]
+    for i in range(24, 36):
+        assert tick(e, i)
+    due = day + 13 * HOUR
+    following = day + 16 * HOUR
+    prices, rates = api.prices, api.rates
+
+    async def forecast(rules):
+        rows = await prices(rules)
+        if due - HOUR <= api.now() < due:
+            rows[k]["next"] = due
+        return rows
+
+    async def published(start, end, allowed):
+        rows = await rates(start, end, allowed)
+        if k in allowed and start <= due - HOUR < end:
+            t = due - HOUR
+            rows[k, t] = dict(symbol=k, t=t, ms=t * 1000, rate=-0.0001, price=api.px[k])
+        return rows
+
+    proof = dict(symbol=k, expected=due, next=following, previous=due - HOUR, interval=4)
+    verified = False
+
+    async def verify_reschedule(symbol, ts, listing):
+        assert (symbol, ts, listing) == (k, due, api.rules[k]["id"])
+        return proof if verified else None
+
+    monkeypatch.setattr(api, "prices", forecast)
+    monkeypatch.setattr(api, "rates", published)
+    monkeypatch.setattr(api, "verify_reschedule", verify_reschedule, raising=False)
+    assert tick(e, 36)
+    assert e.state["expected"][k] == due
+    count = db.journal_size()
+    with pytest.raises(Incomplete):
+        tick(e, 37, 100)
+    assert e.state["next"] == due and db.journal_size() == count
+    assert not db.has("funding_reschedule", due)
+
+    # A worker restart after 20 hours of downtime must start at the checkpoint.
+    saved, market = db.load()
+    e = Engine(db, api, saved, market)
+    verified = True
+    assert tick(e, 57)
+    assert db.journal_size() == count and db.recent("shadow_events", due, due)[0][2] == []
+    record = db.recent("funding_reschedule", due, due)[0][2]
+    assert len(record) == 1 and record[0]["symbol"] == k and record[0]["next"] == following
+    assert e.state["next"] == due + HOUR
+    # Reopen the database after recording the reschedule, before the next payment.
+    saved, market = db.load()
+    assert db.verify(saved) == count
+    e = Engine(db, api, saved, market)
+    for i in range(38, 58):
+        assert tick(e, 57) and e.state["last_ts"] == api.start + i * HOUR
+    assert not tick(e, 57)
+    assert len(db.recent("funding_reschedule")) == 1
+    assert db.conn.execute(
+        """SELECT ts FROM sim.journal WHERE run=%s AND account='C_base'
+           AND kind='fund' AND symbol=%s AND ts BETWEEN %s AND %s ORDER BY ts""",
+        (db.run, k, due, following),
+    ).fetchall() == [(following,)]
+    payments = [
+        event["ts"]
+        for _, _, batch in db.recent("shadow_events", due, following)
+        for name, event in batch
+        if name == "C_base" and event["symbol"] == k and event["kind"] == "fund"
+    ]
+    assert payments == [following]
+
+    missed = day + DAY
+    assert db.has("origin", missed) and not db.has("decision", missed)
+    for kind in ("intent", "fills", "shadow_intent", "shadow_fills"):
+        assert not db.recent(kind, missed)
+    windows = db.recent("summary", missed)
+    assert [(r["side"], r["committed"]) for _, _, r in windows] == [("cut", False), ("add", False)]
+    assert e.state["gaps"] == 2 and e.state["cycles"] == 2
+    assert e.state["last_check"] >= missed + 9 * HOUR
+    assert db.verify(e.state) == db.journal_size() == e.state["checked"]
+    assert db.view("comparison")["asof"] == missed + 9 * HOUR
+    report(db, missed, e.state, api.now())
+    assert db.recent("report", missed)[0][2]["complete"] is False

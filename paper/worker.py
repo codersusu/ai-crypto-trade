@@ -84,6 +84,7 @@ def heartbeat(db, engine, marks, mode, now, counts, posted, pinged, stream=None)
         checked=s["last_check"],
         rate_checked=s.get("rate_checked"),
         late_rates=s.get("late_rates", 0),
+        funding_change=s.get("funding_change"),
         telegram=bool(telegram()),
         watchdog=bool(heartbeat_url()),
         pinged=pinged,

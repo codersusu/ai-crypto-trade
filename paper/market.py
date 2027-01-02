@@ -274,6 +274,75 @@ class Public:
                 result[key] = pay
         return result
 
+    async def verify_reschedule(self, symbol, ts, listing):
+        """Prove that a forecast was superseded, never infer a zero payment.
+
+        Require a published schedule change within this actual funding period,
+        plus independent per-symbol history. The current schedule alone cannot
+        excuse a missing historical payment. Fail closed on ambiguous evidence.
+        """
+        if symbol == "BTCUSDT" or ts % HOUR or self.now() < ts:
+            return None
+        info = await self.get("fundingInfo")
+        matches = [r for r in info if r["symbol"] == symbol]
+        if len(matches) != 1:
+            return None
+        row = matches[0]
+        interval = row.get("fundingIntervalHours")
+        updated = row.get("updateTime")
+        if interval not in (2, 4, 8) or not isinstance(updated, int):
+            return None
+        width = int(interval) * HOUR
+        previous = ts - ts % width
+        following = previous + width
+        if not (listing <= previous * 1000 <= updated < ts * 1000 and previous < ts < following):
+            return None
+        # A fresh per-symbol history must contain exactly the expected anchor(s).
+        # Only record timestamps here. The ordinary settlement loop reads the
+        # price/amount for the later payment at its own hour.
+        checked = int(self.now() * 1000)
+        data = await self.get(
+            "fundingRate",
+            symbol=symbol,
+            startTime=previous * 1000,
+            endTime=min(checked, (following + 60) * 1000),
+            limit=32,
+        )
+        if not data or len(data) > 2 or any(x["symbol"] != symbol for x in data):
+            return None
+        history = [payment(x) for x in data]
+        if any(x["ms"] > checked for x in history):
+            return None
+        observed = [x["t"] for x in history]
+        if checked >= following * 1000:
+            if observed != [previous, following]:
+                return None
+            source = "settled"
+        else:
+            if observed != [previous]:
+                return None
+            mark = await self.get("premiumIndex", symbol=symbol)
+            if (
+                mark.get("symbol") != symbol
+                or mark.get("nextFundingTime") != following * 1000
+                or not -5 <= self.now() - mark["time"] / 1000 <= 30
+                or mark["time"] < ts * 1000
+                or self.now() >= following
+            ):
+                return None
+            source = "announced"
+        return dict(
+            symbol=symbol,
+            listing=listing,
+            expected=ts,
+            previous=previous,
+            next=following,
+            interval_hours=interval,
+            updated_ms=updated,
+            source=source,
+            checked_ms=checked,
+        )
+
     async def candles(self, symbols, start):
         async def fetch(k):
             a, b = await self.bars(k, start - HOUR, 2)
